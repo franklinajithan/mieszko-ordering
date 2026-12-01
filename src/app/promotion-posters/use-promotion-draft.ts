@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { PromotionRow } from '@/lib/promotions/validation';
+import { batchIdPattern, type PromotionRow } from '@/lib/promotions/validation';
 
 const recoveryKey = 'mieszko.promotion-draft.v1';
 type Batch = { id: string; revision: string | null; rows: PromotionRow[] };
@@ -16,7 +16,7 @@ export function usePromotionDraft() {
   const [error, setError] = useState('');
   const [recovering, setRecovering] = useState(true);
   const [localRecoveryFailed, setLocalRecoveryFailed] = useState(false);
-  const inFlight = useRef<Promise<boolean> | null>(null);
+  const inFlight = useRef<Promise<string | null> | null>(null);
   const dirty = rows !== savedRows;
 
   const openDraft = useCallback((batch: Batch) => {
@@ -32,7 +32,10 @@ export function usePromotionDraft() {
     const controller = new AbortController();
     async function restore() {
       try {
-        const stored = sessionStorage.getItem(recoveryKey);
+        const explicitId = new URLSearchParams(window.location.search).get('batch');
+        const stored = explicitId && batchIdPattern.test(explicitId)
+          ? JSON.stringify({ id: explicitId, revision: null })
+          : sessionStorage.getItem(recoveryKey);
         if (!stored) return;
         const batch = JSON.parse(stored) as { id: string; revision: string | null; rows?: PromotionRow[] };
         if (batch.rows) {
@@ -45,6 +48,11 @@ export function usePromotionDraft() {
         if (!response.ok) throw new Error('Unable to restore the draft. Open it from History.');
         const data = await response.json();
         openDraft({ id: batch.id, revision: data.revision ?? null, rows: data.payload });
+        if (explicitId) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete('batch');
+          window.history.replaceState(window.history.state, '', url);
+        }
       } catch (error) {
         if (!controller.signal.aborted) {
           setStatus('Save failed');
@@ -81,8 +89,8 @@ export function usePromotionDraft() {
 
   const save = useCallback(() => {
     if (inFlight.current) return inFlight.current;
-    if (recovering || !dirty) return Promise.resolve(!recovering);
-    if (!batchId) return Promise.resolve(false);
+    if (recovering || !batchId) return Promise.resolve(null);
+    if (!dirty && revision) return Promise.resolve(revision);
     setStatus('Saving');
     setError('');
     const task = (async () => {
@@ -98,11 +106,11 @@ export function usePromotionDraft() {
         setRevision(data.revision);
         setSavedRows(rows);
         setStatus('Saved');
-        return true;
+        return data.revision as string;
       } catch (error) {
         setStatus('Save failed');
         setError(error instanceof Error ? error.message : 'Unable to save. Retry Save Data.');
-        return false;
+        return null;
       } finally {
         inFlight.current = null;
       }

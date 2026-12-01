@@ -29,11 +29,19 @@ export async function GET(req: NextRequest) {
         },
       });
     }
-    const code = req.nextUrl.searchParams.get('barcode') ?? '';
+    const preview = req.nextUrl.searchParams.get('preview');
+    const code = preview ?? req.nextUrl.searchParams.get('barcode') ?? '';
     if (!identifier.test(code)) throw new PromotionInputError('Invalid image identifier');
     await init();
     const [entry] = await db.execute(sql`SELECT image FROM promotion_image_library WHERE barcode=${code}`);
-    return NextResponse.json(entry ? { image: await snapshotPromotionImage(entry.image) } : null);
+    const [legacy] = preview && !entry ? await db.execute(sql`
+      SELECT payload->>'image' AS image FROM promotion_poster_catalog WHERE barcode=${code}
+    `) : [];
+    const image = await snapshotPromotionImage(entry?.image || legacy?.image);
+    if (preview !== null) return image
+      ? new Response(null, { status: 307, headers: { Location: image } })
+      : new Response(null, { status: 404 });
+    return NextResponse.json(entry ? { image } : null);
   } catch (error) {
     return imageError(error);
   }

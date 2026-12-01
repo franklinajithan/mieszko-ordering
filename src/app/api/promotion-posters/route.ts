@@ -2,6 +2,7 @@ import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
+import { searchPromotionProducts } from '@/lib/promotions/product-search';
 import { assetPath, batchIdPattern, identifier, rowMessage } from '@/lib/promotions/validation';
 import {
   decodePromotionImage, insertPromotionImage, promotionAssetUrl,
@@ -17,6 +18,20 @@ async function init(){
 }
 export async function GET(req: NextRequest){
  await init();
+ const query = req.nextUrl.searchParams.get('q');
+ if (query !== null) {
+   const search = query.trim();
+   const page = Number(req.nextUrl.searchParams.get('page') ?? '1');
+   if (search.length < 2 || search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 5000) {
+     return NextResponse.json({ error: 'Use 2–100 search characters and a valid page' }, { status: 400 });
+   }
+   try {
+     return NextResponse.json(await searchPromotionProducts(search, page));
+   } catch (error) {
+     console.error('Promotion product search failed', error instanceof Error ? error.name : 'Unknown error');
+     return NextResponse.json({ error: 'Unable to search the product catalogue' }, { status: 500 });
+   }
+ }
  const b=req.nextUrl.searchParams.get('barcode');
  if(!b) {
  const batch=req.nextUrl.searchParams.get('batch');

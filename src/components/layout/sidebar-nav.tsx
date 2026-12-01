@@ -76,6 +76,13 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    title: "Promotions",
+    items: [
+      { href: "/promotion-posters", label: "Promotion Posters", icon: BadgePercent },
+      { href: "/promotion-register", label: "Promotion Register", icon: BookOpen },
+    ],
+  },
+  {
     title: "Imports",
     items: [
       { href: "/daily-sales", label: "Daily Sales", icon: TrendingUp },
