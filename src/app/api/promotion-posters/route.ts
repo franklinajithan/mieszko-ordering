@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 async function init(){
+ await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_batches (id text PRIMARY KEY, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`);
  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_records (id text PRIMARY KEY, barcode text NOT NULL, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (barcode text PRIMARY KEY, filename text NOT NULL,image text NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())`);
  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_catalog (barcode text PRIMARY KEY, payload jsonb NOT NULL)`);
@@ -10,7 +11,11 @@ async function init(){
 export async function GET(req: NextRequest){
  await init();
  const b=req.nextUrl.searchParams.get('barcode');
- if(!b) return NextResponse.json(await db.execute(sql`SELECT id,payload,created_at FROM promotion_poster_records ORDER BY created_at DESC LIMIT 100`));
+ if(!b) {
+ const batch=req.nextUrl.searchParams.get('batch');
+ if(batch){const found=await db.execute(sql`SELECT * FROM promotion_poster_batches WHERE id=${batch}`);if(found[0])return NextResponse.json(found[0]);const old=await db.execute(sql`SELECT id,jsonb_build_array(payload) AS payload,created_at,created_at AS updated_at FROM promotion_poster_records WHERE id=${batch}`);return old[0]?NextResponse.json(old[0]):NextResponse.json({error:'Batch not found'},{status:404});}
+ return NextResponse.json(await db.execute(sql`SELECT id,created_at,updated_at,jsonb_array_length(payload) AS count FROM promotion_poster_batches UNION ALL SELECT id,created_at,created_at AS updated_at,1 AS count FROM promotion_poster_records WHERE NOT EXISTS (SELECT 1 FROM promotion_poster_batches b WHERE b.id=promotion_poster_records.id) ORDER BY updated_at DESC LIMIT 200`));
+ }
  const code=b.trim();
  if(!/^[a-zA-Z0-9_-]{1,100}$/.test(code)) return NextResponse.json({error:'Invalid barcode or ItemCode'},{status:400});
  const matches=await db.execute(sql`
@@ -49,20 +54,23 @@ export async function GET(req: NextRequest){
  return NextResponse.json({...details,name:matches[0].name,barcode,itemCode,productId,image,imageCode,barcodes});
 }
 export async function POST(req:NextRequest){
- const rows=await req.json();
- if(!Array.isArray(rows)||!rows.length||rows.length>100) return NextResponse.json({error:'Invalid batch'},{status:400});
+ const body=await req.json();
+ const rows=body.rows;const id=body.id;
+ if(typeof id!=='string'||!/^[a-f0-9-]{36}$/i.test(id))return NextResponse.json({error:'Invalid batch ID'},{status:400});
+ if(!Array.isArray(rows)||rows.length>500) return NextResponse.json({error:'Invalid batch'},{status:400});
  for(const r of rows){
  if(!r||typeof r.barcode!=='string'||!/^\d{1,100}$/.test(r.barcode)||typeof r.name!=='string'||!r.name.trim()||!validPrice(r.price)||!/^\d{4}-\d{2}-\d{2}$/.test(r.start)||(!r.open&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.end)||r.end<r.start))||typeof r.image!=='string'||r.image.length>3000000||(r.image&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.image))) return NextResponse.json({error:'Invalid product, price, dates or image'},{status:400});
  }
  await init();
  await db.transaction(async tx=>{
+ await tx.execute(sql`INSERT INTO promotion_poster_batches(id,payload,created_at) VALUES (${id},${JSON.stringify(rows)}::jsonb,COALESCE((SELECT created_at FROM promotion_poster_records WHERE id=${id}),now())) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=now()`);
  for(const r of rows){
- const payload=JSON.stringify(r), catalog=JSON.stringify({name:r.name,brand:r.brand,weight:r.weight,image:r.image});
- await tx.execute(sql`INSERT INTO promotion_poster_records(id,barcode,payload) VALUES (${crypto.randomUUID()},${r.barcode},${payload}::jsonb)`);
+ const catalog=JSON.stringify({name:r.name,brand:r.brand,weight:r.weight,image:r.image});
+
  await tx.execute(sql`INSERT INTO promotion_poster_catalog(barcode,payload) VALUES (${r.barcode},${catalog}::jsonb) ON CONFLICT(barcode) DO UPDATE SET payload=excluded.payload`);
  }
  });
- return NextResponse.json({ok:true});
+ return NextResponse.json({ok:true,id});
 }
 
 function validPrice(v:unknown){const m=String(v).trim().match(/^(?:(\d+)\s+FOR\s+)?£?(\d+(?:\.\d{1,2})?)$/i);return !!m&&(!m[1]||Number(m[1])>0)&&Number(m[2])>0}
