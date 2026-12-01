@@ -4,16 +4,49 @@ import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 async function init(){
  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_records (id text PRIMARY KEY, barcode text NOT NULL, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
+ await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (barcode text PRIMARY KEY, filename text NOT NULL,image text NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())`);
  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_catalog (barcode text PRIMARY KEY, payload jsonb NOT NULL)`);
 }
 export async function GET(req: NextRequest){
  await init();
  const b=req.nextUrl.searchParams.get('barcode');
  if(!b) return NextResponse.json(await db.execute(sql`SELECT id,payload,created_at FROM promotion_poster_records ORDER BY created_at DESC LIMIT 100`));
- const saved=await db.execute(sql`SELECT payload FROM promotion_poster_catalog WHERE barcode=${b}`);
- if(saved.length) return NextResponse.json(saved[0].payload);
- const matches=await db.execute(sql`SELECT DISTINCT p.name FROM product_barcodes b JOIN store_products s ON s.id=b.store_product_id JOIN products p ON p.id=s.product_id WHERE b.barcode=${b} LIMIT 20`);
- return NextResponse.json({name:matches.length===1?matches[0].name:'',matches:matches.map(x=>x.name)});
+ const code=b.trim();
+ if(!/^[a-zA-Z0-9_-]{1,100}$/.test(code)) return NextResponse.json({error:'Invalid barcode or ItemCode'},{status:400});
+ const matches=await db.execute(sql`
+ SELECT DISTINCT p.id AS product_id,p.name,s.store_product_code AS item_code
+ FROM store_products s JOIN products p ON p.id=s.product_id
+ WHERE s.is_active AND p.is_active AND (upper(s.store_product_code)=upper(${code}) OR EXISTS (SELECT 1 FROM product_barcodes x WHERE x.store_product_id=s.id AND x.barcode=${code}))
+ ORDER BY p.id,s.store_product_code
+ `);
+ const ids=[...new Set(matches.map(x=>Number(x.product_id)))];
+ if(ids.length>1)return NextResponse.json({error:'Identifier matches multiple products; use a unique barcode'},{status:409});
+ if(!ids.length){
+ if(!/^\d+$/.test(code))return NextResponse.json({error:'ItemCode not found'},{status:404});
+ const saved=await db.execute(sql`SELECT payload FROM promotion_poster_catalog WHERE barcode=${code}`);
+ const image=await db.execute(sql`SELECT image FROM promotion_image_library WHERE barcode=${code}`);
+ return NextResponse.json({...((saved[0]?.payload||{}) as Record<string,unknown>),barcode:code,image:image[0]?.image||((saved[0]?.payload||{}) as Record<string,unknown>).image||''});
+ }
+ const productId=ids[0];
+ const aliases=await db.execute(sql`
+ SELECT b.barcode,max(b.created_at) AS added FROM product_barcodes b JOIN store_products s ON s.id=b.store_product_id
+ WHERE s.product_id=${productId} AND s.is_active GROUP BY b.barcode ORDER BY added DESC,b.barcode
+ `);
+ const barcodes=aliases.map(x=>String(x.barcode)).filter(x=>/^\d+$/.test(x));
+ const barcode=barcodes.includes(code)?code:barcodes[0];
+ if(!barcode)return NextResponse.json({error:'Product has no usable barcode'},{status:422});
+ const itemCode=String(matches.find(x=>String(x.item_code).toUpperCase()===code.toUpperCase())?.item_code||matches[0].item_code);
+ const keys=[...new Set([barcode,itemCode,...barcodes])];
+ let image='',imageCode='',details:Record<string,unknown>={};
+ for(const key of keys){
+ const saved=await db.execute(sql`SELECT payload FROM promotion_poster_catalog WHERE barcode=${key}`);
+ const payload=(saved[0]?.payload||{}) as Record<string,unknown>;
+ if(!details.brand&&payload.brand)details.brand=payload.brand;
+ if(!details.weight&&payload.weight)details.weight=payload.weight;
+ const library=await db.execute(sql`SELECT image FROM promotion_image_library WHERE barcode=${key}`);
+ if(!image&&(library[0]?.image||payload.image)){image=String(library[0]?.image||payload.image);imageCode=key;}
+ }
+ return NextResponse.json({...details,name:matches[0].name,barcode,itemCode,productId,image,imageCode,barcodes});
 }
 export async function POST(req:NextRequest){
  const rows=await req.json();
