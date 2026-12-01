@@ -90,27 +90,3 @@ export async function snapshotPromotionImage(image: unknown) {
     throw error;
   }
 }
-
-let legacyTables: Promise<void> | undefined;
-
-export function ensureLegacyPromotionTables() {
-  legacyTables ??= db.transaction(async tx => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('mieszko-promotion-storage', 0))`);
-    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_batches (
-      id text PRIMARY KEY, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )`);
-    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_records (
-      id text PRIMARY KEY, barcode text NOT NULL, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
-    )`);
-    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (
-      barcode text PRIMARY KEY, filename text NOT NULL, image text NOT NULL,
-      created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()
-    )`);
-    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_catalog (barcode text PRIMARY KEY, payload jsonb NOT NULL)`);
-  }).catch(error => {
-    legacyTables = undefined;
-    throw error;
-  });
-  return legacyTables;
-}

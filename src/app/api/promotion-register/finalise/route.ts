@@ -30,7 +30,13 @@ export async function POST(request: Request) {
       const [previous] = await tx.execute(sql`
         SELECT fingerprint FROM promotion_batch_finalisations WHERE batch_id=${id}
       `);
-      if (previous?.fingerprint === fingerprint) return { ok: true, alreadyFinalised: true };
+      if (previous?.fingerprint === fingerprint) {
+        await tx.execute(sql`
+          UPDATE promotion_batch_finalisations SET finalised_at=clock_timestamp()
+          WHERE batch_id=${id} AND finalised_at < ${revision}::timestamptz
+        `);
+        return { ok: true, alreadyFinalised: true };
+      }
       const keys = JSON.stringify(rows.map((row, index) => ({
         position: index, item_code: row.itemCode?.toUpperCase() || '', barcode: row.barcode,
       })));
@@ -93,7 +99,7 @@ export async function POST(request: Request) {
           IS DISTINCT FROM (excluded.barcode, excluded.product_id, excluded.payload)
       `);
       await tx.execute(sql`
-        INSERT INTO promotion_batch_finalisations(batch_id, fingerprint) VALUES (${id}, ${fingerprint})
+        INSERT INTO promotion_batch_finalisations(batch_id, fingerprint, finalised_at) VALUES (${id}, ${fingerprint}, clock_timestamp())
         ON CONFLICT (batch_id) DO UPDATE SET fingerprint=excluded.fingerprint, finalised_at=clock_timestamp()
       `);
       return { ok: true };

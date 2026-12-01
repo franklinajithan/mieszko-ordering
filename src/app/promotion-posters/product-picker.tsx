@@ -5,7 +5,7 @@ import { assetPath, type PromotionRow } from '@/lib/promotions/validation';
 
 type Alias = { itemCode: string; barcode: string };
 type Candidate = {
-  productId: number; name: string; brand: string; weight: string; image: string; imageCode?: string;
+  productId: number; name: string; brand: string; weight: string; unit: string; image: string; imageCode?: string;
   aliases: Alias[]; suppliers: { name: string; code: string }[];
 };
 
@@ -27,7 +27,7 @@ export function ProductPicker({
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<Record<number, { candidate: Candidate; alias: Alias }>>({});
-  const [choices, setChoices] = useState<Record<number, number>>({});
+  const [choices, setChoices] = useState<Record<number, Alias>>({});
 
   useEffect(() => {
     if (!open || (!brandId && !missingImage && query.trim().length < 2)) return;
@@ -82,7 +82,7 @@ export function ProductPicker({
           id: crypto.randomUUID(), productId: candidate.productId, ...alias, name: candidate.name,
           brand: candidate.brand, weight: candidate.weight, image,
           imageCode: candidate.imageCode ?? undefined, price: '',
-          start: '', end: '', open: false, unit: 'EACH',
+          start: '', end: '', open: false, unit: candidate.unit,
         });
       }
       if (rows.length) onAdd(rows);
@@ -109,13 +109,16 @@ export function ProductPicker({
         <thead className="sticky top-0 bg-slate-100"><tr>{['Select', 'Product', 'ItemCode / Barcode', 'Brand / Weight', 'Supplier'].map(value=><th className="p-2" key={value}>{value}</th>)}</tr></thead>
         <tbody>{result.map(candidate=>{
           const selection = selected[candidate.productId];
-          const chosen = choices[candidate.productId] ?? (candidate.aliases.length === 1 ? 0 : -1);
+          const chosenAlias = selection?.alias ?? choices[candidate.productId];
+          const chosen = chosenAlias
+            ? candidate.aliases.findIndex(item => item.itemCode === chosenAlias.itemCode && item.barcode === chosenAlias.barcode)
+            : candidate.aliases.length === 1 ? 0 : -1;
           const alias = candidate.aliases[chosen];
           return <tr className="border-t" key={candidate.productId}>
             <td className="p-2"><input type="checkbox" aria-label={'Select '+candidate.name} checked={Boolean(selection)} disabled={disabled || adding || !alias} onChange={()=>toggle(candidate, alias)}/></td>
             <td className="p-2"><div className="flex items-center gap-2">{candidate.image&&<img src={candidate.image} className="h-9 w-9 object-contain" loading="lazy" alt=""/>}{candidate.name}</div></td>
             <td className="p-2"><select className={control} aria-label={'Choose ItemCode and barcode for '+candidate.name} value={chosen}
-              disabled={adding || Boolean(selection)} onChange={event=>setChoices(previous=>({ ...previous, [candidate.productId]: Number(event.target.value) }))}>
+              disabled={adding || Boolean(selection)} onChange={event=>setChoices(previous=>({ ...previous, [candidate.productId]: candidate.aliases[Number(event.target.value)] }))}>
               <option value={-1} disabled>Choose identifier</option>
               {candidate.aliases.map((item, index)=><option value={index} key={item.itemCode+'/'+item.barcode}>{item.itemCode} / {item.barcode || 'No barcode'}</option>)}
             </select></td>

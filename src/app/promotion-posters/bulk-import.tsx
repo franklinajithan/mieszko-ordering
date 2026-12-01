@@ -111,6 +111,12 @@ function zipImage(entry: JSZip.JSZipObject, remaining: number) {
 
 export async function compressProductImage(file: Blob) {
   if (file.size > imageLimit) throw Error('Image exceeds 25 MB');
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const png = [137, 80, 78, 71, 13, 10, 26, 10].every((value, index) => header[index] === value);
+  const jpeg = header[0] === 255 && header[1] === 216 && header[2] === 255;
+  const webp = String.fromCharCode(...header.slice(0, 4)) === 'RIFF' &&
+    String.fromCharCode(...header.slice(8, 12)) === 'WEBP';
+  if (!png && !jpeg && !webp) throw Error('Select a valid PNG, JPEG or WebP image');
   const bitmap = await createImageBitmap(file);
   try {
     if (bitmap.width * bitmap.height > 60_000_000) throw Error('Image dimensions are too large');
@@ -140,7 +146,7 @@ export default function BulkImport({ onImport, disabled, imagesOnly = false }: {
     setBusy(true);
     setErrors([]);
     const errors: string[] = [];
-    let count = 0, unpacked = 0;
+    let count = 0, skipped = 0, unpacked = 0;
     async function upload(name: string, blob: Blob) {
       const code = imageKey(name);
       if (!imageExtension.test(name) || !identifier.test(code)) throw Error('Use an ItemCode, barcode or PLU in the filename');
@@ -152,7 +158,9 @@ export default function BulkImport({ onImport, disabled, imagesOnly = false }: {
       });
       const result = await response.json();
       if (!response.ok) throw Error(result.error || 'Image upload failed');
-      setMessage(++count + ' images processed');
+      if (result.image) count++;
+      else skipped++;
+      setMessage(count + skipped + ' images processed');
     }
     try {
       for (const file of files) {
@@ -183,7 +191,7 @@ export default function BulkImport({ onImport, disabled, imagesOnly = false }: {
     } finally {
       setErrors(errors);
       setBusy(false);
-      setMessage(count + ' images processed · ' + errors.length + ' errors');
+      setMessage(count + ' images saved · ' + skipped + ' existing images skipped · ' + errors.length + ' errors');
     }
   }
 

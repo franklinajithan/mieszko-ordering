@@ -1,7 +1,7 @@
 # Windows PowerShell 5.1+ with OpenSSH. Inspect mode makes no server changes.
 param(
     [ValidateSet('Inspect', 'Deploy', 'Rollback')]
-    [string]$Mode = 'Deploy',
+    [string]$Mode = 'Inspect',
     [ValidatePattern('^(/[A-Za-z0-9_./-]+)?$')]
     [string]$DatabaseEnvironmentFile = ''
 )
@@ -84,6 +84,15 @@ if [ "$mode" = Rollback ]; then
   dir=$(cat "$root/latest")
   case "$dir" in "$root"/release.*) ;; *) exit 1 ;; esac
   test -f "$dir/deployed"
+  while IFS= read -r -d '' path; do
+    if [ -f "$dir/applied/$path" ]; then
+      [ ! -L "$path" ] && cmp -s -- "$path" "$dir/applied/$path" ||
+        { echo "File changed since deployment: $path" >&2; exit 1; }
+    elif [ -e "$path" ] || [ -L "$path" ]; then
+      echo "File appeared since deployment: $path" >&2
+      exit 1
+    fi
+  done < "$dir/paths"
   restore "$dir"
   rm -f "$dir/deployed" "$root/latest"
   echo "Web rollback complete. PostgreSQL records and promotion extraction were retained."
@@ -120,7 +129,7 @@ trap 'exit 143' TERM
 
 # Scope the diff to the promotion release and shared files required to run it.
 paths=(
-  src/app/promotion-posters src/app/promotion-register src/app/promotion-dashboard src/app/brands src/app/product-image-library
+  src/app/promotion-posters src/app/promotion-register src/app/promotion-dashboard src/app/promotion-calendar src/app/brands src/app/product-image-library
   src/app/api/promotion-posters src/app/api/promotion-images src/app/api/promotion-register src/app/api/promotion-dashboard src/app/api/promotion-brands
   src/lib/promotions package.json package-lock.json
   ':(glob)migrations/manual/*-promotion-*.sql'
@@ -153,7 +162,7 @@ fi
   git diff --name-only -z --no-renames "$navigation_base" "$target" -- src/components/layout/sidebar-nav.tsx
 } > "$dir/paths"
 if [ -s "$root/current-sha" ]; then cp "$root/current-sha" "$dir/previous-sha"; fi
-mkdir -p "$dir/files" "$dir/runtime"
+mkdir -p "$dir/files" "$dir/runtime" "$dir/applied"
 while IFS= read -r -d '' path; do
   if [ -L "$path" ] || { [ -e "$path" ] && [ ! -f "$path" ]; }; then
     echo "Unexpected file type in release path: $path" >&2
@@ -201,6 +210,9 @@ const env = {
   PGDATABASE: decodeURIComponent(db.pathname.slice(1)), PGUSER: decodeURIComponent(db.username),
   PGPASSWORD: decodeURIComponent(db.password), PGSSLMODE: db.searchParams.get('sslmode') || 'prefer',
   PGCONNECT_TIMEOUT: '8',
+  PGSSLROOTCERT: db.searchParams.get('sslrootcert') || process.env.PGSSLROOTCERT,
+  PGSSLCERT: db.searchParams.get('sslcert') || process.env.PGSSLCERT,
+  PGSSLKEY: db.searchParams.get('sslkey') || process.env.PGSSLKEY,
 };
 delete env.DATABASE_URL;
 function run(command, args, options = {}) {
@@ -208,7 +220,7 @@ function run(command, args, options = {}) {
   if (result.status !== 0) throw new Error(command + ' failed');
   return result;
 }
-const names = run('psql', ['-X', '-At', '-v', 'ON_ERROR_STOP=1', '-c',
+const names = run('psql', ['-X', '--no-password', '-At', '-v', 'ON_ERROR_STOP=1', '-c',
   "SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,10)='promotion_'"],
   { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).stdout.trim().split('\n').filter(Boolean);
 if (names.some(name => !/^promotion_[a-z0-9_]+$/.test(name))) throw new Error('Unexpected promotion table name');
@@ -218,7 +230,8 @@ if (names.length) {
   finally { closeSync(file); }
   run('pg_restore', ['--list', dir + '/promotion-data.dump'], { stdio: 'ignore' });
 }
-run('psql', ['-X', '-v', 'ON_ERROR_STOP=1', '-f', 'migrations/manual/2026-12-01-promotion-image-assets.sql',
+run('psql', ['-X', '--no-password', '-v', 'ON_ERROR_STOP=1', '-f', 'migrations/manual/2026-12-01-promotion-drafts.sql',
+  '-f', 'migrations/manual/2026-12-01-promotion-image-assets.sql',
   '-f', 'migrations/manual/2026-12-01-promotion-register.sql', '-f', 'migrations/manual/2026-12-01-promotion-brands.sql']);
 NODE
 )
@@ -236,6 +249,9 @@ git apply --check "$dir/release.patch"
 service stop
 switching=1
 git apply "$dir/release.patch"
+while IFS= read -r -d '' path; do
+  if [ -f "$path" ]; then cp -p --parents -- "$path" "$dir/applied"; fi
+done < "$dir/paths"
 for component in .next node_modules; do
   mv -- "$component" "$dir/runtime/$component"
   mv -- "$stage/$component" "$component"
@@ -256,8 +272,8 @@ systemctl --no-pager show "$worker" "$timer" -p Id -p ActiveState -p SubState
 '@
 
 $Payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($RemoteScript -replace "`r", "") + "`n"))
-$RemoteCommand = "printf '%s' '$Payload' | base64 -d | bash -s -- '$Mode' '$DatabaseEnvironmentFile'"
-& ssh -T -o ConnectTimeout=10 $TargetHost $RemoteCommand
+$RemoteCommand = "bash -o pipefail -c 'base64 -di | bash -s -- $Mode $DatabaseEnvironmentFile'"
+$Payload | & ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $TargetHost $RemoteCommand
 if ($LASTEXITCODE -ne 0) {
     throw "The promotion operation failed with exit code $LASTEXITCODE."
 }

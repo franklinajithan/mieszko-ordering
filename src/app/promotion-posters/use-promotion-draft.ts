@@ -4,13 +4,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { batchIdPattern, productTransferKey, type PromotionRow } from '@/lib/promotions/validation';
 
 const recoveryKey = 'mieszko.promotion-draft.v1';
-type Batch = { id: string; revision: string | null; rows: PromotionRow[] };
+type Batch = { id: string; revision: string | null; rows: PromotionRow[]; canReprint?: boolean };
 type Status = 'Saving' | 'Saved' | 'Unsaved changes' | 'Save failed';
 
 export function usePromotionDraft() {
   const [rows, setRows] = useState<PromotionRow[]>([]);
   const [batchId, setBatchId] = useState('');
   const [revision, setRevision] = useState<string | null>(null);
+  const [reprintRevision, markFinalised] = useState<string | null | undefined>();
   const [savedRows, setSavedRows] = useState<PromotionRow[]>(rows);
   const [status, setStatus] = useState<Status>('Saved');
   const [error, setError] = useState('');
@@ -20,8 +21,12 @@ export function usePromotionDraft() {
   const dirty = rows !== savedRows;
 
   const openDraft = useCallback((batch: Batch) => {
+    if (!batch.id) {
+      try { sessionStorage.removeItem(recoveryKey); } catch { /* Storage can be disabled. */ }
+    }
     setBatchId(batch.id);
     setRevision(batch.revision);
+    markFinalised(batch.canReprint ? batch.revision : undefined);
     setRows(batch.rows);
     setSavedRows(batch.rows);
     setStatus('Saved');
@@ -47,7 +52,7 @@ export function usePromotionDraft() {
         const response = await fetch('/api/promotion-posters?batch=' + encodeURIComponent(batch.id), { signal: controller.signal });
         if (!response.ok) throw new Error('Unable to restore the draft. Open it from History.');
         const data = await response.json();
-        openDraft({ id: batch.id, revision: data.revision ?? null, rows: data.payload });
+        openDraft({ id: batch.id, revision: data.revision ?? null, rows: data.payload, canReprint: data.canReprint });
         if (explicitId) {
           const url = new URL(window.location.href);
           url.searchParams.delete('batch');
@@ -67,14 +72,16 @@ export function usePromotionDraft() {
   }, [openDraft]);
 
   useEffect(() => {
-    if (recovering) return;
+    if (recovering || !batchId) return;
+    let failed = false;
     try {
-      if (batchId) sessionStorage.setItem(recoveryKey, JSON.stringify({ id: batchId, revision, rows: dirty ? rows : undefined }));
-      else sessionStorage.removeItem(recoveryKey);
-      setLocalRecoveryFailed(false);
+      sessionStorage.setItem(recoveryKey, JSON.stringify({ id: batchId, revision, rows: dirty ? rows : undefined }));
     } catch {
-      setLocalRecoveryFailed(true);
+      failed = true;
     }
+    let active = true;
+    queueMicrotask(() => { if (active) setLocalRecoveryFailed(failed); });
+    return () => { active = false; };
   }, [recovering, batchId, revision, dirty, rows]);
 
   useEffect(() => {
@@ -116,8 +123,10 @@ export function usePromotionDraft() {
           body: JSON.stringify({ id: batchId, revision, rows }),
           signal: AbortSignal.timeout(60_000),
         });
-        const data = await response.json();
-        if (!response.ok) throw new Error((data.errors ?? [data.error ?? 'Save failed']).join('\n'));
+        const data = await response.json().catch(() => null);
+        if (!response.ok || typeof data?.revision !== 'string') {
+          throw new Error((data?.errors ?? [data?.error ?? 'Save failed (HTTP ' + response.status + ')']).join('\n'));
+        }
         setRevision(data.revision);
         const replacements = data.replacedImages as Record<string, string> | undefined;
         if (replacements && Object.keys(replacements).length) {
@@ -156,19 +165,25 @@ export function usePromotionDraft() {
 
   useEffect(() => {
     if (recovering) return;
-    try {
-      const transferred = sessionStorage.getItem(productTransferKey);
-      if (!transferred) return;
-      const items = JSON.parse(transferred) as PromotionRow[];
-      if (Array.isArray(items) && items.length) editRows(previous => [...previous, ...items]);
-      sessionStorage.removeItem(productTransferKey);
-    } catch {
-      setError('Unable to restore the selected products');
-    }
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      try {
+        const transferred = sessionStorage.getItem(productTransferKey);
+        if (!transferred) return;
+        const items = JSON.parse(transferred) as PromotionRow[];
+        if (Array.isArray(items) && items.length) editRows(previous => [...previous, ...items]);
+        sessionStorage.removeItem(productTransferKey);
+      } catch {
+        setError('Unable to restore the selected products');
+      }
+    });
+    return () => { active = false; };
   }, [editRows, recovering]);
 
   return {
-    rows, batchId, dirty, recovering, editRows, save, openDraft,
+    rows, batchId, dirty, recovering, editRows, save, openDraft, markFinalised,
+    canReprint: !dirty && revision === reprintRevision,
     status: status === 'Saved' && dirty ? 'Unsaved changes' : status,
     error, lastSaved: revision ? new Date(revision) : null, localRecoveryFailed,
   };

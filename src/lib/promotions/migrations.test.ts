@@ -12,7 +12,7 @@ it('applies promotion migrations twice and preserves legacy rows and archived re
       CREATE TABLE promotion_image_library (barcode text PRIMARY KEY, image text NOT NULL);
       INSERT INTO promotion_image_library VALUES ('0000123', 'original image');
     `);
-    const names = ['image-assets', 'register', 'brands'];
+    const names = ['drafts', 'image-assets', 'register', 'brands'];
     const migrations = await Promise.all(names.map(name =>
       readFile('migrations/manual/2026-12-01-promotion-' + name + '.sql', 'utf8')));
     for (const migration of migrations) await db.exec(migration);
@@ -21,9 +21,11 @@ it('applies promotion migrations twice and preserves legacy rows and archived re
       VALUES ('2026-06-30','M0001','0000123',1,'batch','{"price":"£1.00"}');
       UPDATE promotion_register SET payload='{"price":"89p"}' WHERE item_code='M0001';
     `);
+    await db.exec(`INSERT INTO promotion_poster_batches (id, payload) VALUES ('new-draft', '[]');`);
     for (const migration of migrations) await db.exec(migration);
+    expect((await db.query('SELECT batch_id FROM promotion_legacy_reprint_batches')).rows).toEqual([{ batch_id: 'legacy' }]);
     expect((await db.query('SELECT image FROM promotion_image_library')).rows).toEqual([{ image: 'original image' }]);
-    expect((await db.query('SELECT payload FROM promotion_poster_batches')).rows[0]).toEqual({ payload: [{ barcode: '0000123' }] });
+    expect((await db.query('SELECT payload FROM promotion_poster_batches WHERE id=\'legacy\'')).rows[0]).toEqual({ payload: [{ barcode: '0000123' }] });
     expect((await db.query('SELECT revision, payload FROM promotion_register_revisions')).rows).toEqual([
       { revision: 1, payload: { price: '£1.00' } },
     ]);

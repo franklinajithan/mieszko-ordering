@@ -48,7 +48,11 @@ export async function searchPromotionProducts(query: string, page: number, brand
     SELECT p.id AS "productId", p.name, alias_data.aliases, suppliers.supplier_list AS suppliers,
            coalesce(brand.name, metadata.details->>'brand', '') AS brand,
            coalesce(metadata.details->>'weight', '') AS weight,
-           metadata.image, metadata.code AS "imageCode"
+           coalesce(nullif(metadata.details->>'unit', ''), 'EACH') AS unit,
+           CASE WHEN metadata.image ~ '^/api/promotion-images[?]asset=[a-f0-9]{64}$' THEN metadata.image
+                WHEN nullif(metadata.image, '') IS NOT NULL THEN 'legacy'
+                ELSE '' END AS image,
+           metadata.code AS "imageCode"
     FROM matched p
     LEFT JOIN promotion_product_brands pb ON pb.product_id=p.id
     LEFT JOIN promotion_brand_names brand ON brand.brand_id=pb.brand_id AND brand.canonical

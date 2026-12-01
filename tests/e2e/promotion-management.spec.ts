@@ -38,6 +38,8 @@ test('drafts accept missing fields, retain edits, and reject stale or unsafe cha
   expect((await retry.json()).revision).toBe((await update.json()).revision);
   const stale = await request.post('/api/promotion-posters', { data: { id, rows: [row], revision } });
   expect(stale.status()).toBe(409);
+  const missingRevision = await request.post('/api/promotion-posters', { data: { id, rows: [row] } });
+  expect(missingRevision.status()).toBe(409);
   const invalid = await request.post('/api/promotion-posters', { data: {
     id, rows: [{ ...row, image: 'data:image/png;base64,SGVsbG8=' }],
   } });
@@ -174,6 +176,17 @@ test('downloads print-quality PNGs and JPGs from saved posters without registeri
       price: '£1.25', image: data, start: '2026-12-01', open: true }),
   ] } });
   expect(response.ok(), await response.text()).toBeTruthy();
+  const draft = await response.json();
+  await page.goto('/promotion-posters?batch=' + id);
+  await expect(page.getByRole('checkbox', { name: 'Select row 10001' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Reprint downloads' })).toHaveCount(0);
+  const finalised = await request.post('/api/promotion-register/finalise', { data: { id, revision: draft.revision } });
+  expect(finalised.ok(), await finalised.text()).toBeTruthy();
+  const [before, baseline] = await Promise.all([
+    request.get('/api/promotion-register?batch=' + id).then(res => res.json()),
+    request.get('/api/promotion-register').then(res => res.json()),
+  ]);
+  expect(before.rows).toHaveLength(2);
   await page.goto('/promotion-posters?batch=' + id);
   await page.getByRole('checkbox', { name: 'Reprint downloads' }).check();
   await page.getByRole('checkbox', { name: 'Select row 10001' }).check();
@@ -202,7 +215,8 @@ test('downloads print-quality PNGs and JPGs from saved posters without registeri
   expect(document.getPage(0).getWidth()).toBeCloseTo(841.89, 1);
   expect(document.getPage(0).getHeight()).toBeCloseTo(595.28, 1);
   const register = await (await request.get('/api/promotion-register?batch=' + id)).json();
-  expect(register.rows).toHaveLength(0);
+  expect(register.rows).toEqual(before.rows);
+  expect((await (await request.get('/api/promotion-register')).json()).rows).toEqual(baseline.rows);
 });
 
 test('creates, assigns, aliases and merges brands across barcode aliases', async ({ request }) => {

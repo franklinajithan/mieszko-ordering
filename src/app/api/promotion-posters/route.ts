@@ -5,13 +5,12 @@ import { z } from 'zod';
 import { searchPromotionProducts } from '@/lib/promotions/product-search';
 import { assetPath, batchIdPattern, identifier, rowMessage } from '@/lib/promotions/validation';
 import {
-  decodePromotionImage, ensureLegacyPromotionTables, insertPromotionImage, promotionAssetUrl,
+  decodePromotionImage, insertPromotionImage, promotionAssetUrl,
   PromotionInputError, readPromotionJson, requireSameOrigin, snapshotPromotionImage,
 } from '@/lib/promotions/server';
 
 export const runtime = 'nodejs';
 export async function GET(req: NextRequest){
- await ensureLegacyPromotionTables();
  const query = req.nextUrl.searchParams.get('q');
  if (query !== null) {
    const search = query.trim();
@@ -34,7 +33,22 @@ export async function GET(req: NextRequest){
  const b=req.nextUrl.searchParams.get('barcode');
  if(!b) {
  const batch=req.nextUrl.searchParams.get('batch');
- if(batch){const found=await db.execute(sql`SELECT *, updated_at::text AS revision FROM promotion_poster_batches WHERE id=${batch}`);if(found[0])return NextResponse.json(found[0]);const old=await db.execute(sql`SELECT id,jsonb_build_array(payload) AS payload,created_at,created_at AS updated_at FROM promotion_poster_records WHERE id=${batch}`);return old[0]?NextResponse.json(old[0]):NextResponse.json({error:'Batch not found'},{status:404});}
+ if (batch) {
+   const [found] = await db.execute(sql`
+     SELECT b.*, b.updated_at::text AS revision,
+       EXISTS (SELECT 1 FROM promotion_batch_finalisations f
+         WHERE f.batch_id=b.id AND f.finalised_at>=b.updated_at)
+       OR EXISTS (SELECT 1 FROM promotion_legacy_reprint_batches legacy
+         WHERE legacy.batch_id=b.id AND legacy.saved_revision=b.updated_at) AS "canReprint"
+     FROM promotion_poster_batches b WHERE b.id=${batch}
+   `);
+   if (found) return NextResponse.json(found);
+   const [legacy] = await db.execute(sql`
+     SELECT id, jsonb_build_array(payload) AS payload, created_at, created_at AS updated_at, true AS "canReprint"
+     FROM promotion_poster_records WHERE id=${batch}
+   `);
+   return legacy ? NextResponse.json(legacy) : NextResponse.json({ error: 'Batch not found' }, { status: 404 });
+ }
  return NextResponse.json(await db.execute(sql`SELECT id,created_at,updated_at,jsonb_array_length(payload) AS count FROM promotion_poster_batches UNION ALL SELECT id,created_at,created_at AS updated_at,1 AS count FROM promotion_poster_records WHERE NOT EXISTS (SELECT 1 FROM promotion_poster_batches b WHERE b.id=promotion_poster_records.id) ORDER BY updated_at DESC LIMIT 200`));
  }
  const code=b.trim();
@@ -61,7 +75,11 @@ export async function GET(req: NextRequest){
  const barcodes=aliases.map(x=>String(x.barcode)).filter(x=>/^\d+$/.test(x));
  const barcode=barcodes.includes(code)?code:barcodes[0];
  if(!barcode)return NextResponse.json({error:'Product has no usable barcode'},{status:422});
- const itemCode=String(matches.find(x=>String(x.item_code).toUpperCase()===code.toUpperCase())?.item_code||matches[0].item_code);
+ const itemCodes = [...new Set(matches.map(match => String(match.item_code).toUpperCase()))];
+ const itemCode = itemCodes.includes(code.toUpperCase()) ? code.toUpperCase() : itemCodes[0];
+ if (itemCodes.length > 1 && !itemCodes.includes(code.toUpperCase())) {
+   return NextResponse.json({ error: 'Barcode has multiple ItemCodes. Choose the correct alias in the catalogue.' }, { status: 409 });
+ }
  const keys=[...new Set([barcode,itemCode,...barcodes])];
  const metadata = await db.execute(sql`
    SELECT k.code, c.payload - 'image' AS details,
@@ -80,6 +98,7 @@ export async function GET(req: NextRequest){
  for (const entry of metadata) {
    const payload = (entry.details || {}) as Record<string, unknown>;
    if (!details.brand && payload.brand) details.brand = payload.brand;
+   if (!details.unit && payload.unit) details.unit = payload.unit;
    if (!details.weight && payload.weight) details.weight = payload.weight;
    if (!image && entry.image) {
      image = await snapshotPromotionImage(entry.image);
@@ -157,7 +176,6 @@ export async function POST(req: NextRequest) {
       payload.push(row);
     }
     if (errors.length) return NextResponse.json({ error: errors[0], errors }, { status: 400 });
-    await ensureLegacyPromotionTables();
     const serialized = JSON.stringify(payload);
     const savedRevision = await db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
@@ -166,7 +184,7 @@ export async function POST(req: NextRequest) {
         FROM promotion_poster_batches WHERE id=${id}
       `);
       if (current?.identical) return String(current.revision);
-      if (revision !== undefined && (current?.revision ?? null) !== revision) {
+      if ((current?.revision ?? null) !== (revision ?? null)) {
         throw new PromotionInputError('This batch changed elsewhere. Open the latest saved copy from History before retrying.', 409);
       }
       if (references.size) {
