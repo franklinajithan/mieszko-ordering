@@ -59,6 +59,7 @@ def extract_deals(page,code,search_timeout,delay):
         if b.is_visible():b.click();break
     else:raise RuntimeError("Search not found")
     end=time.monotonic()+search_timeout
+    saw_empty = False
     while time.monotonic()<end:
         page.wait_for_timeout(1000)
         f=wait_frame(page,"#selectBarcode",5)
@@ -66,8 +67,11 @@ def extract_deals(page,code,search_timeout,delay):
         sig=tuple(r.inner_text() for r in rows)
         if sig and sig!=old:break
         if not sig and any(re.search(r"no\s+record\s*\(s\)\s*found",x.inner_text(),re.I) for x in f.locator("#left-panel,#divLeftContent,#divLeftPanel").all()):
+            saw_empty = True
+    else:
+        if saw_empty:
             raise RuntimeError("Zero deals could not be verified for the requested barcode")
-    else:raise RuntimeError("Search result not verified")
+        raise RuntimeError("Search result not verified")
     result=[]
     for i in range(len(sig)):
         current_rows = visible_rows(f)

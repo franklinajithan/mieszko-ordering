@@ -48,8 +48,9 @@ class PromotionAdapterTests(unittest.TestCase):
         panel.inner_text.return_value = "No record(s) found"
         self.frame.locator.return_value.all.return_value = [panel]
         with patch.object(adapter, "visible_rows", return_value=[]):
-            with self.assertRaisesRegex(RuntimeError, "Zero deals could not be verified"):
-                adapter.extract_deals(self.page, "0000123", 5, 0)
+            with patch.object(adapter.time, "monotonic", side_effect=[0, 1, 2, 3]):
+                with self.assertRaisesRegex(RuntimeError, "Zero deals could not be verified"):
+                    adapter.extract_deals(self.page, "0000123", 2, 0)
 
     def test_unchanged_rows_are_unverified(self):
         row = Mock()

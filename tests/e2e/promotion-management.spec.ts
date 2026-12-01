@@ -278,7 +278,7 @@ test('Image Library shows missing catalogue images and flags unmatched ZIP uploa
   await page.getByLabel('Upload product images').setInputFiles({
     name: 'images.zip', mimeType: 'application/zip', buffer: await archive.generateAsync({ type: 'nodebuffer' }),
   });
-  await expect(page.getByRole('status').filter({ hasText: '1 images processed · 0 errors' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: '1 images saved · 0 existing images skipped · 0 errors' })).toBeVisible();
   await page.getByRole('button', { name: 'Show unmatched uploads' }).click();
   await expect(page.getByText('000000999.webp · No catalogue match')).toBeVisible();
 });

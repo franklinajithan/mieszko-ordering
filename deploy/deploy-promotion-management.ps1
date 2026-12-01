@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Inspect', 'Deploy', 'Rollback')]
     [string]$Mode = 'Inspect',
-    [ValidatePattern('^(/[A-Za-z0-9_./-]+)?$')]
+    [ValidatePattern('^(/[A-Za-z0-9_./-]+)?\z')]
     [string]$DatabaseEnvironmentFile = ''
 )
 
@@ -24,6 +24,12 @@ env_file=${2:-}
 cd "$app"
 test "$(id -un)" = backend
 test "$(git rev-parse --show-toplevel)" = "$app"
+for program in git systemctl; do command -v "$program" >/dev/null; done
+working_directory=$(systemctl --no-pager show "$web" -p WorkingDirectory --value)
+if [ -n "$working_directory" ] && [ "$working_directory" != "$app" ]; then
+  echo "Web service WorkingDirectory differs from the application path." >&2
+  exit 1
+fi
 
 inspect() {
   git log -1 --format='Production HEAD %h %s'
@@ -37,6 +43,7 @@ inspect() {
 inspect
 if [ "$mode" = Inspect ]; then exit 0; fi
 
+for program in flock sudo curl; do command -v "$program" >/dev/null; done
 root=/home/backend/.mieszko-promotion-deploy
 mkdir -p "$root"
 exec 9>"$root/deploy.lock"
@@ -100,6 +107,9 @@ if [ "$mode" = Rollback ]; then
 fi
 
 test "$mode" = Deploy
+for program in rsync node npm python3 psql pg_dump pg_restore; do
+  if ! command -v "$program" >/dev/null; then echo "Required program unavailable: $program" >&2; exit 1; fi
+done
 test -d .next
 test -d node_modules
 git fetch --no-tags origin "refs/heads/$branch"
@@ -272,7 +282,8 @@ systemctl --no-pager show "$worker" "$timer" -p Id -p ActiveState -p SubState
 '@
 
 $Payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($RemoteScript -replace "`r", "") + "`n"))
-$RemoteCommand = "bash -o pipefail -c 'base64 -di | bash -s -- $Mode $DatabaseEnvironmentFile'"
+$CanonicalMode = switch ($Mode) { 'inspect' { 'Inspect' } 'deploy' { 'Deploy' } 'rollback' { 'Rollback' } }
+$RemoteCommand = "bash -o pipefail -c 'base64 -di | bash -s -- $CanonicalMode $DatabaseEnvironmentFile'"
 $Payload | & ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $TargetHost $RemoteCommand
 if ($LASTEXITCODE -ne 0) {
     throw "The promotion operation failed with exit code $LASTEXITCODE."
