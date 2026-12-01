@@ -1,6 +1,78 @@
-import {db} from '@/db';
-import {sql} from 'drizzle-orm';
-import {NextRequest,NextResponse} from 'next/server';
-async function init(){await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (barcode text PRIMARY KEY, filename text NOT NULL,image text NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())`)}
-export async function GET(req:NextRequest){await init();const code=req.nextUrl.searchParams.get('barcode');return NextResponse.json((await db.execute(sql`SELECT image FROM promotion_image_library WHERE barcode=${code}`))[0]||null)}
-export async function POST(req:NextRequest){try{const {barcode,filename,image,replace}=await req.json();if(typeof barcode!=='string'||!/^[a-zA-Z0-9_-]{1,100}$/.test(barcode)||typeof image!=='string'||image.length>3000000||!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image)||typeof filename!=='string'||!/^[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(filename)||filename.split('.')[0]!==barcode)return NextResponse.json({error:'Invalid image'},{status:400});await init();if(replace===true)await db.execute(sql`INSERT INTO promotion_image_library(barcode,filename,image) VALUES(${barcode},${filename},${image}) ON CONFLICT(barcode) DO UPDATE SET image=excluded.image,filename=excluded.filename,updated_at=now()`);else await db.execute(sql`INSERT INTO promotion_image_library(barcode,filename,image) VALUES(${barcode},${filename},${image}) ON CONFLICT DO NOTHING`);return NextResponse.json({ok:true})}catch(e){console.error('Promotion image upload',e);return NextResponse.json({error:'Image database write failed'},{status:500})}}
+import { db } from '@/db';
+import { sql } from 'drizzle-orm';
+import { NextRequest, NextResponse } from 'next/server';
+import { identifier } from '@/lib/promotions/validation';
+import {
+  decodePromotionImage, insertPromotionImage, promotionAssetUrl, PromotionInputError,
+  readPromotionJson, requireSameOrigin, snapshotPromotionImage,
+} from '@/lib/promotions/server';
+
+async function init() {
+  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (
+    barcode text PRIMARY KEY, filename text NOT NULL, image text NOT NULL,
+    created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()
+  )`);
+}
+
+export async function GET(req: NextRequest) {
+  try {
+    const digest = req.nextUrl.searchParams.get('asset');
+    if (digest !== null) {
+      if (!/^[a-f0-9]{64}$/.test(digest)) return new Response(null, { status: 400 });
+      const [asset] = await db.execute(sql`SELECT bytes, mime FROM promotion_image_assets WHERE digest=${digest}`);
+      if (!asset || !Buffer.isBuffer(asset.bytes)) return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(asset.bytes), {
+        headers: {
+          'Content-Type': String(asset.mime),
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private, max-age=31536000, immutable',
+        },
+      });
+    }
+    const code = req.nextUrl.searchParams.get('barcode') ?? '';
+    if (!identifier.test(code)) throw new PromotionInputError('Invalid image identifier');
+    await init();
+    const [entry] = await db.execute(sql`SELECT image FROM promotion_image_library WHERE barcode=${code}`);
+    return NextResponse.json(entry ? { image: await snapshotPromotionImage(entry.image) } : null);
+  } catch (error) {
+    return imageError(error);
+  }
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    requireSameOrigin(req);
+    const body = await readPromotionJson(req, 3_010_000);
+    if (!body || typeof body !== 'object') throw new PromotionInputError('Invalid image upload');
+    const { barcode, filename, image, replace } = body as Record<string, unknown>;
+    if (typeof barcode !== 'string' || !identifier.test(barcode) || typeof image !== 'string' ||
+        typeof filename !== 'string' || !/^[a-z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(filename) ||
+        filename.split('.')[0] !== barcode) throw new PromotionInputError('Invalid image or filename');
+    const asset = await decodePromotionImage(image);
+    await init();
+    const url = await db.transaction(async tx => {
+      await insertPromotionImage(tx, asset);
+      const snapshot = promotionAssetUrl(asset.digest);
+      const [written] = await tx.execute(sql`
+        INSERT INTO promotion_image_library(barcode,filename,image)
+        VALUES(${barcode},${filename},${snapshot})
+        ON CONFLICT(barcode) ${replace === true
+          ? sql`DO UPDATE SET image=excluded.image,filename=excluded.filename,updated_at=now()`
+          : sql`DO NOTHING`}
+        RETURNING image
+      `);
+      return written ? snapshot : null;
+    });
+    return NextResponse.json({ ok: true, image: url });
+  } catch (error) {
+    return imageError(error);
+  }
+}
+
+function imageError(error: unknown) {
+  if (error instanceof PromotionInputError) {
+    return NextResponse.json({ error: error.message }, { status: error.status });
+  }
+  console.error('Promotion image operation failed', error instanceof Error ? error.name : 'Unknown error');
+  return NextResponse.json({ error: 'Image library unavailable' }, { status: 500 });
+}
