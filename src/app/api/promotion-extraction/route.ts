@@ -4,6 +4,7 @@ import { db } from '@/db';
 import { validDate } from '@/lib/promotions/validation';
 import { parseOffer } from '@/lib/promotions/validation';
 
+const observedStatuses = ['Active', 'Upcoming', 'Expired', 'Inactive', 'Review', 'all'];
 const shops = ['Hounslow','Streatham','Gravesend','Watford','East Ham','Hayes','Perivale'];
 
 export async function GET(request: Request) {
@@ -13,8 +14,9 @@ export async function GET(request: Request) {
   const date = params.get('date') || '';
   const run = params.get('run') || '';
   const page = Number(params.get('page') || '1');
+  const state = params.get('status') || (view === 'active' ? 'Active' : 'all');
   if ((shop && !shops.includes(shop)) || (date && !validDate(date)) || (run && !/^\d{1,18}$/.test(run)) ||
-      !Number.isInteger(page) || page < 1 || page > 10000 ||
+      !observedStatuses.includes(state) || !Number.isInteger(page) || page < 1 || page > 10000 ||
       !['active','observations','runs','checks','verification'].includes(view)) {
     return Response.json({ error: 'Invalid report filters' }, { status: 400 });
   }
@@ -89,7 +91,7 @@ export async function GET(request: Request) {
             AND no.observed_at<=${at} AND (no.observed_at,no.id)>(o.observed_at,o.id)
         )`}
     `;
-    const outcomes = view === 'active' ? sql`WHERE status='Active'` : sql``;
+    const outcomes = state === 'all' ? sql`` : sql`WHERE status=${state}`;
     if (params.get('format') === 'xlsx') {
       // Bound the in-memory workbook and reject oversized exports explicitly.
       const rows = await db.execute(sql`SELECT * FROM (${records}) report ${outcomes} ORDER BY shop,observed_at DESC,id DESC LIMIT 25001`);
@@ -98,10 +100,28 @@ export async function GET(request: Request) {
       const summary = book.addWorksheet('Summary');
       summary.addRow(['Report', view, 'London report date', date || 'Latest']);
       summary.addRow(['Only stored observations are included. Stale records need a new check.']);
-      summary.addRow(['Shop','Rows','Stale rows']);
+      const coverage = await db.execute(sql`
+        WITH latest AS (
+          SELECT id FROM promotion_extraction_runs WHERE started_at<=${at} ORDER BY started_at DESC,id DESC LIMIT 1
+        )
+        SELECT s.shop, s.run_id::text AS run_id, s.planned,
+          count(c.id)::int AS checked,
+          count(c.id) FILTER (WHERE c.state='observed')::int AS observed,
+          count(c.id) FILTER (WHERE c.state='failed')::int AS failed,
+          count(c.id) FILTER (WHERE c.state='unverified')::int AS unverified
+        FROM latest r JOIN promotion_extraction_stores s ON s.run_id=r.id
+        LEFT JOIN promotion_extraction_checks c
+          ON c.run_id=s.run_id AND c.shop=s.shop AND c.checked_at<=${at}
+        WHERE ${shop ? sql`s.shop=${shop}` : sql`true`}
+        GROUP BY s.shop,s.run_id,s.planned
+      `);
+      const coverageByShop = new Map(coverage.map(row => [row.shop, row]));
+      summary.addRow(['Shop','Rows','Stale rows','Coverage run','Planned checks','Checked','Observed','Failed','Unverified']);
       for (const name of shop ? [shop] : shops) {
         const matches = rows.filter(row=>row.shop===name);
-        summary.addRow([name,matches.length,matches.filter(row=>row.stale).length]);
+        const counts = coverageByShop.get(name);
+        summary.addRow([name, matches.length, matches.filter(row => row.stale).length,
+          counts?.run_id ?? 'No run recorded', counts?.planned, counts?.checked, counts?.observed, counts?.failed, counts?.unverified]);
         const sheet = book.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
         const columns = ['item_code','barcode','product_name','name','offer','activation','status','stale','observed_at','run_id'];
         sheet.columns = columns.map(key => ({ header: key.replaceAll('_',' '), width: 24, key }));
@@ -109,6 +129,7 @@ export async function GET(request: Request) {
         for (const row of matches) sheet.addRow({ ...row, barcode: String(row.barcode), observed_at: new Date(String(row.observed_at)).toISOString() });
         sheet.autoFilter = 'A1:J' + sheet.rowCount;
       }
+      summary.columns.forEach(column => { column.width = 22; });
       return new Response(new Uint8Array(await book.xlsx.writeBuffer()), {
         headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           'Content-Disposition': 'attachment; filename="Nebula_' + view + '_' + (date || 'latest') + '.xlsx"' },

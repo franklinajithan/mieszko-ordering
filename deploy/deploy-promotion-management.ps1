@@ -67,9 +67,10 @@ db_release() {
   node - "$1" "$env_file" "$app" "$2" <<'NODE'
 const { readFileSync, openSync, closeSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
-const { loadEnvConfig } = require('@next/env');
-const { parse } = require('dotenv');
 const [dir, envFile, app, action] = process.argv.slice(2);
+const moduleSearch = { paths: [process.cwd(), dir + '/runtime'] };
+const { loadEnvConfig } = require(require.resolve('@next/env', moduleSearch));
+const { parse } = require(require.resolve('dotenv', moduleSearch));
 loadEnvConfig(app, false);
 const url = (envFile ? parse(readFileSync(envFile)).DATABASE_URL : process.env.DATABASE_URL);
 if (!url) throw new Error('DATABASE_URL unavailable. Specify the existing local database environment file.');
@@ -110,7 +111,6 @@ if (names.length) {
 run('psql', ['-X', '--no-password', '-v', 'ON_ERROR_STOP=1', '-f', 'migrations/manual/2026-12-01-promotion-drafts.sql',
   '-f', 'migrations/manual/2026-12-01-promotion-image-assets.sql',
   '-f', 'migrations/manual/2026-12-01-promotion-register.sql', '-f', 'migrations/manual/2026-12-01-promotion-brands.sql',
-  '-f', 'migrations/manual/2026-12-01-promotion-extraction.sql',
   '-f', 'migrations/manual/2026-12-01-promotion-image-rollback.sql']);
 NODE
 }
@@ -201,11 +201,9 @@ trap 'exit 143' TERM
 paths=(
   src/app/promotion-posters src/app/promotion-register src/app/promotion-dashboard src/app/promotion-calendar src/app/brands src/app/product-image-library
   src/app/api/promotion-posters src/app/api/promotion-images src/app/api/promotion-register src/app/api/promotion-dashboard src/app/api/promotion-brands
-  src/app/active-promotions src/app/extraction-history src/app/promotion-verification src/app/api/promotion-extraction
-  automation/promotion_extraction automation/promotion_activation.py
   src/lib/promotions package.json package-lock.json
   ':(glob)migrations/manual/*-promotion-*.sql'
-  tests/e2e/promotion-management.spec.ts tests/e2e/promotion-extraction.spec.ts tests/support/test-database.mjs
+  tests/e2e/promotion-management.spec.ts tests/support/test-database.mjs
 )
 if [ -s "$root/current-sha" ]; then
   bases=("$(cat "$root/current-sha")")
@@ -253,14 +251,13 @@ rsync -a --from0 --files-from="$dir/build-inputs" --ignore-missing-args \
   npm ci --include=dev
   npx --no-install tsc --noEmit
   env -u DATABASE_URL npm test
-  env -u DATABASE_URL npm run build
+  env -u DATABASE_URL NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION=0 npm run build
   python_exec=python3
   if [ -x "$app/.worker-runtime/venv/bin/python" ]; then
     python_exec="$app/.worker-runtime/venv/bin/python"
   fi
   "$python_exec" -m compileall -q automation
   if [ -d automation/tests ]; then "$python_exec" -m unittest discover -s automation/tests; fi
-  "$python_exec" -m unittest automation.promotion_extraction.test_worker
 
   db_release "$dir" migrate
 )
@@ -290,7 +287,6 @@ health
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-posters >/dev/null
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-register >/dev/null
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-dashboard >/dev/null
-curl --fail --silent --max-time 10 "http://127.0.0.1:3100/api/promotion-extraction?view=runs&latest=1" >/dev/null
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-brands >/dev/null
 printf '%s\n' "$target" > "$root/current-sha"
 printf '%s\n' "$dir" > "$root/latest"
@@ -304,7 +300,7 @@ systemctl --no-pager show "$worker" "$timer" -p Id -p ActiveState -p SubState
 $Payload = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($RemoteScript -replace "`r", "") + "`n"))
 $CanonicalMode = switch ($Mode) { 'inspect' { 'Inspect' } 'deploy' { 'Deploy' } 'rollback' { 'Rollback' } }
 $RemoteCommand = "bash -o pipefail -c 'base64 -di | bash -s -- $CanonicalMode $DatabaseEnvironmentFile'"
-$Payload | & ssh.exe -T -o BatchMode=yes -o ConnectTimeout=10 $TargetHost $RemoteCommand
+$Payload | & ssh.exe -T -o ConnectTimeout=10 $TargetHost $RemoteCommand
 if ($LASTEXITCODE -ne 0) {
     throw "The promotion operation failed with exit code $LASTEXITCODE."
 }

@@ -23,7 +23,7 @@ type Mode = 'active' | 'verification' | 'runs';
 const titles = { active: 'Active Promotions', verification: 'Promotion Verification', runs: 'Extraction History' };
 
 function useReport<T>(query: string, interval = 0) {
-  const [result, setResult] = useState<{ query: string; rows: T[]; hasNext?: boolean; error?: string }>();
+  const [result, setResult] = useState<{ query: string; rows: T[]; hasNext?: boolean; error?: string; receivedAt: number }>();
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -32,9 +32,9 @@ function useReport<T>(query: string, interval = 0) {
         const response = await fetch('/api/promotion-extraction?' + query, { signal: controller.signal, cache: 'no-store' });
         const data = await response.json();
         if (!response.ok) throw Error(data.error);
-        setResult({ query, rows: data.rows, hasNext: data.hasNext });
+        setResult({ query, rows: data.rows, hasNext: data.hasNext, receivedAt: Date.now() });
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ query, rows: [], error: error instanceof Error ? error.message : 'Request failed' });
+        if (!controller.signal.aborted) setResult({ query, rows: [], error: error instanceof Error ? error.message : 'Request failed', receivedAt: Date.now() });
       } finally {
         if (interval && !controller.signal.aborted) timer = setTimeout(refresh, interval);
       }
@@ -51,6 +51,7 @@ function Progress({ history }: { history: boolean }) {
   const [page,setPage] = useState(1);
   const runs = result?.rows ?? [];
   const run = runs.find(r => r.id === selected) ?? runs[0];
+  const snapshotTime = result?.receivedAt ?? 0;
   const failures = useReport<Promotion>(history && run ? 'view=checks&run=' + run.id + '&page=' + page : '');
   const stores: Store[] = run?.stores ?? shops.map(shop => ({ shop, state: 'No run', planned: 0, checked: 0, observed: 0, failed: 0, unverified: 0, deals: 0 }));
   const total = stores.reduce((sum,s)=>sum+s.planned,0);
@@ -62,8 +63,8 @@ function Progress({ history }: { history: boolean }) {
     </select></label>}
     <p role="status" className="text-sm">{result?.error || (!result ? 'Loading extraction runs…' : !run ? 'No runs recorded by this worker.' :
       'Run #' + run.id + ' · ' + run.state + ' · ' + finished + '/' + total + ' processed · Last checkpoint ' + dateTime(run.heartbeat_at))}</p>
-    {run?.state==='running' && Date.now()-new Date(run.heartbeat_at).getTime()>180_000 && <p className="text-sm text-amber-800">No recent checkpoint. The worker may be interrupted.</p>}
-    {run?.state==='running' && <p className="text-sm">{stores.filter(s=>s.state==='running' && s.heartbeat_at && Date.now()-new Date(s.heartbeat_at).getTime()<180_000).length}/{run.worker_limit} store workers with recent checkpoints</p>}
+    {run?.state==='running' && snapshotTime-new Date(run.heartbeat_at).getTime()>180_000 && <p className="text-sm text-amber-800">No recent checkpoint. The worker may be interrupted.</p>}
+    {run?.state==='running' && <p className="text-sm">{stores.filter(s=>s.state==='running' && s.heartbeat_at && snapshotTime-new Date(s.heartbeat_at).getTime()<180_000).length}/{run.worker_limit} store workers with recent checkpoints</p>}
     {run && <p className="text-sm">Started {dateTime(run.started_at)}{run.finished_at && ' · Finished '+dateTime(run.finished_at)}</p>}
     <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">{stores.map(store=>{
       const minutes = store.started_at && store.heartbeat_at ? (new Date(store.heartbeat_at).getTime()-new Date(store.started_at).getTime())/60000 : 0;
@@ -99,7 +100,9 @@ export function ExtractionWorkspace({ mode }: { mode: Mode }) {
   const [date,setDate] = useState('');
   const [page,setPage] = useState(1);
   const [observations,setObservations] = useState(false);
+  const [status,setStatus] = useState('Active');
   const query = new URLSearchParams({view: observations ? 'observations' : mode,shop,date});
+  if (mode === 'active') query.set('status', status);
   const result = useReport<Promotion>(mode === 'runs' ? '' : query + '&page=' + page);
   return <AppShell title={titles[mode]}><div className="space-y-4">
     {(mode==='runs'||mode==='active') && <Progress history={mode==='runs'}/>}
@@ -112,7 +115,10 @@ export function ExtractionWorkspace({ mode }: { mode: Mode }) {
           <input className={control+' block'} type="date" value={date} onChange={e=>{setDate(e.target.value);setPage(1);}}/>
         </label>
         {mode==='active' && <>
-          <label className="flex gap-2 text-sm"><input type="checkbox" checked={observations} onChange={e=>{setObservations(e.target.checked);setPage(1);}}/>Observation history</label>
+          <label className="flex gap-2 text-sm"><input type="checkbox" checked={observations} onChange={e=>{setObservations(e.target.checked);setStatus(e.target.checked?'all':'Active');setPage(1);}}/>Observation history</label>
+          <label className="text-sm">Status<select className={control+' block'} value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
+            <option value="all">All statuses</option><option>Active</option><option>Upcoming</option><option>Expired</option><option>Inactive</option><option>Review</option>
+          </select></label>
           <a className="rounded bg-emerald-700 px-3 py-2 text-sm text-white" href={'/api/promotion-extraction?'+query+'&format=xlsx'}>Download Excel</a>
         </>}
       </div>

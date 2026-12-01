@@ -44,6 +44,10 @@ test('reports seven-store checkpoints, observed offers, exports, verification, c
   expect(active.ok(), await active.text()).toBeTruthy();
   expect((await active.json()).rows[0]).toMatchObject({ item_code: 'FIXTURE', barcode: '00000456', status: 'Active', stale: false });
 
+  const inactive = await request.get('/api/promotion-extraction?shop=Hounslow&status=Inactive');
+  expect((await inactive.json()).rows).toHaveLength(0);
+  expect((await request.get('/api/promotion-extraction?status=Invalid')).status()).toBe(400);
+
   const verification = await request.get('/api/promotion-extraction?view=verification&shop=Hounslow');
   expect(verification.ok(), await verification.text()).toBeTruthy();
   expect((await verification.json()).rows.find((r: {item_code:string})=>r.item_code==='FIXTURE').result).toBe('Price verified · start date unconfirmed');
@@ -54,6 +58,8 @@ test('reports seven-store checkpoints, observed offers, exports, verification, c
   const book = new ExcelJS.Workbook();
   await book.xlsx.load((await history.body()) as unknown as Parameters<typeof book.xlsx.load>[0]);
   expect(book.worksheets).toHaveLength(8);
+  expect(book.getWorksheet('Summary')?.getCell('G4').value).toBe(1);
+  expect(book.getWorksheet('Summary')?.getCell('E4').value).toBeGreaterThan(1);
   expect(book.getWorksheet('Hounslow')?.getCell('B2').value).toBe('00000456');
 
   await page.goto('/active-promotions');
