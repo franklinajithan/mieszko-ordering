@@ -8,7 +8,7 @@ This release is based on `feat/promotion-posters`. The office deployment script 
 2. Use the table checkboxes and bulk controls to enter the offer and dates. An open-ended promotion requires a start date.
 3. Check the autosave status or click **Save Data**. The saved draft can contain missing details. The current browser tab also stores pending edits when session storage has space.
 4. Add an image to any incomplete row. The promotions editor and bulk importer reuse catalogue image snapshots.
-5. Choose **Finalise and Print / PDF** or a download format. Finalising validates all rows and records the offer in the Promotion Register. Use **Reprint saved posters** or **Reprint downloads** for a finalised batch or a saved historical batch that should be reproduced without another register operation.
+5. Choose **Finalise and Print / PDF** or a download format. Finalising validates all rows and records the offer in the Promotion Register. Use **Reprint saved posters** or **Reprint downloads** for a saved batch that should be reproduced without another register operation.
 6. Use the register filters and **Download Excel** for the entire filtered result. Open details to review archived revisions or reopen the associated batch.
 7. Use **Catalog → Product Image Library** to find missing images, replace catalogue images or review unmatched ZIP entries.
 8. Use **Catalog → Brands** to create canonical names and aliases, assign selected products, and export brand product lists. Changes to a canonical name appear on future catalogue lookups. Prior register snapshots retain their saved names.
@@ -26,18 +26,20 @@ The dashboard uses the internal register and saved batches. Its figures count re
 | Poster output | Browser print, landscape A4 PDF with 300 DPI-equivalent artwork, JPG and PNG downloads, selected downloads and ZIPs using the original poster markup. A single download is capped at 180 MB. Smaller selections can be exported separately. |
 | Promotion Register | Created date in Europe/London, database uniqueness, transactional ItemCode validation, structured offers, archived revisions, status, filtering, pagination and Excel export. For historical poster output, reopen and reprint the saved batch. Archived revisions retain the historical image reference and fields, with no separate one-click revision poster UI. |
 | Dashboard | Internal register metrics, draft counts, missing draft images and recent batches. Store metrics, discrepancies and extraction coverage depend on Nebula integration. |
-| Calendar and verification | Month, week and list views use the internal register. Store filters, expectations, historical verification and discrepancy exports require the Nebula integration. |
-| Live Nebula monitoring and execution | Blocked on the production sync worker and its database contract. No changes to the production checker, its systemd units, the timer, reconciliation or Nebula store configuration. |
+| Calendar | Month, week and list views with offer dates and batch links. Store filters remain open. |
+| Promotion Verification | Shop-by-shop comparisons against the most recent captured check for the register’s ItemCode and barcode. Expected store assignments, unexpected/missing classifications and discrepancy export remain open. |
+| Active Promotions and Extraction History | Shop and date filters, stale flags, observations, seven-store progress, run history and failed/unverified check details. Active and observation Excel exports include a summary and per-shop sheets. |
+| Extraction Pipeline | Separate opt-in worker, four concurrent store browsers, persisted product checkpoints, resume and targeted retry. London-midnight service and timer staged for office validation. The live production checker and its data remain outside this release. |
 
 ## Database
 
-Apply the files in this order:
+Apply [2026-12-01-promotion-drafts.sql](../migrations/manual/2026-12-01-promotion-drafts.sql) first to provision and retain legacy drafts. Then apply the following files in order.
 
 1. [2026-12-01-promotion-image-assets.sql](../migrations/manual/2026-12-01-promotion-image-assets.sql) adds immutable, content-addressed raster images. The application reads legacy inline images and snapshots them as needed. Existing batches and image library rows remain.
 2. [2026-12-01-promotion-register.sql](../migrations/manual/2026-12-01-promotion-register.sql) adds register, batch finalisation and revision tables. A transaction serialises writes to the same batch. The register's unique `(created_date, item_code)` index serialises concurrent daily registration. The update trigger archives the previous revision before an upsert changes it.
 3. [2026-12-01-promotion-brands.sql](../migrations/manual/2026-12-01-promotion-brands.sql) adds canonical brands, aliases and product mappings with foreign keys. A linked product has a single brand across its barcode aliases.
-
-Apply [2026-12-01-promotion-drafts.sql](../migrations/manual/2026-12-01-promotion-drafts.sql) first. It provisions the legacy-compatible draft and catalogue tables and captures the exact saved revision of existing batches once for historical reprints.
+4. [2026-12-01-promotion-extraction.sql](../migrations/manual/2026-12-01-promotion-extraction.sql) adds an isolated run, store checkpoint, product check and observation schema. It does not migrate or write the existing `nebula_promotion_*` tables.
+5. [2026-12-01-promotion-image-rollback.sql](../migrations/manual/2026-12-01-promotion-image-rollback.sql) adds the legacy image compatibility function.
 
 Migration files follow the repository's manual SQL convention and can be applied again. The deployment script backs up existing public `promotion_*` tables before applying them. It skips any `nebula_promotion_*` worker tables because this release does not modify them.
 
@@ -48,8 +50,12 @@ Migration files follow the repository's manual SQL convention and can be applied
 | `/promotion-posters` | Existing editor, with draft recovery, product picker, bulk edit and export. Supports a direct `?batch=` link. |
 | `/promotion-register` | Internal register and revision history. |
 | `/promotion-dashboard` | Internal promotion metrics and recent batches. |
-| `/promotion-calendar` | Registered start and end dates in month, week and list views. |
 | `/product-image-library` | Catalogue image search, missing images and unmatched uploads. |
+| `/active-promotions` | Latest captured active offers and historical observations, with seven-store progress and Excel export. |
+| `/extraction-history` | Recent runs, per-store counts and failed/unverified product checks. |
+| `/promotion-verification` | Read-only verification against a selected shop and register date. |
+| `/promotion-calendar` | Month, week and list views of registered promotions with batch links. |
+| `GET /api/promotion-extraction` | Active offers, observations, workbook export, run progress, failed checks, verification queries. |
 | `/brands` | Brand management and brand product export. |
 | `GET /api/promotion-posters` | Existing history, batch read and identifier lookup. Adds paginated search using `q`, `page` and optional `brand`. |
 | `POST /api/promotion-posters` | Validated draft save. Updating an existing batch requires its saved revision. Identical retries are idempotent. |
@@ -80,7 +86,7 @@ If web cutover or health checks fail, the script attempts to restore the previou
 .\deploy-promotion-management.ps1 -Mode Rollback
 ```
 
-The PostgreSQL additions and new promotion data remain in place on rollback. A pre-release web build may be unable to render image URLs created in this release until the new image handler is restored. The backup files are under the private release directory printed by the script. Keep the data dump for targeted recovery. Restoring the entire dump over live tables could discard entries created after the backup and requires a separate DBA review.
+The PostgreSQL additions and new promotion data remain in place on rollback. When restoring the original pre-release web build, the script stops the web service and materialises deduplicated image references into byte-identical inline data URLs for the legacy image library and draft batch readers before restoring files. Asset bytes and register history remain in PostgreSQL. If an image reference cannot be resolved, the conversion transaction fails and the script attempts to restart the current build. Supply the same database environment file for rollback if one was used for deployment. Inline images can temporarily increase table and draft payload sizes. The backup files are under the private release directory printed by the script. Keep the data dump for targeted recovery.
 
 ## Verify after deployment
 
@@ -93,8 +99,19 @@ The PostgreSQL additions and new promotion data remain in place on rollback. A p
 - Download a two-row PDF and a selected image ZIP, and review the print layout at actual A4 size.
 - Compare the promotion extraction worker and timer state before and after the web release.
 
-## Remaining Nebula work
+## Opt-in Nebula extraction
 
-The Git tree contains `automation/Nebula_Promotion_Multiple_Deals.py`. It does not contain the deployed `nebula_promotion_sync.py`, the running systemd unit and timer definitions, or the DDL for `nebula_promotion_runs`, `nebula_promotion_deals` and `nebula_promotion_checks`. Office SSH was unreachable from the development workspace. The production files to review are the redacted worker source, worker and timer definitions, the tables' schema-only definitions with indexes, and redacted samples of verified deals, verified empty searches, failed searches and interrupted runs.
+The web deployment stages the new worker code and unit templates. It does not install, start or enable the worker or timer. The existing Ubuntu worker can continue using its current files and tables. The checked-in extractor does not establish a live contract with that worker, and the development workspace could not reach office SSH. Existing production observations do not appear automatically in the new reporting tables.
 
-Those inputs are needed for the seven-store progress dashboard, resume and retry semantics, read-only verification, observation history, and scheduled control actions. Validate queue ownership and stale worker recovery in an isolated database before considering a worker rollout. Leave reconciliation disabled until a verified successful search can be distinguished from an incomplete or stale response.
+Validate the staged worker against an authorised office test profile before scheduling it. Confirm the identity of the result barcode and deal ID, detail-page freshness, timing, navigation, and explicitly distinguish a recent positive response from a stale response. The new browser adapter uses selectors present in the checked-in adapter. Empty responses are unverified and never remove or deactivate an earlier observation. Only a later captured explicit Off or a captured elapsed end time suppresses a deal from the active view. A newer failed, empty or incomplete check can make the previous observation stale. No historical backfill is inferred.
+
+The worker snapshots active catalogue ItemCode/barcode pairs into PostgreSQL and assigns stores in the existing office order with a maximum of four threads and one sequential search per store. Transactions update observations, a check result and live store counters together. A run interrupted before completion stays running in the database, and a subsequent invocation resumes pending work. A separate retry creates a linked run containing only failed and unverified rows. The locks protect the new worker against overlapping invocations of itself. They cannot detect the existing Ubuntu worker.
+
+Once live validation is complete and the owner has approved the cutover, independently confirm the existing worker and timer will not overlap. Use the existing approved secrets mechanism to set `DATABASE_URL`, `NEBULA_LOGIN_CODE`, `PROMOTION_EXTRACTION_ENABLED=1` and `PROMOTION_EXTRACTION_CONFIG`. The latter points to private JSON mapping the seven displayed shop names to objects containing an authorised `url` and a unique catalogue `store_id`. Run the module from the app directory as backend using the worker virtual environment.
+
+```bash
+.worker-runtime/venv/bin/python -m automation.promotion_extraction.worker
+.worker-runtime/venv/bin/python -m automation.promotion_extraction.worker --retry-run RUN_ID
+```
+
+For scheduled operation use the staged `mieszko-promotion-extraction-v2` unit and timer templates only after the cutover review. The timer uses `Europe/London` midnight and the service uses `/etc/mieszko/promotion-extraction-v2.env`. Inspect the service path, environment and timer before enabling. Web controls, pause/stop UI, proven empty-response reconciliation, production backfill and real-catalogue performance validation are outstanding. XLSX exports are limited to 25,000 rows per request, so large exports should be narrowed by shop or observation date.

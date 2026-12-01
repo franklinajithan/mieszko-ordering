@@ -61,9 +61,69 @@ health() {
   return 1
 }
 
+db_release() {
+  # Read Next's existing production environment or an explicitly supplied local env file.
+  # Pass PG credentials through the child environment, never command arguments or logs.
+  node - "$1" "$env_file" "$app" "$2" <<'NODE'
+const { readFileSync, openSync, closeSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const { loadEnvConfig } = require('@next/env');
+const { parse } = require('dotenv');
+const [dir, envFile, app, action] = process.argv.slice(2);
+loadEnvConfig(app, false);
+const url = (envFile ? parse(readFileSync(envFile)).DATABASE_URL : process.env.DATABASE_URL);
+if (!url) throw new Error('DATABASE_URL unavailable. Specify the existing local database environment file.');
+let db;
+try {
+  db = new URL(url);
+  if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname || !db.pathname.slice(1)) throw new Error();
+} catch { throw new Error('DATABASE_URL must be a PostgreSQL URI with a host and database.'); }
+const env = {
+  ...process.env, PGHOST: db.hostname.replace(/^\[|\]$/g, ''), PGPORT: db.port || '5432',
+  PGDATABASE: decodeURIComponent(db.pathname.slice(1)), PGUSER: decodeURIComponent(db.username),
+  PGPASSWORD: decodeURIComponent(db.password), PGSSLMODE: db.searchParams.get('sslmode') || 'prefer',
+  PGCONNECT_TIMEOUT: '8',
+  PGSSLROOTCERT: db.searchParams.get('sslrootcert') || process.env.PGSSLROOTCERT,
+  PGSSLCERT: db.searchParams.get('sslcert') || process.env.PGSSLCERT,
+  PGSSLKEY: db.searchParams.get('sslkey') || process.env.PGSSLKEY,
+};
+delete env.DATABASE_URL;
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, { env, stdio: 'inherit', ...options });
+  if (result.status !== 0) throw new Error(command + ' failed');
+  return result;
+}
+if (action === 'materialise') {
+  run('psql', ['-X', '--no-password', '-v', 'ON_ERROR_STOP=1', '-c', 'SELECT promotion_materialise_legacy_images()']);
+  process.exit(0);
+}
+const names = run('psql', ['-X', '--no-password', '-At', '-v', 'ON_ERROR_STOP=1', '-c',
+  "SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,10)='promotion_'"],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).stdout.trim().split('\n').filter(Boolean);
+if (names.some(name => !/^promotion_[a-z0-9_]+$/.test(name))) throw new Error('Unexpected promotion table name');
+if (names.length) {
+  const file = openSync(dir + '/promotion-data.dump', 'wx', 0o600);
+  try { run('pg_dump', ['--format=custom', '--no-password', ...names.flatMap(name => ['--table', 'public.' + name])], { stdio: ['ignore', file, 'inherit'] }); }
+  finally { closeSync(file); }
+  run('pg_restore', ['--list', dir + '/promotion-data.dump'], { stdio: 'ignore' });
+}
+run('psql', ['-X', '--no-password', '-v', 'ON_ERROR_STOP=1', '-f', 'migrations/manual/2026-12-01-promotion-drafts.sql',
+  '-f', 'migrations/manual/2026-12-01-promotion-image-assets.sql',
+  '-f', 'migrations/manual/2026-12-01-promotion-register.sql', '-f', 'migrations/manual/2026-12-01-promotion-brands.sql',
+  '-f', 'migrations/manual/2026-12-01-promotion-extraction.sql',
+  '-f', 'migrations/manual/2026-12-01-promotion-image-rollback.sql']);
+NODE
+}
+
 restore() {
   local dir=$1 path component
   service stop || return 1
+  if [ ! -s "$dir/previous-sha" ]; then
+    if ! db_release "$dir" materialise; then
+      service start || true
+      return 1
+    fi
+  fi
   while IFS= read -r -d '' path; do
     if [ -f "$dir/files/$path" ]; then
       mkdir -p "$(dirname "$path")"
@@ -141,9 +201,11 @@ trap 'exit 143' TERM
 paths=(
   src/app/promotion-posters src/app/promotion-register src/app/promotion-dashboard src/app/promotion-calendar src/app/brands src/app/product-image-library
   src/app/api/promotion-posters src/app/api/promotion-images src/app/api/promotion-register src/app/api/promotion-dashboard src/app/api/promotion-brands
+  src/app/active-promotions src/app/extraction-history src/app/promotion-verification src/app/api/promotion-extraction
+  automation/promotion_extraction automation/promotion_activation.py
   src/lib/promotions package.json package-lock.json
   ':(glob)migrations/manual/*-promotion-*.sql'
-  tests/e2e/promotion-management.spec.ts tests/support/test-database.mjs
+  tests/e2e/promotion-management.spec.ts tests/e2e/promotion-extraction.spec.ts tests/support/test-database.mjs
 )
 if [ -s "$root/current-sha" ]; then
   bases=("$(cat "$root/current-sha")")
@@ -198,52 +260,9 @@ rsync -a --from0 --files-from="$dir/build-inputs" --ignore-missing-args \
   fi
   "$python_exec" -m compileall -q automation
   if [ -d automation/tests ]; then "$python_exec" -m unittest discover -s automation/tests; fi
+  "$python_exec" -m unittest automation.promotion_extraction.test_worker
 
-  # Read Next's existing production environment or an explicitly supplied local env file.
-  # Pass PG credentials through the child environment, never command arguments or logs.
-  node - "$dir" "$env_file" "$app" <<'NODE'
-const { readFileSync, openSync, closeSync } = require('node:fs');
-const { spawnSync } = require('node:child_process');
-const { loadEnvConfig } = require('@next/env');
-const { parse } = require('dotenv');
-const [dir, envFile, app] = process.argv.slice(2);
-loadEnvConfig(app, false);
-const url = (envFile ? parse(readFileSync(envFile)).DATABASE_URL : process.env.DATABASE_URL);
-if (!url) throw new Error('DATABASE_URL unavailable. Specify the existing local database environment file.');
-let db;
-try {
-  db = new URL(url);
-  if (!['postgres:', 'postgresql:'].includes(db.protocol) || !db.hostname || !db.pathname.slice(1)) throw new Error();
-} catch { throw new Error('DATABASE_URL must be a PostgreSQL URI with a host and database.'); }
-const env = {
-  ...process.env, PGHOST: db.hostname.replace(/^\[|\]$/g, ''), PGPORT: db.port || '5432',
-  PGDATABASE: decodeURIComponent(db.pathname.slice(1)), PGUSER: decodeURIComponent(db.username),
-  PGPASSWORD: decodeURIComponent(db.password), PGSSLMODE: db.searchParams.get('sslmode') || 'prefer',
-  PGCONNECT_TIMEOUT: '8',
-  PGSSLROOTCERT: db.searchParams.get('sslrootcert') || process.env.PGSSLROOTCERT,
-  PGSSLCERT: db.searchParams.get('sslcert') || process.env.PGSSLCERT,
-  PGSSLKEY: db.searchParams.get('sslkey') || process.env.PGSSLKEY,
-};
-delete env.DATABASE_URL;
-function run(command, args, options = {}) {
-  const result = spawnSync(command, args, { env, stdio: 'inherit', ...options });
-  if (result.status !== 0) throw new Error(command + ' failed');
-  return result;
-}
-const names = run('psql', ['-X', '--no-password', '-At', '-v', 'ON_ERROR_STOP=1', '-c',
-  "SELECT tablename FROM pg_tables WHERE schemaname='public' AND left(tablename,10)='promotion_'"],
-  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).stdout.trim().split('\n').filter(Boolean);
-if (names.some(name => !/^promotion_[a-z0-9_]+$/.test(name))) throw new Error('Unexpected promotion table name');
-if (names.length) {
-  const file = openSync(dir + '/promotion-data.dump', 'wx', 0o600);
-  try { run('pg_dump', ['--format=custom', '--no-password', ...names.flatMap(name => ['--table', 'public.' + name])], { stdio: ['ignore', file, 'inherit'] }); }
-  finally { closeSync(file); }
-  run('pg_restore', ['--list', dir + '/promotion-data.dump'], { stdio: 'ignore' });
-}
-run('psql', ['-X', '--no-password', '-v', 'ON_ERROR_STOP=1', '-f', 'migrations/manual/2026-12-01-promotion-drafts.sql',
-  '-f', 'migrations/manual/2026-12-01-promotion-image-assets.sql',
-  '-f', 'migrations/manual/2026-12-01-promotion-register.sql', '-f', 'migrations/manual/2026-12-01-promotion-brands.sql']);
-NODE
+  db_release "$dir" migrate
 )
 
 # Verify affected files did not change while the staged build was running.
@@ -271,6 +290,7 @@ health
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-posters >/dev/null
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-register >/dev/null
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-dashboard >/dev/null
+curl --fail --silent --max-time 10 "http://127.0.0.1:3100/api/promotion-extraction?view=runs&latest=1" >/dev/null
 curl --fail --silent --max-time 10 http://127.0.0.1:3100/api/promotion-brands >/dev/null
 printf '%s\n' "$target" > "$root/current-sha"
 printf '%s\n' "$dir" > "$root/latest"
