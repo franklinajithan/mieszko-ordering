@@ -35,6 +35,23 @@ export async function GET(request: NextRequest) {
     }
     if (start) filter.push(sql`created_date>=${start}::date`);
     if (end) filter.push(sql`created_date<=${end}::date`);
+    const periodStart = params.get('periodStart');
+    const periodEnd = params.get('periodEnd');
+    const expiresStart = params.get('expiresStart');
+    const expiresEnd = params.get('expiresEnd');
+    for (const [from, to] of [[periodStart, periodEnd], [expiresStart, expiresEnd]]) {
+      if ((from !== null || to !== null) && (!from || !to || !validDate(from) || !validDate(to) || from > to)) {
+        throw new PromotionInputError('Invalid offer period');
+      }
+    }
+    if (periodStart && periodEnd) {
+      filter.push(sql`payload->>'start'<=${periodEnd} AND
+        (payload->>'open'='true' OR payload->>'end'>=${periodStart})`);
+    }
+    if (expiresStart && expiresEnd) {
+      filter.push(sql`payload->>'end' BETWEEN ${expiresStart} AND ${expiresEnd} AND payload->>'open'='false'`);
+    }
+    if (params.get('open') === 'true') filter.push(sql`payload->>'open'='true'`);
     const brand = params.get('brand')?.trim();
     if (brand) filter.push(sql`lower(payload->>'brand')=lower(${brand.slice(0, 200)})`);
     const batch = params.get('batch')?.trim();
@@ -106,6 +123,7 @@ export async function GET(request: NextRequest) {
     const sort = params.get('sort');
     const order = sort === 'oldest' ? sql`created_date ASC, promotion_register.id ASC`
       : sort === 'item' ? sql`item_code ASC, created_date DESC, promotion_register.id DESC`
+      : sort === 'start' ? sql`payload->>'start' ASC, promotion_register.id ASC`
       : sql`created_date DESC, promotion_register.id DESC`;
     const rows = await db.execute(sql`
       SELECT ${columns} FROM promotion_register

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   BookOpen,
+  CalendarDays,
   FileSpreadsheet,
   Home,
   Layers,
@@ -83,6 +84,7 @@ export const navGroups: NavGroup[] = [
       { href: "/promotion-dashboard", label: "Promotion Dashboard", icon: LayoutDashboard },
       { href: "/promotion-posters", label: "Promotion Posters", icon: BadgePercent },
       { href: "/promotion-register", label: "Promotion Register", icon: BookOpen },
+      { href: "/promotion-calendar", label: "Promotion Calendar", icon: CalendarDays },
     ],
   },
   {

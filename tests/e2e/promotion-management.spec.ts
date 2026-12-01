@@ -268,3 +268,23 @@ test('Image Library shows missing catalogue images and flags unmatched ZIP uploa
   await page.getByRole('button', { name: 'Show unmatched uploads' }).click();
   await expect(page.getByText('000000999.webp · No catalogue match')).toBeVisible();
 });
+
+test('calendar queries filter by offer dates independently of the register date', async ({ request }) => {
+  const id = randomUUID();
+  const saved = await request.post('/api/promotion-posters', { data: { id, revision: null, rows: [
+    draftRow({ image: await picture('#adce54'), price: '89p', start: '2099-02-01', end: '2099-02-28' }),
+  ] } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  const { revision } = await saved.json();
+  const finalised = await request.post('/api/promotion-register/finalise', { data: { id, revision } });
+  expect(finalised.ok(), await finalised.text()).toBeTruthy();
+  const period = '&periodStart=2099-02-15&periodEnd=2099-02-28';
+  const result = await request.get('/api/promotion-register?batch=' + id + period);
+  expect((await result.json()).rows).toHaveLength(1);
+  const expiry = await request.get('/api/promotion-register?batch=' + id + '&expiresStart=2099-02-28&expiresEnd=2099-02-28');
+  expect((await expiry.json()).rows).toHaveLength(1);
+  const later = await request.get('/api/promotion-register?batch=' + id + '&periodStart=2099-03-01&periodEnd=2099-03-07');
+  expect((await later.json()).rows).toHaveLength(0);
+  const invalid = await request.get('/api/promotion-register?periodStart=2099-02-29&periodEnd=2099-03-07');
+  expect(invalid.status()).toBe(400);
+});
