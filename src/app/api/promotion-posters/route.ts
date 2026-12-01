@@ -19,7 +19,7 @@ export async function POST(req:NextRequest){
  const rows=await req.json();
  if(!Array.isArray(rows)||!rows.length||rows.length>100) return NextResponse.json({error:'Invalid batch'},{status:400});
  for(const r of rows){
- if(!r||typeof r.barcode!=='string'||!/^\d{1,100}$/.test(r.barcode)||typeof r.name!=='string'||!r.name.trim()||!Number.isFinite(Number(r.price))||Number(r.price)<=0||!/^\d{4}-\d{2}-\d{2}$/.test(r.start)||(!r.open&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.end)||r.end<r.start))||typeof r.image!=='string'||r.image.length>3000000||(r.image&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.image))) return NextResponse.json({error:'Invalid product, price, dates or image'},{status:400});
+ if(!r||typeof r.barcode!=='string'||!/^\d{1,100}$/.test(r.barcode)||typeof r.name!=='string'||!r.name.trim()||!validPrice(r.price)||!/^\d{4}-\d{2}-\d{2}$/.test(r.start)||(!r.open&&(!/^\d{4}-\d{2}-\d{2}$/.test(r.end)||r.end<r.start))||typeof r.image!=='string'||r.image.length>3000000||(r.image&&!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.image))) return NextResponse.json({error:'Invalid product, price, dates or image'},{status:400});
  }
  await init();
  await db.transaction(async tx=>{
@@ -31,3 +31,5 @@ export async function POST(req:NextRequest){
  });
  return NextResponse.json({ok:true});
 }
+
+function validPrice(v:unknown){const m=String(v).trim().match(/^(?:(\d+)\s+FOR\s+)?£?(\d+(?:\.\d{1,2})?)$/i);return !!m&&(!m[1]||Number(m[1])>0)&&Number(m[2])>0}
