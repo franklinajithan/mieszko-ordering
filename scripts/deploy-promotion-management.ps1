@@ -120,7 +120,7 @@ trap 'exit 143' TERM
 
 # Scope the diff to the promotion release and shared files required to run it.
 paths=(
-  src/app/promotion-posters src/app/promotion-register src/app/promotion-dashboard src/app/brands
+  src/app/promotion-posters src/app/promotion-register src/app/promotion-dashboard src/app/brands src/app/product-image-library
   src/app/api/promotion-posters src/app/api/promotion-images src/app/api/promotion-register src/app/api/promotion-dashboard src/app/api/promotion-brands
   src/lib/promotions package.json package-lock.json
   ':(glob)migrations/manual/*-promotion-*.sql'
@@ -163,30 +163,32 @@ while IFS= read -r -d '' path; do
 done < "$dir/paths"
 
 git ls-files --cached --others --exclude-standard -z | sort -zu > "$dir/build-inputs"
-rsync -a --from0 --files-from="$dir/build-inputs" --ignore-missing-args ./ "$stage/"
-for env in .env .env.local .env.production .env.production.local; do
-  if [ -f "$env" ]; then cp -p -- "$env" "$stage/$env"; fi
-done
+rsync -a --from0 --files-from="$dir/build-inputs" --ignore-missing-args \
+  --exclude='/.env' --exclude='/.env.local' --exclude='/.env.production' --exclude='/.env.production.local' ./ "$stage/"
 (
   cd "$stage"
   git apply --check "$dir/release.patch"
   git apply "$dir/release.patch"
   npm ci --include=dev
   npx --no-install tsc --noEmit
-  npm test
-  npm run build
-  python3 -m compileall -q automation
-  if [ -d automation/tests ]; then python3 -m unittest discover -s automation/tests; fi
+  env -u DATABASE_URL npm test
+  env -u DATABASE_URL npm run build
+  python_exec=python3
+  if [ -x "$app/.worker-runtime/venv/bin/python" ]; then
+    python_exec="$app/.worker-runtime/venv/bin/python"
+  fi
+  "$python_exec" -m compileall -q automation
+  if [ -d automation/tests ]; then "$python_exec" -m unittest discover -s automation/tests; fi
 
   # Read Next's existing production environment or an explicitly supplied local env file.
   # Pass PG credentials through the child environment, never command arguments or logs.
-  node - "$dir" "$env_file" <<'NODE'
+  node - "$dir" "$env_file" "$app" <<'NODE'
 const { readFileSync, openSync, closeSync } = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { loadEnvConfig } = require('@next/env');
 const { parse } = require('dotenv');
-const [dir, envFile] = process.argv.slice(2);
-loadEnvConfig(process.cwd(), false);
+const [dir, envFile, app] = process.argv.slice(2);
+loadEnvConfig(app, false);
 const url = (envFile ? parse(readFileSync(envFile)).DATABASE_URL : process.env.DATABASE_URL);
 if (!url) throw new Error('DATABASE_URL unavailable. Specify the existing local database environment file.');
 let db;

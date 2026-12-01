@@ -10,7 +10,8 @@ This release is based on `feat/promotion-posters`. The office deployment script 
 4. Add an image to any incomplete row. The promotions editor and bulk importer reuse catalogue image snapshots.
 5. Choose **Finalise and Print / PDF** or a download format. Finalising validates all rows and records the offer in the Promotion Register. Use **Reprint saved posters** or **Reprint downloads** for a saved batch that should be reproduced without another register operation.
 6. Use the register filters and **Download Excel** for the entire filtered result. Open details to review archived revisions or reopen the associated batch.
-7. Use **Catalog → Brands** to create canonical names and aliases, assign selected products, and export brand product lists. Changes to a canonical name appear on future catalogue lookups. Prior register snapshots retain their saved names.
+7. Use **Catalog → Product Image Library** to find missing images, replace catalogue images or review unmatched ZIP entries.
+8. Use **Catalog → Brands** to create canonical names and aliases, assign selected products, and export brand product lists. Changes to a canonical name appear on future catalogue lookups. Prior register snapshots retain their saved names.
 
 The dashboard uses the internal register and saved batches. Its figures count register entries, including separate daily entries for an ItemCode where applicable.
 
@@ -21,7 +22,7 @@ The dashboard uses the internal register and saved batches. Its figures count re
 | Draft save, row errors, autosave, refresh and history | Implemented. A changed revision returns a conflict and keeps the editor contents. Reopen the latest version from History to resolve the conflict manually. |
 | Catalogue search and bulk editing | Implemented for active catalogue products, ItemCodes, barcode or PLU fields, names, brands and supplier codes. The picker requires an explicit choice when there are multiple identifier pairs. There is no separate PLU field in the catalogue schema. Active Nebula offer display and rectangular grid paste remain open. |
 | Brand management | Implemented with case-insensitive name and alias uniqueness, bulk assignment, reassignment, removal, merges, suggestions, Excel export and transfer into the poster editor. Adding a typed brand to the catalogue uses the Brands page. |
-| Image library | Editor-side uploads and ZIP processing, bounded image decoding, image snapshots, deduplication and alias lookup are implemented. A standalone catalogue Image Library page, unmatched image work queue and missing-image catalogue report remain open. |
+| Image library | Standalone search with thumbnails, missing-image filter, unmatched and ambiguous upload review, individual and ZIP uploads, bounded decoding, immutable snapshots and storage deduplication. If multiple aliases have different legacy images, exact barcode images take precedence. |
 | Poster output | Browser print, landscape A4 PDF with 300 DPI-equivalent artwork, JPG and PNG downloads, selected downloads and ZIPs using the original poster markup. A single download is capped at 180 MB. Smaller selections can be exported separately. |
 | Promotion Register | Created date in Europe/London, database uniqueness, transactional ItemCode validation, structured offers, archived revisions, status, filtering, pagination and Excel export. For historical poster output, reopen and reprint the saved batch. Archived revisions retain the historical image reference and fields, with no separate one-click revision poster UI. |
 | Dashboard | Internal register metrics, draft counts, missing draft images and recent batches. Store metrics, discrepancies and extraction coverage depend on Nebula integration. |
@@ -45,10 +46,11 @@ Migration files follow the repository's manual SQL convention and can be applied
 | `/promotion-posters` | Existing editor, with draft recovery, product picker, bulk edit and export. Supports a direct `?batch=` link. |
 | `/promotion-register` | Internal register and revision history. |
 | `/promotion-dashboard` | Internal promotion metrics and recent batches. |
+| `/product-image-library` | Catalogue image search, missing images and unmatched uploads. |
 | `/brands` | Brand management and brand product export. |
 | `GET /api/promotion-posters` | Existing history, batch read and identifier lookup. Adds paginated search using `q`, `page` and optional `brand`. |
 | `POST /api/promotion-posters` | Validated draft save with an optional revision for legacy clients. The editor always supplies its revision. |
-| `GET, POST /api/promotion-images` | Existing upload and lookup. GET also serves immutable assets and validated legacy previews. |
+| `GET, POST /api/promotion-images` | Existing upload and lookup. GET also serves immutable assets, validated legacy previews and unmatched results. |
 | `GET /api/promotion-register` | Filtered rows, record revisions and Excel export. |
 | `POST /api/promotion-register/finalise` | Validates and registers a saved revision. |
 | `GET /api/promotion-dashboard` | Database-backed internal counters and recent batches. |

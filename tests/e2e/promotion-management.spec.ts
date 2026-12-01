@@ -245,3 +245,26 @@ test('dashboard reports actual drafts and register figures', async ({ request })
   expect(actual.created_today).toBe(previous.created_today);
   expect(actual.batches[0]).toMatchObject({ id, draft: true, count: 1 });
 });
+
+test('Image Library shows missing catalogue images and flags unmatched ZIP uploads', async ({ page, request }) => {
+  const missing = await request.get('/api/promotion-posters?q=Corn+Bread&image=missing');
+  expect(missing.ok(), await missing.text()).toBeTruthy();
+  expect((await missing.json()).rows).toHaveLength(1);
+  await page.goto('/product-image-library');
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await page.getByRole('checkbox', { name: 'Missing images only' }).check();
+  await page.getByRole('textbox', { name: 'Search product catalogue' }).fill('Corn Bread');
+  await page.getByRole('checkbox', { name: 'Select Corn Bread 400G' }).check();
+  await page.getByRole('button', { name: 'Show selected (1)' }).click();
+  await expect(page.getByText('Missing image', { exact: true })).toBeVisible();
+
+  const archive = new JSZip();
+  const png = Buffer.from((await picture('#f2b900')).split(',')[1], 'base64');
+  archive.file('upload/000000999 (1).png', png);
+  await page.getByLabel('Upload product images').setInputFiles({
+    name: 'images.zip', mimeType: 'application/zip', buffer: await archive.generateAsync({ type: 'nodebuffer' }),
+  });
+  await expect(page.getByRole('status').filter({ hasText: '1 images processed · 0 errors' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show unmatched uploads' }).click();
+  await expect(page.getByText('000000999.webp · No catalogue match')).toBeVisible();
+});

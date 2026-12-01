@@ -17,14 +17,15 @@ export async function GET(req: NextRequest){
    const search = query.trim();
    const page = Number(req.nextUrl.searchParams.get('page') ?? '1');
    const brandId = req.nextUrl.searchParams.get('brand');
+   const missingImage = req.nextUrl.searchParams.get('image') === 'missing';
    if (brandId !== null && (!/^\d{1,10}$/.test(brandId) || Number(brandId) < 1 || Number(brandId) > 2_147_483_647)) {
      return NextResponse.json({ error: 'Invalid brand' }, { status: 400 });
    }
-   if ((!brandId && search.length < 2) || search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 5000) {
+   if ((!brandId && !missingImage && search.length < 2) || search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 5000) {
      return NextResponse.json({ error: 'Use 2–100 search characters and a valid page' }, { status: 400 });
    }
    try {
-     return NextResponse.json(await searchPromotionProducts(search, page, brandId ? Number(brandId) : undefined));
+     return NextResponse.json(await searchPromotionProducts(search, page, brandId ? Number(brandId) : undefined, missingImage));
    } catch (error) {
      console.error('Promotion product search failed', error instanceof Error ? error.name : 'Unknown error');
      return NextResponse.json({ error: 'Unable to search the product catalogue' }, { status: 500 });
@@ -125,6 +126,7 @@ export async function POST(req: NextRequest) {
     const ids = new Set<string>();
     const references = new Map<string, number>();
     const uploads = new Map<string, Awaited<ReturnType<typeof decodePromotionImage>>>();
+    const replacedImages: Record<string, string> = {};
     const payload: z.infer<typeof draftRow>[] = [];
     for (const [index, raw] of rows.entries()) {
       const result = draftRow.safeParse(raw);
@@ -146,6 +148,7 @@ export async function POST(req: NextRequest) {
             uploads.set(row.image, asset);
           }
           row.image = promotionAssetUrl(asset.digest);
+          replacedImages[row.id] = row.image;
         } catch (error) {
           if (!(error instanceof PromotionInputError)) throw error;
           errors.push(rowMessage(row, index, error.message));
@@ -184,7 +187,7 @@ export async function POST(req: NextRequest) {
       `);
       return String(saved.revision);
     });
-    return NextResponse.json({ ok: true, id, revision: savedRevision });
+    return NextResponse.json({ ok: true, id, revision: savedRevision, replacedImages });
   } catch (error) {
     if (error instanceof PromotionInputError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

@@ -83,8 +83,23 @@ export function usePromotionDraft() {
       event.preventDefault();
       event.returnValue = '';
     }
+    function warnOnLink(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null;
+      if (!(anchor instanceof HTMLAnchorElement) || (anchor.target && anchor.target !== '_self') || anchor.download) return;
+      const destination = new URL(anchor.href);
+      if (destination.origin !== window.location.origin || destination.pathname === window.location.pathname) return;
+      if (!window.confirm('Leave with unsaved promotion changes?')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
+    document.addEventListener('click', warnOnLink, true);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      document.removeEventListener('click', warnOnLink, true);
+    };
   }, [dirty]);
 
   const save = useCallback(() => {
@@ -104,7 +119,15 @@ export function usePromotionDraft() {
         const data = await response.json();
         if (!response.ok) throw new Error((data.errors ?? [data.error ?? 'Save failed']).join('\n'));
         setRevision(data.revision);
-        setSavedRows(rows);
+        const replacements = data.replacedImages as Record<string, string> | undefined;
+        if (replacements && Object.keys(replacements).length) {
+          const normalized = rows.map(row => replacements[row.id] ? { ...row, image: replacements[row.id] } : row);
+          const originalImages = new Map(rows.map(row => [row.id, row.image]));
+          setSavedRows(normalized);
+          setRows(current => current === rows ? normalized : current.map(row =>
+            replacements[row.id] && originalImages.get(row.id) === row.image ? { ...row, image: replacements[row.id] } : row,
+          ));
+        } else setSavedRows(rows);
         setStatus('Saved');
         return data.revision as string;
       } catch (error) {

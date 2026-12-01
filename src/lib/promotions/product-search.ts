@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import { assetPath } from './validation';
 
-export async function searchPromotionProducts(query: string, page: number, brandId?: number) {
+export async function searchPromotionProducts(query: string, page: number, brandId?: number, missingImage = false) {
   const term = query.replace(/[\\%_]/g, '\\$&');
   const prefix = term + '%';
   const contains = '%' + term + '%';
@@ -14,6 +14,15 @@ export async function searchPromotionProducts(query: string, page: number, brand
       WHERE p.is_active
       AND EXISTS (SELECT 1 FROM store_products s WHERE s.product_id=p.id AND s.is_active)
       ${brandId ? sql`AND EXISTS (SELECT 1 FROM promotion_product_brands scope WHERE scope.product_id=p.id AND scope.brand_id=${brandId})` : sql``}
+      ${missingImage ? sql`AND NOT EXISTS (
+        SELECT 1
+        FROM store_products s
+        LEFT JOIN product_barcodes b ON b.store_product_id=s.id
+        LEFT JOIN promotion_poster_catalog c ON c.barcode=b.barcode OR c.barcode=s.store_product_code
+        LEFT JOIN promotion_image_library l ON l.barcode=b.barcode OR l.barcode=s.store_product_code
+        WHERE s.product_id=p.id AND s.is_active
+          AND (nullif(l.image,'') IS NOT NULL OR nullif(c.payload->>'image','') IS NOT NULL)
+      )` : sql``}
       AND (
         p.name ILIKE ${contains}
         OR EXISTS (

@@ -12,11 +12,12 @@ type Candidate = {
 const control = 'rounded border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50';
 
 export function ProductPicker({
-  disabled, onAdd, initialQuery = '', brandId, openLabel = 'Search catalogue', actionLabel = 'Add selected',
+  disabled, onAdd, initialQuery = '', brandId, allowMissing = false, openLabel = 'Search catalogue', actionLabel = 'Add selected',
 }: {
   disabled: boolean; onAdd: (rows: PromotionRow[]) => void; initialQuery?: string;
-  brandId?: number; openLabel?: string; actionLabel?: string;
+  brandId?: number; allowMissing?: boolean; openLabel?: string; actionLabel?: string;
 }) {
+  const [missingImage, setMissingImage] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(initialQuery);
   const [page, setPage] = useState(1);
@@ -29,7 +30,7 @@ export function ProductPicker({
   const [choices, setChoices] = useState<Record<number, number>>({});
 
   useEffect(() => {
-    if (!open || (!brandId && query.trim().length < 2)) return;
+    if (!open || (!brandId && !missingImage && query.trim().length < 2)) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setLoading(true);
@@ -37,6 +38,7 @@ export function ProductPicker({
       try {
         const params = new URLSearchParams({ q: query.trim(), page: String(page) });
         if (brandId) params.set('brand', String(brandId));
+        if (missingImage) params.set('image', 'missing');
         const response = await fetch('/api/promotion-posters?' + params, { signal: controller.signal });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error);
@@ -49,7 +51,7 @@ export function ProductPicker({
       }
     }, 300);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [open, page, query, brandId]);
+  }, [open, page, query, brandId, missingImage]);
 
   function toggle(candidate: Candidate, alias: Alias) {
     setSelected(previous => {
@@ -100,6 +102,8 @@ export function ProductPicker({
     {open && <>
       <input className={control+' w-full max-w-md'} aria-label="Search product catalogue" placeholder="Name, ItemCode, barcode, brand or supplier code"
         maxLength={100} value={query} onChange={event=>{ setQuery(event.target.value); setPage(1); setResult([]); setHasNext(false); setLoading(false); }}/>
+      {allowMissing&&<label className="ml-2 inline-flex gap-2 text-sm"><input type="checkbox" checked={missingImage}
+        onChange={event=>{setMissingImage(event.target.checked);setPage(1);setResult([]);setHasNext(false);setLoading(false);}}/>Missing images only</label>}
       <p role="status" className="text-sm">{error || (loading ? 'Searching…' : !brandId && query.trim().length < 2 ? 'Enter two or more characters.' : !result.length ? 'No matching products.' : '')}</p>
       {result.length > 0 && <div className="max-h-72 overflow-auto"><table className="w-full text-left text-sm">
         <thead className="sticky top-0 bg-slate-100"><tr>{['Select', 'Product', 'ItemCode / Barcode', 'Brand / Weight', 'Supplier'].map(value=><th className="p-2" key={value}>{value}</th>)}</tr></thead>

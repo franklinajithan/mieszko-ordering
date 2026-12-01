@@ -1,7 +1,7 @@
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
-import { identifier } from '@/lib/promotions/validation';
+import { assetPath, identifier } from '@/lib/promotions/validation';
 import {
   decodePromotionImage, ensureLegacyPromotionTables, insertPromotionImage, promotionAssetUrl, PromotionInputError,
   readPromotionJson, requireSameOrigin, snapshotPromotionImage,
@@ -21,6 +21,28 @@ export async function GET(req: NextRequest) {
           'Cache-Control': 'private, max-age=31536000, immutable',
         },
       });
+    }
+    if (req.nextUrl.searchParams.get('unmatched') === '1') {
+      const page = Number(req.nextUrl.searchParams.get('page') ?? 1);
+      if (!Number.isInteger(page) || page < 1 || page > 5000) throw new PromotionInputError('Invalid page');
+      await ensureLegacyPromotionTables();
+      const rows = await db.execute(sql`
+        SELECT l.barcode, l.filename, l.updated_at, l.image, m.matches
+        FROM promotion_image_library l
+        JOIN LATERAL (
+          SELECT count(DISTINCT p.id)::int AS matches
+          FROM store_products s JOIN products p ON p.id=s.product_id AND p.is_active
+          WHERE s.is_active AND (upper(s.store_product_code)=upper(l.barcode) OR EXISTS (
+            SELECT 1 FROM product_barcodes b WHERE b.store_product_id=s.id AND b.barcode=l.barcode
+          ))
+        ) m ON m.matches<>1
+        ORDER BY l.updated_at DESC NULLS LAST, l.barcode
+        LIMIT 51 OFFSET ${(page - 1) * 50}
+      `);
+      return NextResponse.json({ hasNext: rows.length > 50, rows: rows.slice(0, 50).map(row => ({
+        ...row, image: typeof row.image === 'string' && assetPath.test(row.image)
+          ? row.image : '/api/promotion-images?preview=' + encodeURIComponent(String(row.barcode)),
+      })) });
     }
     const preview = req.nextUrl.searchParams.get('preview');
     const code = preview ?? req.nextUrl.searchParams.get('barcode') ?? '';

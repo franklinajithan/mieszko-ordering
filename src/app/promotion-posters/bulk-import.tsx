@@ -125,9 +125,10 @@ export async function compressProductImage(file: Blob) {
   }
 }
 
-export default function BulkImport({ onImport, disabled }: {
-  onImport: (rows: PromotionRow[]) => void;
+export default function BulkImport({ onImport, disabled, imagesOnly = false }: {
+  onImport?: (rows: PromotionRow[]) => void;
   disabled?: boolean;
+  imagesOnly?: boolean;
 }) {
   const [start, setStart] = useState(defaultDate);
   const [busy, setBusy] = useState(false);
@@ -221,21 +222,21 @@ export default function BulkImport({ onImport, disabled }: {
           }
         } catch (error) { errors.push(file.name + ': ' + (error instanceof Error ? error.message : String(error))); }
       }
-      if (imported.length) onImport(imported);
+      if (imported.length) onImport?.(imported);
       setMessage(imported.length + ' products imported · ' + imported.filter(row => !row.image).length + ' missing images');
     } catch (error) { errors.push(error instanceof Error ? error.message : String(error)); }
     finally { setErrors(errors); setBusy(false); }
   }
 
   return <section className="space-y-3">
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="rounded-xl border bg-white p-5 shadow-sm">
+    <div className={imagesOnly ? '' : 'grid gap-4 lg:grid-cols-2'}>
+      {!imagesOnly&&<div className="rounded-xl border bg-white p-5 shadow-sm">
         <h3 className="font-semibold">Import Excel</h3>
         <p className="text-sm text-zinc-500">Existing A–H spreadsheets · duplicates retained</p>
         <label className="block my-3 text-sm">Default start date <input type="date" className="border rounded p-2" value={start} onChange={event=>setStart(event.target.value)}/></label>
         <input aria-label="Import promotion spreadsheets" type="file" multiple accept=".xlsx,.xls" disabled={busy||disabled}
           onChange={event=>{ const files = Array.from(event.target.files || []); event.target.value = ''; if (files.length) void excel(files); }}/>
-      </div>
+      </div>}
       <div className="rounded-xl border bg-white p-5 shadow-sm">
         <h3 className="font-semibold">Bulk Image Library</h3>
         <p className="text-sm text-zinc-500">Identifier-named WEBP, JPG, PNG or ZIP</p>

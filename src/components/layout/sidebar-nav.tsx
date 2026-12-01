@@ -51,6 +51,7 @@ export const navGroups: NavGroup[] = [
     title: "Catalog",
     items: [
       { href: "/brands", label: "Brands", icon: Tags },
+      { href: "/product-image-library", label: "Product Image Library", icon: Package },
       {
         href: "/products",
         label: "Products",
