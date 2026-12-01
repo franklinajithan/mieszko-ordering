@@ -14,6 +14,7 @@ from . import adapter
 
 SHOPS = ("Hounslow", "Streatham", "Gravesend", "Watford", "East Ham", "Hayes", "Perivale")
 WORKER_LOCK = 791244130
+MAX_WORKERS = 4
 
 
 def activation(value):
@@ -157,6 +158,13 @@ def scan_store(run, shop, settings):
         )
 
 
+def scan_all(run, config):
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        jobs = [pool.submit(scan_store, run, shop, config[shop]) for shop in SHOPS]
+        for job in jobs:
+            job.result()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scheduled", action="store_true")
@@ -180,10 +188,7 @@ def main():
         run = open_run(db, config, args.scheduled, args.retry_run)
         if run is None:
             return
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            jobs = [pool.submit(scan_store, run, shop, config[shop]) for shop in SHOPS]
-            for job in jobs:
-                job.result()
+        scan_all(run, config)
         db.execute(
             """UPDATE promotion_extraction_runs SET finished_at=now(), state=CASE WHEN EXISTS (
                  SELECT 1 FROM promotion_extraction_stores WHERE run_id=%s AND state='partial'

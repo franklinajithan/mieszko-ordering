@@ -35,3 +35,47 @@ class CheckpointTests(unittest.TestCase):
         save_check(db, 15, 10, "Hayes", "observed", [("1", "Deal", "Buy 1 @ £1.00", "On")], None)
         db.execute.assert_called_once()
         self.assertIn("state='pending'", db.execute.call_args.args[0])
+
+    def test_four_workers_process_all_seven_stores(self):
+        from threading import Barrier, Lock
+        from unittest.mock import patch
+        from . import worker
+
+        lock = Lock()
+        first_four = Barrier(4, timeout=5)
+        seen = []
+        running = 0
+        peak = 0
+
+        def fake_scan(run, shop, settings):
+            nonlocal running, peak
+            with lock:
+                seen.append(shop)
+                wait = len(seen) <= 4
+                running += 1
+                peak = max(peak, running)
+            if wait:
+                first_four.wait()
+            with lock:
+                running -= 1
+
+        with patch.object(worker, "scan_store", side_effect=fake_scan):
+            worker.scan_all(1, {shop: {} for shop in worker.SHOPS})
+        self.assertEqual(peak, 4)
+        self.assertCountEqual(seen, worker.SHOPS)
+
+    def test_stale_empty_banner_can_be_followed_by_fresh_results(self):
+        from unittest.mock import Mock, patch
+        from . import adapter
+
+        page, frame, row, panel = Mock(), Mock(), Mock(), Mock()
+        row.inner_text.return_value = "12\nTest deal"
+        panel.inner_text.return_value = "No record(s) found"
+        frame.get_by_text.return_value.all.return_value = [Mock()]
+        frame.locator.return_value.all.return_value = [panel]
+        frame.locator.return_value.first.input_value.return_value = "000123"
+        frame.locator.return_value.first.inner_text.side_effect = ["Buy 1 @ 89 p", "On"]
+        with patch.object(adapter, "wait_frame", return_value=frame):
+            with patch.object(adapter, "visible_rows", side_effect=[[], [], [row], [row]]):
+                self.assertEqual(adapter.extract_deals(page, "000123", 10, 0, include_id=True),
+                                 [("12", "Test deal", "Buy 1 @ 89 p", "On")])
