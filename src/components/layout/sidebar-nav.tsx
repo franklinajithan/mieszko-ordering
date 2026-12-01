@@ -50,6 +50,7 @@ export const navGroups: NavGroup[] = [
   {
     title: "Catalog",
     items: [
+      { href: "/brands", label: "Brands", icon: Tags },
       {
         href: "/products",
         label: "Products",
@@ -78,6 +79,7 @@ export const navGroups: NavGroup[] = [
   {
     title: "Promotions",
     items: [
+      { href: "/promotion-dashboard", label: "Promotion Dashboard", icon: LayoutDashboard },
       { href: "/promotion-posters", label: "Promotion Posters", icon: BadgePercent },
       { href: "/promotion-register", label: "Promotion Register", icon: BookOpen },
     ],

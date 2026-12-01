@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { batchIdPattern, type PromotionRow } from '@/lib/promotions/validation';
+import { batchIdPattern, productTransferKey, type PromotionRow } from '@/lib/promotions/validation';
 
 const recoveryKey = 'mieszko.promotion-draft.v1';
 type Batch = { id: string; revision: string | null; rows: PromotionRow[] };
@@ -130,6 +130,19 @@ export function usePromotionDraft() {
     setStatus(previous => previous === 'Saving' ? previous : 'Unsaved changes');
     setRows(update);
   }, []);
+
+  useEffect(() => {
+    if (recovering) return;
+    try {
+      const transferred = sessionStorage.getItem(productTransferKey);
+      if (!transferred) return;
+      const items = JSON.parse(transferred) as PromotionRow[];
+      if (Array.isArray(items) && items.length) editRows(previous => [...previous, ...items]);
+      sessionStorage.removeItem(productTransferKey);
+    } catch {
+      setError('Unable to restore the selected products');
+    }
+  }, [editRows, recovering]);
 
   return {
     rows, batchId, dirty, recovering, editRows, save, openDraft,

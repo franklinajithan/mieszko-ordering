@@ -1,3 +1,4 @@
+export const productTransferKey = 'mieszko.promotion-selected-products.v1';
 export const identifier = /^[a-z\d_-]{1,100}$/i;
 export const batchIdPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 export const assetPath = /^\/api\/promotion-images\?asset=([a-f\d]{64})$/;

@@ -3,16 +3,9 @@ import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { identifier } from '@/lib/promotions/validation';
 import {
-  decodePromotionImage, insertPromotionImage, promotionAssetUrl, PromotionInputError,
+  decodePromotionImage, ensureLegacyPromotionTables, insertPromotionImage, promotionAssetUrl, PromotionInputError,
   readPromotionJson, requireSameOrigin, snapshotPromotionImage,
 } from '@/lib/promotions/server';
-
-async function init() {
-  await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (
-    barcode text PRIMARY KEY, filename text NOT NULL, image text NOT NULL,
-    created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()
-  )`);
-}
 
 export async function GET(req: NextRequest) {
   try {
@@ -32,7 +25,7 @@ export async function GET(req: NextRequest) {
     const preview = req.nextUrl.searchParams.get('preview');
     const code = preview ?? req.nextUrl.searchParams.get('barcode') ?? '';
     if (!identifier.test(code)) throw new PromotionInputError('Invalid image identifier');
-    await init();
+    await ensureLegacyPromotionTables();
     const [entry] = await db.execute(sql`SELECT image FROM promotion_image_library WHERE barcode=${code}`);
     const [legacy] = preview && !entry ? await db.execute(sql`
       SELECT payload->>'image' AS image FROM promotion_poster_catalog WHERE barcode=${code}
@@ -57,7 +50,7 @@ export async function POST(req: NextRequest) {
         typeof filename !== 'string' || !/^[a-z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(filename) ||
         filename.split('.')[0] !== barcode) throw new PromotionInputError('Invalid image or filename');
     const asset = await decodePromotionImage(image);
-    await init();
+    await ensureLegacyPromotionTables();
     const url = await db.transaction(async tx => {
       await insertPromotionImage(tx, asset);
       const snapshot = promotionAssetUrl(asset.digest);

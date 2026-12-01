@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import { assetPath } from './validation';
 
-export async function searchPromotionProducts(query: string, page: number) {
+export async function searchPromotionProducts(query: string, page: number, brandId?: number) {
   const term = query.replace(/[\\%_]/g, '\\$&');
   const prefix = term + '%';
   const contains = '%' + term + '%';
@@ -13,8 +13,13 @@ export async function searchPromotionProducts(query: string, page: number) {
       FROM products p
       WHERE p.is_active
       AND EXISTS (SELECT 1 FROM store_products s WHERE s.product_id=p.id AND s.is_active)
+      ${brandId ? sql`AND EXISTS (SELECT 1 FROM promotion_product_brands scope WHERE scope.product_id=p.id AND scope.brand_id=${brandId})` : sql``}
       AND (
         p.name ILIKE ${contains}
+        OR EXISTS (
+          SELECT 1 FROM promotion_product_brands pb JOIN promotion_brand_names n ON n.brand_id=pb.brand_id
+          WHERE pb.product_id=p.id AND n.name ILIKE ${contains}
+        )
         OR EXISTS (
           SELECT 1 FROM store_products s
           LEFT JOIN product_barcodes b ON b.store_product_id=s.id
@@ -32,10 +37,12 @@ export async function searchPromotionProducts(query: string, page: number) {
       ORDER BY p.name, p.id LIMIT 21 OFFSET ${(page - 1) * 20}
     )
     SELECT p.id AS "productId", p.name, alias_data.aliases, suppliers.supplier_list AS suppliers,
-           coalesce(metadata.details->>'brand', '') AS brand,
+           coalesce(brand.name, metadata.details->>'brand', '') AS brand,
            coalesce(metadata.details->>'weight', '') AS weight,
            metadata.image, metadata.code AS "imageCode"
     FROM matched p
+    LEFT JOIN promotion_product_brands pb ON pb.product_id=p.id
+    LEFT JOIN promotion_brand_names brand ON brand.brand_id=pb.brand_id AND brand.canonical
     JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('itemCode', a.item_code, 'barcode', a.barcode)
         ORDER BY (a.barcode=${query}) DESC, (upper(a.item_code)=upper(${query})) DESC, a.item_code, a.barcode) AS aliases

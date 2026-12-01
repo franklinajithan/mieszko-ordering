@@ -5,28 +5,26 @@ import { z } from 'zod';
 import { searchPromotionProducts } from '@/lib/promotions/product-search';
 import { assetPath, batchIdPattern, identifier, rowMessage } from '@/lib/promotions/validation';
 import {
-  decodePromotionImage, insertPromotionImage, promotionAssetUrl,
+  decodePromotionImage, ensureLegacyPromotionTables, insertPromotionImage, promotionAssetUrl,
   PromotionInputError, readPromotionJson, requireSameOrigin, snapshotPromotionImage,
 } from '@/lib/promotions/server';
 
 export const runtime = 'nodejs';
-async function init(){
- await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_batches (id text PRIMARY KEY, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`);
- await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_records (id text PRIMARY KEY, barcode text NOT NULL, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now())`);
- await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (barcode text PRIMARY KEY, filename text NOT NULL,image text NOT NULL,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now())`);
- await db.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_catalog (barcode text PRIMARY KEY, payload jsonb NOT NULL)`);
-}
 export async function GET(req: NextRequest){
- await init();
+ await ensureLegacyPromotionTables();
  const query = req.nextUrl.searchParams.get('q');
  if (query !== null) {
    const search = query.trim();
    const page = Number(req.nextUrl.searchParams.get('page') ?? '1');
-   if (search.length < 2 || search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 5000) {
+   const brandId = req.nextUrl.searchParams.get('brand');
+   if (brandId !== null && (!/^\d{1,10}$/.test(brandId) || Number(brandId) < 1 || Number(brandId) > 2_147_483_647)) {
+     return NextResponse.json({ error: 'Invalid brand' }, { status: 400 });
+   }
+   if ((!brandId && search.length < 2) || search.length > 100 || !Number.isSafeInteger(page) || page < 1 || page > 5000) {
      return NextResponse.json({ error: 'Use 2–100 search characters and a valid page' }, { status: 400 });
    }
    try {
-     return NextResponse.json(await searchPromotionProducts(search, page));
+     return NextResponse.json(await searchPromotionProducts(search, page, brandId ? Number(brandId) : undefined));
    } catch (error) {
      console.error('Promotion product search failed', error instanceof Error ? error.name : 'Unknown error');
      return NextResponse.json({ error: 'Unable to search the product catalogue' }, { status: 500 });
@@ -72,7 +70,11 @@ export async function GET(req: NextRequest){
    LEFT JOIN promotion_image_library l ON l.barcode=k.code
    ORDER BY k.position
  `);
- const details: Record<string, unknown> = {};
+ const [brand] = await db.execute(sql`
+   SELECT n.name FROM promotion_product_brands pb JOIN promotion_brand_names n ON n.brand_id=pb.brand_id AND n.canonical
+   WHERE pb.product_id=${productId}
+ `);
+ const details: Record<string, unknown> = { brand: brand?.name };
  let image = '', imageCode = '';
  for (const entry of metadata) {
    const payload = (entry.details || {}) as Record<string, unknown>;
@@ -152,7 +154,7 @@ export async function POST(req: NextRequest) {
       payload.push(row);
     }
     if (errors.length) return NextResponse.json({ error: errors[0], errors }, { status: 400 });
-    await init();
+    await ensureLegacyPromotionTables();
     const serialized = JSON.stringify(payload);
     const savedRevision = await db.transaction(async tx => {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`);

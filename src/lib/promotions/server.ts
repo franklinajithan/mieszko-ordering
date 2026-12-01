@@ -2,6 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { db, type Database } from '@/db';
+import { isSameOriginSubmission } from '@/lib/api/same-origin';
 import { sql } from 'drizzle-orm';
 import { assetPath, imageData } from './validation';
 
@@ -42,8 +43,7 @@ export async function readPromotionJson(request: Request, limit: number): Promis
 }
 
 export function requireSameOrigin(request: Request) {
-  // Chromium/Firefox send this independently of TLS termination and proxy host rewriting.
-  if (request.headers.get('sec-fetch-site') === 'cross-site') {
+  if (!isSameOriginSubmission(request) || request.headers.get('sec-fetch-site') === 'cross-site') {
     throw new PromotionInputError('Cross-site request rejected', 403);
   }
 }
@@ -89,4 +89,28 @@ export async function snapshotPromotionImage(image: unknown) {
     if (error instanceof PromotionInputError) return '';
     throw error;
   }
+}
+
+let legacyTables: Promise<void> | undefined;
+
+export function ensureLegacyPromotionTables() {
+  legacyTables ??= db.transaction(async tx => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('mieszko-promotion-storage', 0))`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_batches (
+      id text PRIMARY KEY, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
+      updated_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_records (
+      id text PRIMARY KEY, barcode text NOT NULL, payload jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_image_library (
+      barcode text PRIMARY KEY, filename text NOT NULL, image text NOT NULL,
+      created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now()
+    )`);
+    await tx.execute(sql`CREATE TABLE IF NOT EXISTS promotion_poster_catalog (barcode text PRIMARY KEY, payload jsonb NOT NULL)`);
+  }).catch(error => {
+    legacyTables = undefined;
+    throw error;
+  });
+  return legacyTables;
 }

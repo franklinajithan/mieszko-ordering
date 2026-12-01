@@ -204,3 +204,44 @@ test('downloads print-quality PNGs and JPGs from saved posters without registeri
   const register = await (await request.get('/api/promotion-register?batch=' + id)).json();
   expect(register.rows).toHaveLength(0);
 });
+
+test('creates, assigns, aliases and merges brands across barcode aliases', async ({ request }) => {
+  async function action(data: object, status = 200) {
+    const response = await request.post('/api/promotion-brands', { data });
+    expect(response.status(), await response.text()).toBe(status);
+    return response.json();
+  }
+  const brand = await action({ action: 'create', name: ' Example Foods ' });
+  const other = await action({ action: 'create', name: 'Example Foods UK' });
+  await action({ action: 'create', name: 'example foods' }, 409);
+  await action({ action: 'alias', brandId: brand.id, name: 'Example alias' });
+  await action({ action: 'assign', brandId: brand.id, productIds: [1, 2] });
+  const lookup = async (barcode: string) => (await (await request.get('/api/promotion-posters?barcode=' + barcode)).json());
+  expect((await lookup('10001')).brand).toBe('Example Foods');
+  expect((await lookup('5901234560002')).brand).toBe('Example Foods');
+  await action({ action: 'rename', brandId: brand.id, name: 'Example Food' });
+  expect((await lookup('10001')).brand).toBe('Example Food');
+  await action({ action: 'merge', sourceId: brand.id, targetId: other.id });
+  const suggestions = await (await request.get('/api/promotion-brands?q=Example+alias')).json();
+  expect(suggestions.rows).toEqual([{ id: other.id, name: 'Example Foods UK', product_count: 2 }]);
+  const selection = await (await request.get('/api/promotion-posters?q=&brand=' + other.id)).json();
+  expect(selection.rows.map((row: { productId: number }) => row.productId).sort()).toEqual([1, 2]);
+  await action({ action: 'unassign', brandId: other.id, productIds: [1] });
+  expect((await lookup('10001')).brand).toBeUndefined();
+});
+
+test('dashboard reports actual drafts and register figures', async ({ request }) => {
+  const before = await request.get('/api/promotion-dashboard');
+  expect(before.ok(), await before.text()).toBeTruthy();
+  const previous = await before.json();
+  const id = randomUUID();
+  const saved = await request.post('/api/promotion-posters', { data: { id, revision: null, rows: [draftRow()] } });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  const dashboard = await request.get('/api/promotion-dashboard');
+  expect(dashboard.ok(), await dashboard.text()).toBeTruthy();
+  const actual = await dashboard.json();
+  expect(actual.open_drafts).toBe(previous.open_drafts + 1);
+  expect(actual.rows_missing_images).toBe(previous.rows_missing_images + 1);
+  expect(actual.created_today).toBe(previous.created_today);
+  expect(actual.batches[0]).toMatchObject({ id, draft: true, count: 1 });
+});
