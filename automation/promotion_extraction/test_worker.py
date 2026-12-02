@@ -47,7 +47,7 @@ class CheckpointTests(unittest.TestCase):
         running = 0
         peak = 0
 
-        def fake_scan(run, shop, settings):
+        def fake_scan(run, shop, settings, *, stop, timeout):
             nonlocal running, peak
             with lock:
                 seen.append(shop)
@@ -63,6 +63,23 @@ class CheckpointTests(unittest.TestCase):
             worker.scan_all(1, {shop: {} for shop in worker.SHOPS})
         self.assertEqual(peak, 4)
         self.assertCountEqual(seen, worker.SHOPS)
+
+    def test_selected_shops_receive_stop_and_timeout(self):
+        from threading import Event
+        from unittest.mock import patch
+        from . import worker
+
+        stop = Event()
+        shops = ("Hayes", "Perivale")
+        with patch.object(worker, "scan_store") as scan:
+            worker.scan_all(2, {shop: {} for shop in shops}, shops=shops, worker_limit=1, stop=stop, timeout=35)
+            self.assertEqual([call.args[1] for call in scan.call_args_list], list(shops))
+            self.assertTrue(all(call.kwargs == {"stop": stop, "timeout": 35} for call in scan.call_args_list))
+
+        stop.set()
+        with patch.object(worker, "connect") as connect:
+            worker.scan_store(2, "Hayes", {}, stop=stop)
+            connect.assert_not_called()
 
     def test_stale_empty_banner_can_be_followed_by_fresh_results(self):
         from unittest.mock import Mock, patch

@@ -55,9 +55,17 @@ function Progress({ history }: { history: boolean }) {
   const snapshotTime = result?.receivedAt ?? 0;
   const checkQuery = history && run ? new URLSearchParams({ view: 'checks', run: run.id, shop: checkShop }).toString() : '';
   const failures = useReport<Promotion>(checkQuery ? checkQuery + '&page=' + page : '');
-  const stores: Store[] = run?.stores ?? shops.map(shop => ({ shop, state: 'No run', planned: 0, checked: 0, observed: 0, failed: 0, unverified: 0, deals: 0 }));
+  const stores: Store[] = shops.map(shop => run?.stores.find(store => store.shop === shop) ?? ({
+    shop, state: run ? 'Not selected' : 'No run', planned: 0, checked: 0, observed: 0, failed: 0, unverified: 0, deals: 0,
+  }));
   const total = stores.reduce((sum,s)=>sum+s.planned,0);
   const finished = stores.reduce((sum,s)=>sum+s.checked,0);
+  const elapsedMs = run ? new Date(run.finished_at ?? run.heartbeat_at).getTime() - new Date(run.started_at).getTime() : 0;
+  const projectedMs = elapsedMs > 0 && finished >= 20 && total > finished
+    ? elapsedMs * total / finished : null;
+  const failed = stores.reduce((sum, store) => sum + store.failed, 0);
+  const unverified = stores.reduce((sum, store) => sum + store.unverified, 0);
+  const deals = stores.reduce((sum, store) => sum + store.deals, 0);
   return <section className="space-y-3 rounded-xl border bg-white p-4">
     <h2 className="font-semibold">{history ? 'Extraction runs' : 'Live extraction progress'}</h2>
     {history && runs.length>0 && <label className="flex items-center gap-2">Run<select className={control} value={run?.id} onChange={e=>{setSelected(e.target.value);setPage(1);}}>
@@ -65,6 +73,15 @@ function Progress({ history }: { history: boolean }) {
     </select></label>}
     <p role="status" className="text-sm">{result?.error || (!result ? 'Loading extraction runs…' : !run ? 'No runs recorded by this worker.' :
       'Run #' + run.id + ' · ' + run.state + ' · ' + finished + '/' + total + ' processed · Last checkpoint ' + dateTime(run.heartbeat_at))}</p>
+    {run && <>
+      <progress aria-label="Overall extraction progress" className="w-full" max={total || 1} value={finished}/>
+      <p className="text-sm">{total ? (100 * finished / total).toFixed(1) : '0'}% · {total - finished} remaining · {failed} failed · {unverified} unverified · {deals} deal observations</p>
+      {run.state === 'running' && projectedMs !== null && <p className="text-sm">
+        Estimated completion {dateTime(new Date(new Date(run.started_at).getTime() + projectedMs).toISOString())}, based on completed checks.
+      </p>}
+      {run.state === 'running' && Math.max(elapsedMs, projectedMs ?? 0) >= 86_400_000 &&
+        <p className="text-sm text-amber-800">This run has reached or is projected to reach 24 hours. The scheduler prevents overlapping runs.</p>}
+    </>}
     {run?.state==='running' && snapshotTime-new Date(run.heartbeat_at).getTime()>180_000 && <p className="text-sm text-amber-800">No recent checkpoint. The worker may be interrupted.</p>}
     {run?.state==='running' && <p className="text-sm">{stores.filter(s=>s.state==='running' && s.heartbeat_at && snapshotTime-new Date(s.heartbeat_at).getTime()<180_000).length}/{run.worker_limit} store workers with recent checkpoints</p>}
     {run && <p className="text-sm">Started {dateTime(run.started_at)}{run.finished_at && ' · Finished '+dateTime(run.finished_at)}</p>}

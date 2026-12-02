@@ -17,7 +17,7 @@ See the [implementation reference](promotion-management.md) for detailed routes,
 
 ## Nebula integration
 
-The branch contains an opt-in extraction worker, its own additive migration, a London-midnight timer and reporting pages. In an isolated staging environment, `NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION=1` includes their navigation. The worker queues each store's active catalogue aliases, runs four stores concurrently, resumes pending work, and supports retries for failed or unverified checks. Navigation and its build flag do not start the worker.
+The branch contains an opt-in extraction worker, its own additive migration, a London-midnight timer and reporting pages. In an isolated staging environment, `NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION=1` includes their navigation. The worker queues each store's active catalogue aliases, runs four stores concurrently by default, resumes pending work, and supports retries for failed or unverified checks. The CLI accepts repeatable `--store`, `--workers` (1–7) and `--search-timeout` (5–120 seconds). A stop signal lets each in-flight check finish and preserves the remaining queue. Resuming uses the stores already saved for the interrupted run. Navigation and its build flag do not start the worker.
 
 The reporting pages expose real staged checkpoints, observed deals, store and status filters, observation history, Excel coverage summaries, failed-check exports by run and shop, and an initial register comparison. Failed or unverified searches leave prior observations in place. Comparison never calls an unchecked or uncertain product missing. It is an observation-based comparison for a selected shop.
 

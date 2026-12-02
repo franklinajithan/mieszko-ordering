@@ -65,6 +65,7 @@ test('reports seven-store checkpoints, observed offers, exports, verification, c
   await page.goto('/active-promotions');
   await expect(page.getByText('Test Deal')).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Perivale progress' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Overall extraction progress' })).toHaveAttribute('value', '1');
 
   const retry = python(`
 import os, psycopg
@@ -79,7 +80,9 @@ with connect() as db:
     failure = db.execute("SELECT id FROM promotion_extraction_checks WHERE run_id=%s AND shop='Hounslow' AND state='pending' ORDER BY id LIMIT 1",(${run},)).fetchone()[0]
     save_check(db, failure, ${run}, "Hounslow", "failed", [], "fixture failure")
     db.execute("UPDATE promotion_extraction_runs SET state='partial' WHERE id=%s",(${run},))
-    check_run = open_run(db, config, False, ${run})
+    check_run = open_run(db, config, False, ${run}, shops=("Hounslow",), worker_limit=1)
+    assert db.execute("SELECT worker_limit FROM promotion_extraction_runs WHERE id=%s", (check_run,)).fetchone()[0]==1
+    assert db.execute("SELECT shop FROM promotion_extraction_stores WHERE run_id=%s", (check_run,)).fetchall()==[("Hounslow",)]
     assert db.execute("SELECT count(*) FROM promotion_extraction_checks WHERE run_id=%s",(check_run,)).fetchone()[0]==1
     assert db.execute("SELECT count(*) FROM promotion_extraction_observations").fetchone()[0]==1
     newer = db.execute("""INSERT INTO promotion_extraction_checks(run_id,shop,item_code,barcode,product_name)

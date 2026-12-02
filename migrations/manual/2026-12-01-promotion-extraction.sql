@@ -2,13 +2,16 @@ BEGIN;
 CREATE TABLE IF NOT EXISTS promotion_extraction_runs (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   retry_of bigint REFERENCES promotion_extraction_runs(id),
-  worker_limit smallint NOT NULL DEFAULT 4 CHECK(worker_limit=4),
+  worker_limit smallint NOT NULL DEFAULT 4,
   trigger_type text NOT NULL CHECK (trigger_type IN ('manual','scheduled')),
   state text NOT NULL DEFAULT 'running' CHECK (state IN ('running','complete','partial')),
   started_at timestamptz NOT NULL DEFAULT now(),
   finished_at timestamptz,
   heartbeat_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE promotion_extraction_runs DROP CONSTRAINT IF EXISTS promotion_extraction_runs_worker_limit_check;
+ALTER TABLE promotion_extraction_runs ADD CONSTRAINT promotion_extraction_runs_worker_limit_check
+  CHECK (worker_limit BETWEEN 1 AND 7);
 CREATE UNIQUE INDEX IF NOT EXISTS promotion_extraction_one_running
   ON promotion_extraction_runs ((true)) WHERE state='running';
 CREATE TABLE IF NOT EXISTS promotion_extraction_stores (
