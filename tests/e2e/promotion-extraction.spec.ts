@@ -91,6 +91,11 @@ print(check_run)
   expect(Number(retry)).toBeGreaterThan(Number(run));
   const failures = await request.get('/api/promotion-extraction?view=checks&run='+run);
   expect((await failures.json()).rows).toEqual([expect.objectContaining({ state: 'failed', error: 'fixture failure' })]);
+  const failedExport = await request.get('/api/promotion-extraction?view=checks&run=' + run + '&shop=Hounslow&page=2&format=xlsx');
+  expect(failedExport.ok(), await failedExport.text()).toBeTruthy();
+  const failedBook = new ExcelJS.Workbook();
+  await failedBook.xlsx.load((await failedExport.body()) as unknown as Parameters<typeof failedBook.xlsx.load>[0]);
+  expect(failedBook.getWorksheet('Failed and unverified')?.getCell('G2').value).toBe('fixture failure');
   expect((await (await request.get('/api/promotion-extraction?shop=Hounslow')).json()).rows)
     .toEqual([expect.objectContaining({ item_code: 'FIXTURE', status: 'Active', stale: true })]);
 });

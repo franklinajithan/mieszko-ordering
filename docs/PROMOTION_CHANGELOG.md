@@ -1,5 +1,9 @@
 # Promotion management changelog
 
+## 2 December 2026
+
+- Added a shop filter and Excel export for failed and unverified checks in staged Extraction History.
+
 ## 1 December 2026
 
 - Added reliable incomplete drafts, revision checking, session recovery and clearer save failures.

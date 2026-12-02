@@ -48,11 +48,13 @@ function useReport<T>(query: string, interval = 0) {
 function Progress({ history }: { history: boolean }) {
   const result = useReport<Run>(history ? 'view=runs' : 'view=runs&latest=1', history ? 15000 : 5000);
   const [selected, setSelected] = useState('');
+  const [checkShop, setCheckShop] = useState('');
   const [page,setPage] = useState(1);
   const runs = result?.rows ?? [];
   const run = runs.find(r => r.id === selected) ?? runs[0];
   const snapshotTime = result?.receivedAt ?? 0;
-  const failures = useReport<Promotion>(history && run ? 'view=checks&run=' + run.id + '&page=' + page : '');
+  const checkQuery = history && run ? new URLSearchParams({ view: 'checks', run: run.id, shop: checkShop }).toString() : '';
+  const failures = useReport<Promotion>(checkQuery ? checkQuery + '&page=' + page : '');
   const stores: Store[] = run?.stores ?? shops.map(shop => ({ shop, state: 'No run', planned: 0, checked: 0, observed: 0, failed: 0, unverified: 0, deals: 0 }));
   const total = stores.reduce((sum,s)=>sum+s.planned,0);
   const finished = stores.reduce((sum,s)=>sum+s.checked,0);
@@ -81,6 +83,15 @@ function Progress({ history }: { history: boolean }) {
     </div>;})}</div>
     {history && run && <div className="space-y-2">
       <h3 className="font-medium">Failed and unverified checks</h3>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm">Check shop
+          <select className={control} value={checkShop} onChange={event => { setCheckShop(event.target.value); setPage(1); }}>
+            <option value="">All shops</option>
+            {shops.map(shop => <option key={shop}>{shop}</option>)}
+          </select>
+        </label>
+        <a className={control} href={'/api/promotion-extraction?' + checkQuery + '&format=xlsx'}>Export failed and unverified checks</a>
+      </div>
       <p className="text-sm">{failures?.error || (!failures ? 'Loading checks…' : !failures.rows.length ? 'No failed or unverified checks on this page.' : '')}</p>
       <ul className="divide-y">{failures?.rows.map((r,i)=><li key={i} className="py-2 text-sm">{r.shop} · {r.item_code} · {r.barcode} · {r.state} · {r.error}</li>)}</ul>
       <Paging page={page} next={failures?.hasNext} change={setPage}/>

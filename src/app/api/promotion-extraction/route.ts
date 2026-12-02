@@ -44,11 +44,35 @@ export async function GET(request: Request) {
     }
     if (view === 'checks') {
       if (!run) return Response.json({ error: 'Choose an extraction run' }, { status: 400 });
+      const exportChecks = params.get('format') === 'xlsx';
       const rows = await db.execute(sql`
         SELECT shop,item_code,barcode,product_name,state,checked_at,error,attempts FROM promotion_extraction_checks
         WHERE run_id=${run}::bigint AND state IN ('failed','unverified') AND ${shop ? sql`shop=${shop}` : sql`true`}
-        ORDER BY id LIMIT 51 OFFSET ${(page - 1) * 50}
+        ORDER BY id LIMIT ${exportChecks ? 25001 : 51} OFFSET ${exportChecks ? 0 : (page - 1) * 50}
       `);
+      if (exportChecks) {
+        if (rows.length > 25000) return Response.json({ error: 'Choose a shop with at most 25,000 checks for this export' }, { status: 413 });
+        const workbook = new ExcelJS.Workbook();
+        const sheet = workbook.addWorksheet('Failed and unverified', { views: [{ state: 'frozen', ySplit: 1 }] });
+        sheet.columns = [
+          ['Shop', 'shop', 18], ['ItemCode', 'item_code', 16], ['Barcode', 'barcode', 22],
+          ['Product', 'product_name', 42], ['Result', 'state', 16], ['Checked (UTC)', 'checked_at', 28],
+          ['Error', 'error', 54], ['Attempts', 'attempts', 12],
+        ].map(([header, key, width]) => ({ header: String(header), key: String(key), width: Number(width) }));
+        for (const column of ['item_code', 'barcode']) sheet.getColumn(column).numFmt = '@';
+        for (const row of rows) {
+          sheet.addRow({ ...row, item_code: String(row.item_code), barcode: String(row.barcode),
+            checked_at: row.checked_at ? new Date(String(row.checked_at)).toISOString() : '' });
+        }
+        sheet.autoFilter = 'A1:H' + sheet.rowCount;
+        return new Response(new Uint8Array(await workbook.xlsx.writeBuffer()), {
+          headers: {
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': 'attachment; filename="Promotion_Extraction_Checks_' + run + '.xlsx"',
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
       return paged(rows);
     }
     if (view === 'verification') {
