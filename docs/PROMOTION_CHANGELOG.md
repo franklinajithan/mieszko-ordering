@@ -2,6 +2,8 @@
 
 ## 2 December 2026
 
+- Added spreadsheet paste for edited offers, dates, open-ended status, brands and units.
+
 - Added a verification workbook for expected and observed promotions, with check timestamps and comparison outcomes.
 
 - Added configurable staged store selection, concurrency and search timeouts, plus graceful interruption and aggregate progress with a 24-hour warning.

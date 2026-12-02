@@ -150,6 +150,11 @@ test('searches the catalogue, bulk edits, imports multiple spreadsheets and pres
   await page.getByLabel('Value', { exact: true }).fill('£2.99 per KG');
   await page.getByRole('button', { name: 'Apply to 1 selected' }).click();
   await expect(page.getByRole('textbox', { name: 'price', exact: true })).toHaveValue('£2.99 per KG');
+  await page.getByRole('button', { name: 'Spreadsheet paste' }).click();
+  await page.getByLabel('Spreadsheet cells').fill('price\tstart\topen\n2 FOR £1.50\t02/12/2026\tYes');
+  await page.getByRole('button', { name: 'Apply pasted rows' }).click();
+  await expect(page.getByRole('textbox', { name: 'price', exact: true })).toHaveValue('2 FOR £1.50');
+
 
   const sheets = ['0000020001', '0000020002'].map((identifier, i) => {
     const workbook = XLSX.utils.book_new();

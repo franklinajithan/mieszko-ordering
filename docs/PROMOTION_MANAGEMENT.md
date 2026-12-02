@@ -6,7 +6,7 @@ The branch delivers the internal promotion workflow. It uses the existing catalo
 | --- | --- |
 | Drafts | Debounced autosave, manual Save Data, same-tab recovery, saved timestamps, row-level errors and optimistic revision checks. Updates to an existing batch must include its current revision. Identical requests can be retried. |
 | Products | Debounced, paginated catalogue lookup by name, ItemCode, registered barcode or PLU, brand or supplier code. Identifier strings retain leading zeros. When one barcode maps to several ItemCodes, select the correct pair in the catalogue picker. |
-| Bulk edits and imports | Multi-file Excel import, filtered selection, brand selection, bulk price and date changes, open-ended offers, units and removal. Full rectangular cell paste remains open. |
+| Bulk edits and imports | Multi-file Excel import, filtered selection, brand selection, bulk price and date changes, open-ended offers, units and removal. Spreadsheet paste applies tab-separated offer fields to selected rows in batch order. |
 | Brands | Canonical names and aliases, case-insensitive uniqueness, bulk assignments, merges, suggestions, product list and Excel export. |
 | Images | Search and replacement, multi-file and bounded ZIP uploads, missing and ambiguous upload views, and content-addressed poster snapshots. Uploads accept PNG, JPEG and WebP. |
 | Posters | A4 landscape print, PDF, 3508 × 2480 JPG and PNG, selected output and ZIP files. Finalise a new draft before reprinting. Historical saved revisions remain eligible for reprinting. |
