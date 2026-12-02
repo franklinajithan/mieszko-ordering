@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeftRight,
   BookOpen,
+  CalendarDays,
   FileSpreadsheet,
   Home,
   Layers,
@@ -50,6 +51,8 @@ export const navGroups: NavGroup[] = [
   {
     title: "Catalog",
     items: [
+      { href: "/brands", label: "Brands", icon: Tags },
+      { href: "/product-image-library", label: "Product Image Library", icon: Package },
       {
         href: "/products",
         label: "Products",
@@ -73,6 +76,20 @@ export const navGroups: NavGroup[] = [
         icon: Store,
         match: (p) => p.startsWith("/stores"),
       },
+    ],
+  },
+  {
+    title: "Promotions",
+    items: [
+      { href: "/promotion-dashboard", label: "Promotion Dashboard", icon: LayoutDashboard },
+      { href: "/promotion-posters", label: "Promotion Posters", icon: BadgePercent },
+      { href: "/promotion-register", label: "Promotion Register", icon: BookOpen },
+      ...(process.env.NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION === "1" ? [
+        { href: "/active-promotions", label: "Active Promotions", icon: BadgePercent },
+        { href: "/promotion-verification", label: "Promotion Verification", icon: BookOpen },
+        { href: "/extraction-history", label: "Extraction History", icon: FileSpreadsheet },
+      ] : []),
+      { href: "/promotion-calendar", label: "Promotion Calendar", icon: CalendarDays },
     ],
   },
   {

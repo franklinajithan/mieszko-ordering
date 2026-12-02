@@ -1,0 +1,13 @@
+[Unit]
+Description=Mieszko promotion extraction (opt-in replacement)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=backend
+WorkingDirectory=/home/backend/mieszko-weekly-wastage
+EnvironmentFile=/etc/mieszko/promotion-extraction-v2.env
+ExecStart=/home/backend/mieszko-weekly-wastage/.worker-runtime/venv/bin/python -m automation.promotion_extraction.worker --scheduled
+TimeoutStartSec=infinity
+NoNewPrivileges=true

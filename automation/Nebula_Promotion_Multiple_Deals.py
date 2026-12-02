@@ -49,7 +49,8 @@ def visible_rows(frame):
         if rows:return rows
     return []
 def extract_deals(page,code,search_timeout,delay):
-    # Reload the promotion screen before every search to reduce stale results.
+    # A changed list is provisional. The checked-in selectors cannot prove
+    # a successful empty response for the requested barcode.
     f=wait_frame(page,"#selectBarcode")
     f.locator("#selectBarcode").first.fill(code)
     old=tuple(r.inner_text() for r in visible_rows(f))
@@ -58,17 +59,25 @@ def extract_deals(page,code,search_timeout,delay):
         if b.is_visible():b.click();break
     else:raise RuntimeError("Search not found")
     end=time.monotonic()+search_timeout
+    saw_empty = False
     while time.monotonic()<end:
         page.wait_for_timeout(1000)
         f=wait_frame(page,"#selectBarcode",5)
         rows=visible_rows(f)
         sig=tuple(r.inner_text() for r in rows)
         if sig and sig!=old:break
-        if not sig and any(re.search(r"no\s+record\s*\(s\)\s*found",x.inner_text(),re.I) for x in f.locator("#left-panel,#divLeftContent,#divLeftPanel").all()):return []
-    else:raise RuntimeError("Search result not verified")
+        if not sig and any(re.search(r"no\s+record\s*\(s\)\s*found",x.inner_text(),re.I) for x in f.locator("#left-panel,#divLeftContent,#divLeftPanel").all()):
+            saw_empty = True
+    else:
+        if saw_empty:
+            raise RuntimeError("Zero deals could not be verified for the requested barcode")
+        raise RuntimeError("Search result not verified")
     result=[]
     for i in range(len(sig)):
-        row=visible_rows(f)[i]
+        current_rows = visible_rows(f)
+        if tuple(row.inner_text() for row in current_rows) != sig:
+            raise RuntimeError("Promotion result list changed while reading deals")
+        row=current_rows[i]
         parts=row.inner_text().splitlines()
         row.click()
         page.wait_for_timeout(max(1400,int(delay*600)))
