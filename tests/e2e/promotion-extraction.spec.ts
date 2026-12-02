@@ -52,6 +52,13 @@ test('reports seven-store checkpoints, observed offers, exports, verification, c
   expect(verification.ok(), await verification.text()).toBeTruthy();
   expect((await verification.json()).rows.find((r: {item_code:string})=>r.item_code==='FIXTURE').result).toBe('Price verified · start date unconfirmed');
 
+  const verificationExport = await request.get('/api/promotion-extraction?view=verification&shop=Hounslow&format=xlsx');
+  expect(verificationExport.ok(), await verificationExport.text()).toBeTruthy();
+  const verificationBook = new ExcelJS.Workbook();
+  await verificationBook.xlsx.load((await verificationExport.body()) as unknown as Parameters<typeof verificationBook.xlsx.load>[0]);
+  expect(verificationBook.getWorksheet('Verification')?.getCell('C2').value).toBe('00000456');
+  expect(verificationBook.getWorksheet('Verification')?.getCell('I2').value).toBe('Price verified · start date unconfirmed');
+
   const day = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/London'}).format(new Date());
   const history = await request.get('/api/promotion-extraction?view=observations&date='+day+'&format=xlsx');
   expect(history.ok()).toBeTruthy();

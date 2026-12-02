@@ -142,6 +142,8 @@ export function ExtractionWorkspace({ mode }: { mode: Mode }) {
         <label className="text-sm">{mode==='verification'?'Register creation date':'Report date'}
           <input className={control+' block'} type="date" value={date} onChange={e=>{setDate(e.target.value);setPage(1);}}/>
         </label>
+        {mode==='verification' &&
+          <a className={control} href={'/api/promotion-extraction?' + query + '&format=xlsx'}>Export verification results</a>}
         {mode==='active' && <>
           <label className="flex gap-2 text-sm"><input type="checkbox" checked={observations} onChange={e=>{setObservations(e.target.checked);setStatus(e.target.checked?'all':'Active');setPage(1);}}/>Observation history</label>
           <label className="text-sm">Status<select className={control+' block'} value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>

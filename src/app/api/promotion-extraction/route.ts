@@ -77,6 +77,7 @@ export async function GET(request: Request) {
     }
     if (view === 'verification') {
       if (!shop) return Response.json({ error: 'Choose a shop to verify against' }, { status: 400 });
+      const exportVerification = params.get('format') === 'xlsx';
       const rows = await db.execute(sql`
         SELECT r.id::text,r.item_code,r.barcode,r.payload-'image' AS expected,c.state,c.checked_at,
           CASE WHEN c.checked_at<r.updated_at OR c.checked_at<now()-interval '2 days' THEN true ELSE false END AS stale,
@@ -90,9 +91,33 @@ export async function GET(request: Request) {
             AND barcode=r.barcode AND checked_at IS NOT NULL ORDER BY checked_at DESC,id DESC LIMIT 1
         ) c ON true
         WHERE ${date ? sql`r.created_date=${date}::date` : sql`r.created_date=(now() AT TIME ZONE 'Europe/London')::date`}
-        ORDER BY r.id DESC LIMIT 51 OFFSET ${(page - 1) * 50}
+        ORDER BY r.id DESC LIMIT ${exportVerification ? 25001 : 51} OFFSET ${exportVerification ? 0 : (page - 1) * 50}
       `);
-      return paged(rows.map(row => ({ ...row, result: compare(row) })));
+      if (!exportVerification) return paged(rows.map(row => ({ ...row, result: compare(row) })));
+      if (rows.length > 25000) return Response.json({ error: 'This verification report exceeds 25,000 entries' }, { status: 413 });
+      const book = new ExcelJS.Workbook();
+      const sheet = book.addWorksheet('Verification', { views: [{ state: 'frozen', ySplit: 1 }] });
+      sheet.columns = [
+        ['Shop', 18], ['ItemCode', 18], ['Barcode', 22], ['Product', 42], ['Expected offer', 24],
+        ['Expected dates', 32], ['Observed offers and dates', 66], ['Checked (UTC)', 28], ['Result', 32],
+      ].map(([header, width]) => ({ header: String(header), width: Number(width) }));
+      for (const row of rows) {
+        const expected = row.expected as { name?: string; price?: string; start?: string; end?: string; open?: boolean };
+        const deals = (row.deals ?? []) as { offer: string; activation: string; start?: string; end?: string }[];
+        sheet.addRow([shop, String(row.item_code), String(row.barcode), expected.name, expected.price,
+          [expected.start, expected.open ? 'Open-ended' : expected.end].filter(Boolean).join(' / '),
+          deals.map(deal => [deal.offer, deal.activation, deal.start, deal.end].filter(Boolean).join(' · ')).join('; '),
+          row.checked_at ? new Date(String(row.checked_at)).toISOString() : '', compare(row),
+        ]);
+      }
+      sheet.autoFilter = 'A1:I' + sheet.rowCount;
+      return new Response(new Uint8Array(await book.xlsx.writeBuffer()), {
+        headers: {
+          'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition': 'attachment; filename="Promotion_Verification_' + shop.replaceAll(' ', '_') + '_' + (date || 'today') + '.xlsx"',
+          'Cache-Control': 'no-store',
+        },
+      });
     }
     const at = date ? sql`least(now(), ((${date}::date+1)::timestamp AT TIME ZONE 'Europe/London') - interval '1 microsecond')` : sql`now()`;
     const dayStart = date ? sql`(${date}::date::timestamp AT TIME ZONE 'Europe/London')` : sql`'-infinity'::timestamptz`;
