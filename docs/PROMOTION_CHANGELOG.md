@@ -1,0 +1,13 @@
+# Promotion management changelog
+
+## 1 December 2026
+
+- Added reliable incomplete drafts, revision checking, session recovery and clearer save failures.
+- Integrated canonical brands, aliases, assignments and product image management with the promotion catalogue.
+- Preserved the original A4 poster design for print, PDF, high-resolution JPG and PNG, plus selected and ZIP downloads.
+- Added the UK-day Promotion Register, row validation, revisions, Excel export and historical reprint eligibility.
+- Added internal dashboard metrics and register-backed month, week and list calendar views.
+- Added idempotent draft storage migration and Python tests for activation dates and stale or ambiguous extraction results.
+- Consolidated reversible Ubuntu deployment in `deploy/deploy-promotion-management.ps1`.
+- Added opt-in Nebula staging code for catalogue scans, checkpoints and retries, a UK-midnight timer, and progress, observed deals, observation history and verification reports.
+- Added status filters and extraction coverage to staged Excel output. Production integration and verified absence reconciliation remain pending.
