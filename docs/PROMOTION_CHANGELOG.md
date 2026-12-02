@@ -2,6 +2,8 @@
 
 ## 2 December 2026
 
+- Added product search and London observation date ranges to staged extraction reports and Excel exports.
+
 - Added spreadsheet paste for edited offers, dates, open-ended status, brands and units.
 
 - Added a verification workbook for expected and observed promotions, with check timestamps and comparison outcomes.

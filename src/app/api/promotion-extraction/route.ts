@@ -12,6 +12,12 @@ export async function GET(request: Request) {
   const view = params.get('view') || 'active';
   const shop = params.get('shop') || '';
   const date = params.get('date') || '';
+  const from = params.get('from') || '';
+  const query = (params.get('q') || '').trim().toLowerCase();
+  if ((from && (view !== 'observations' || !validDate(from) || (date && from > date))) ||
+      (query && (!['active', 'observations'].includes(view) || query.length > 100))) {
+    return Response.json({ error: 'Invalid search or observation date range' }, { status: 400 });
+  }
   const run = params.get('run') || '';
   const page = Number(params.get('page') || '1');
   const state = params.get('status') || (view === 'active' ? 'Active' : 'all');
@@ -120,7 +126,8 @@ export async function GET(request: Request) {
       });
     }
     const at = date ? sql`least(now(), ((${date}::date+1)::timestamp AT TIME ZONE 'Europe/London') - interval '1 microsecond')` : sql`now()`;
-    const dayStart = date ? sql`(${date}::date::timestamp AT TIME ZONE 'Europe/London')` : sql`'-infinity'::timestamptz`;
+    const firstDay = from || date;
+    const dayStart = firstDay ? sql`(${firstDay}::date::timestamp AT TIME ZONE 'Europe/London')` : sql`'-infinity'::timestamptz`;
     const records = sql`
       SELECT c.shop,c.item_code,c.barcode,c.product_name,o.id,o.name,o.offer,o.activation,o.observed_at,
         CASE WHEN o.activation_kind='off' THEN 'Inactive' WHEN o.activation_kind='unknown' THEN 'Review'
@@ -140,14 +147,16 @@ export async function GET(request: Request) {
             AND no.observed_at<=${at} AND (no.observed_at,no.id)>(o.observed_at,o.id)
         )`}
     `;
-    const outcomes = state === 'all' ? sql`` : sql`WHERE status=${state}`;
+    const outcomes = sql`WHERE ${state === 'all' ? sql`true` : sql`status=${state}`}
+      ${query ? sql`AND (strpos(lower(item_code),${query})>0 OR strpos(lower(barcode),${query})>0
+        OR strpos(lower(product_name),${query})>0)` : sql``}`;
     if (params.get('format') === 'xlsx') {
       // Bound the in-memory workbook and reject oversized exports explicitly.
       const rows = await db.execute(sql`SELECT * FROM (${records}) report ${outcomes} ORDER BY shop,observed_at DESC,id DESC LIMIT 25001`);
       if (rows.length > 25000) return Response.json({ error: 'Choose a shop or a narrower observation date for this export' }, { status: 413 });
       const book = new ExcelJS.Workbook();
       const summary = book.addWorksheet('Summary');
-      summary.addRow(['Report', view, 'London report date', date || 'Latest']);
+      summary.addRow(['Report', view, 'London report date', from ? from + ' to ' + (date || 'today') : date || 'Latest', 'Product search', query]);
       summary.addRow(['Only stored observations are included. Stale records need a new check.']);
       const coverage = await db.execute(sql`
         WITH latest AS (

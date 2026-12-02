@@ -126,11 +126,18 @@ function Paging({page,next,change}: {page:number;next?:boolean;change:(page:numb
 export function ExtractionWorkspace({ mode }: { mode: Mode }) {
   const [shop,setShop] = useState(mode==='verification' ? shops[0] : '');
   const [date,setDate] = useState('');
+  const [from,setFrom] = useState('');
+  const [productQuery,setProductQuery] = useState('');
+  const [search,setSearch] = useState('');
   const [page,setPage] = useState(1);
   const [observations,setObservations] = useState(false);
   const [status,setStatus] = useState('Active');
   const query = new URLSearchParams({view: observations ? 'observations' : mode,shop,date});
-  if (mode === 'active') query.set('status', status);
+  if (mode === 'active') {
+    query.set('status', status);
+    if (search) query.set('q', search);
+    if (observations && from) query.set('from', from);
+  }
   const result = useReport<Promotion>(mode === 'runs' ? '' : query + '&page=' + page);
   return <AppShell title={titles[mode]}><div className="space-y-4">
     {(mode==='runs'||mode==='active') && <Progress history={mode==='runs'}/>}
@@ -139,12 +146,21 @@ export function ExtractionWorkspace({ mode }: { mode: Mode }) {
         <label className="text-sm">Shop<select className={control+' block'} value={shop} onChange={e=>{setShop(e.target.value);setPage(1);}}>
           {mode!=='verification' && <option value="">All shops</option>}{shops.map(s=><option key={s}>{s}</option>)}
         </select></label>
-        <label className="text-sm">{mode==='verification'?'Register creation date':'Report date'}
-          <input className={control+' block'} type="date" value={date} onChange={e=>{setDate(e.target.value);setPage(1);}}/>
+        {mode==='active' && observations && <label className="text-sm">From date
+          <input className={control+' block'} type="date" max={date||undefined} value={from} onChange={e=>{setFrom(e.target.value);setPage(1);}}/>
+        </label>}
+        <label className="text-sm">{mode==='verification'?'Register creation date':observations?'To date':'Report date'}
+          <input className={control+' block'} type="date" min={observations ? from||undefined : undefined} value={date} onChange={e=>{setDate(e.target.value);setPage(1);}}/>
         </label>
         {mode==='verification' &&
           <a className={control} href={'/api/promotion-extraction?' + query + '&format=xlsx'}>Export verification results</a>}
         {mode==='active' && <>
+          <form className="flex items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(productQuery.trim()); setPage(1); }}>
+            <label className="text-sm">ItemCode, barcode or product
+              <input className={control+' block'} type="search" maxLength={100} value={productQuery} onChange={event=>setProductQuery(event.target.value)}/>
+            </label>
+            <button className={control}>Search</button>
+          </form>
           <label className="flex gap-2 text-sm"><input type="checkbox" checked={observations} onChange={e=>{setObservations(e.target.checked);setStatus(e.target.checked?'all':'Active');setPage(1);}}/>Observation history</label>
           <label className="text-sm">Status<select className={control+' block'} value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
             <option value="all">All statuses</option><option>Active</option><option>Upcoming</option><option>Expired</option><option>Inactive</option><option>Review</option>

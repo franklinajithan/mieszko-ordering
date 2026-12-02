@@ -60,7 +60,10 @@ test('reports seven-store checkpoints, observed offers, exports, verification, c
   expect(verificationBook.getWorksheet('Verification')?.getCell('I2').value).toBe('Price verified · start date unconfirmed');
 
   const day = new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/London'}).format(new Date());
-  const history = await request.get('/api/promotion-extraction?view=observations&date='+day+'&format=xlsx');
+  const range = '/api/promotion-extraction?view=observations&from=2026-01-01&date=' + day;
+  expect((await request.get(range + '&q=does-not-exist').then(res => res.json())).rows).toHaveLength(0);
+  expect((await request.get('/api/promotion-extraction?view=observations&from=2099-01-01&date=' + day)).status()).toBe(400);
+  const history = await request.get(range + '&q=00000456&format=xlsx');
   expect(history.ok()).toBeTruthy();
   const book = new ExcelJS.Workbook();
   await book.xlsx.load((await history.body()) as unknown as Parameters<typeof book.xlsx.load>[0]);
