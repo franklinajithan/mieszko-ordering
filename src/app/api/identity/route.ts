@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { manageAccount } from "@/lib/auth/admin";
+import { accountChange } from "@/lib/auth/admin-form";
 import { browserAuthConfig, browserNetwork } from "@/lib/auth/browser-config";
 import { validateNewPassword } from "@/lib/auth/credentials";
 import { changePassword, signIn, signOut } from "@/lib/auth/session";
@@ -72,6 +74,14 @@ export async function POST(request: Request) {
         const response = redirect("/account?changed=1");
         response.cookies.set(config.cookie, result.token, cookieOptions);
         return response;
+      }
+      case "manage-account": {
+        if (!token) return redirect("/login");
+        const change = accountChange(form);
+        if (!change) return redirect("/account/users?result=invalid");
+        const result = await manageAccount(token, change);
+        if (result === "forbidden") return new Response(null, { status: 403, headers: noStore });
+        return redirect(`/account/users?result=${result}`);
       }
       default:
         return new Response(null, { status: 400, headers: noStore });

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -34,6 +35,9 @@ export default async function AccountPage({ searchParams }: {
             <button className="rounded-md border border-slate-300 px-3 py-2 text-sm">Sign out</button>
           </form>
         </header>
+        {account.can_manage_users && <Link href="/account/users" className="mt-4 inline-block text-sm font-medium text-emerald-800 underline">
+          Manage users
+        </Link>}
         {account.must_change_password && <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm">
           Change your temporary password to activate account access.
         </p>}

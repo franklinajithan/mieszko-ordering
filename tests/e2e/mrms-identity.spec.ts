@@ -72,3 +72,79 @@ test("rejects cross-origin posts and limits repeated password failures", async (
   const [saved] = await db`SELECT count(*)::int AS count FROM mrms_identity.login_attempts WHERE user_id IS NULL`;
   expect(saved.count - attempted[0].count).toBe(8);
 });
+
+test("only Super Admin can manage users and cannot remove their own access", async ({ page, request }) => {
+  const hash = await hashPassword(fixturePassword);
+  const [admin] = await db`INSERT INTO mrms_identity.users (username, display_name, password_hash, must_change_password)
+    VALUES ('admin.fixture', 'Admin Fixture', ${hash}, false) RETURNING id`;
+  await db`INSERT INTO mrms_identity.user_roles (user_id, role_code) VALUES (${admin.id}, 'super_admin')`;
+
+  async function signIn(username: string) {
+    const response = await request.post("/api/identity", {
+      headers: { origin }, maxRedirects: 0,
+      form: { action: "sign-in", username, password: fixturePassword },
+    });
+    expect(response.headers().location).toBe(`${origin}/account`);
+    return response.headers()["set-cookie"].split(";")[0];
+  }
+
+  await db`INSERT INTO mrms_identity.users (username, display_name, password_hash)
+    VALUES ('unprivileged.fixture', 'Unprivileged Fixture', ${hash})`;
+  const regular = await signIn("unprivileged.fixture");
+  const denied = await request.post("/api/identity", {
+    headers: { origin, cookie: regular }, maxRedirects: 0,
+    form: { action: "manage-account", "admin-action": "revoke", user: admin.id },
+  });
+  expect(denied.status()).toBe(403);
+
+  await page.goto("/login");
+  await page.getByLabel("Username").fill("admin.fixture");
+  await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Manage users" }).click();
+  await expect(page.getByRole("heading", { name: "User management" })).toBeVisible();
+  const createLabel = page.getByText("Create account", { exact: true });
+  const create = page.locator("details").filter({ has: createLabel });
+  await createLabel.click();
+  await create.getByLabel("Username").fill("managed.fixture");
+  await create.getByLabel("Display name").fill("Managed Fixture");
+  await create.getByLabel("Temporary password", { exact: true }).fill(fixturePassword);
+  await create.getByRole("button", { name: "Create user" }).click();
+  await expect(page.getByRole("status")).toHaveText("Account changes saved.");
+  const managedLabel = page.getByText(/Managed Fixture \(managed.fixture\)/);
+  const access = page.locator("details").filter({ has: managedLabel });
+  await managedLabel.click();
+  await access.getByLabel("Ordering Staff").check();
+  await access.getByLabel("Hounslow", { exact: true }).check();
+  await access.getByRole("button", { name: "Save access" }).click();
+  await expect(page.getByRole("status")).toHaveText("Account changes saved.");
+  const [managed] = await db`SELECT u.id, u.must_change_password, r.role_code, s.store_id
+    FROM mrms_identity.users u
+    JOIN mrms_identity.user_roles r ON r.user_id = u.id
+    JOIN mrms_identity.user_stores s ON s.user_id = u.id
+    WHERE u.username = 'managed.fixture'`;
+  expect(managed).toMatchObject({ must_change_password: true, role_code: "ordering_staff", store_id: 1 });
+
+  const managedSession = await signIn("managed.fixture");
+  const reset = await page.request.post("/api/identity", {
+    headers: { origin }, maxRedirects: 0,
+    form: {
+      action: "manage-account", "admin-action": "reset", user: managed.id,
+      "temporary-password": updatedPassword,
+    },
+  });
+  expect(reset.headers().location).toBe(`${origin}/account/users?result=saved`);
+  const oldSession = await request.get("/account", {
+    headers: { cookie: managedSession }, maxRedirects: 0,
+  });
+  expect(oldSession.headers().location).toBe("/login");
+
+  const self = await page.request.post("/api/identity", {
+    headers: { origin }, maxRedirects: 0,
+    form: { action: "manage-account", "admin-action": "access", user: admin.id, name: "Admin Fixture" },
+  });
+  expect(self.headers().location).toBe(`${origin}/account/users?result=self`);
+  expect(await db`SELECT role_code FROM mrms_identity.user_roles WHERE user_id = ${admin.id}`).toEqual([
+    { role_code: "super_admin" },
+  ]);
+});

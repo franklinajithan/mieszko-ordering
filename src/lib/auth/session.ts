@@ -4,12 +4,12 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { digestSessionToken, hashPassword, issueSessionToken, verifyPassword } from "./credentials";
 
-const verificationLock = 185241739;
+export const verificationLock = 185241739;
 const fallbackHash = ["scrypt-v1", "0".repeat(32), "0".repeat(64)].join("$");
 const hour = 60 * 60;
 export const sessionDurations = { standard: 8 * hour, remembered: 7 * 24 * hour };
 
-type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
+export type Transaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 type Account = {
   id: string;
   username: string;
@@ -18,11 +18,14 @@ type Account = {
 };
 type PasswordAccount = Account & { password_hash: string; is_active: boolean };
 
-export async function readSession(token?: string): Promise<Account | null> {
+export async function readSession(token?: string): Promise<(Account & { can_manage_users: boolean }) | null> {
   const digest = token && digestSessionToken(token);
   if (!digest) return null;
-  const [account] = await getDb().execute<Account>(sql`
-    SELECT u.id, u.username, u.display_name, u.must_change_password
+  const [account] = await getDb().execute<Account & { can_manage_users: boolean }>(sql`
+    SELECT u.id, u.username, u.display_name, u.must_change_password,
+      NOT u.must_change_password AND EXISTS (
+        SELECT 1 FROM mrms_identity.user_roles r WHERE r.user_id = u.id AND r.role_code = 'super_admin'
+      ) AS can_manage_users
     FROM mrms_identity.sessions s JOIN mrms_identity.users u ON u.id = s.user_id
     WHERE s.token_digest = ${digest} AND s.revoked_at IS NULL
       AND s.expires_at > statement_timestamp() AND u.is_active
