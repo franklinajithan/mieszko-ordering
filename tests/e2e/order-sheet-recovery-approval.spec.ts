@@ -8,6 +8,9 @@ import {execFileSync} from 'node:child_process';
 const connection='postgresql://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable';
 const sql=postgres(connection,{max:1,prepare:false,onnotice:()=>{}});
 test.beforeEach(async()=>{await sql.unsafe(readFileSync('tests/fixtures/seven-stores.sql','utf8'));await sql.unsafe('TRUNCATE orders RESTART IDENTITY CASCADE').simple();});
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'wait' });
+});
 test.afterAll(async()=>{await sql.end();});
 
 // Isolate approval to one missing report. Queue creation, status polling,
