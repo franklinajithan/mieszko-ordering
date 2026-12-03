@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import {
+  ChevronDown,
+  ChevronRight,
   ArrowLeftRight,
   BookOpen,
   CalendarDays,
@@ -34,160 +37,54 @@ export type NavGroup = {
   items: NavItem[];
 };
 
+const item = (href: string, label: string, icon: LucideIcon): NavItem => ({ href, label, icon });
 export const navGroups: NavGroup[] = [
-  {
-    title: "Overview",
-    items: [
-      { href: "/", label: "Home", icon: Home, match: (p) => p === "/" },
-      { href:"/operations",label:"Office Operations",icon:LayoutDashboard },
-      { href:"/data-quality",label:"Data Quality",icon:Layers },
-      { href: "/automation", label: "CRM Downloads", icon: FileSpreadsheet },
-      { href: "/reports/item-sales-enquiry", label: "Item Sales Enquiry (Report 6)", icon: FileSpreadsheet },
-      { href: "/downloads", label: "Download Queue", icon: FileSpreadsheet },
-      { href: "/daily-wastage", label: "Daily Wastage Files", icon: FileSpreadsheet },
-      { href: "/weekly-wastage", label: "Weekly Wastage", icon: Trash2 },
-    ],
-  },
-  {
-    title: "Catalog",
-    items: [
-      { href: "/brands", label: "Brands", icon: Tags },
-      { href: "/product-image-library", label: "Product Image Library", icon: Package },
-      {
-        href: "/products",
-        label: "Products",
-        icon: Package,
-        match: (p) => p.startsWith("/products"),
-      },
-      {
-        href: "/unmatched-products",
-        label: "Unmatched Products",
-        icon: AlertTriangle,
-      },
-      {
-        href: "/departments",
-        label: "Departments",
-        icon: Layers,
-        match: (p) => p.startsWith("/departments"),
-      },
-      {
-        href: "/stores",
-        label: "Stores & Suppliers",
-        icon: Store,
-        match: (p) => p.startsWith("/stores"),
-      },
-    ],
-  },
-  {
-    title: "Promotions",
-    items: [
-      { href: "/promotion-dashboard", label: "Promotion Dashboard", icon: LayoutDashboard },
-      { href: "/promotion-posters", label: "Promotion Posters", icon: BadgePercent },
-      { href: "/promotion-register", label: "Promotion Register", icon: BookOpen },
-      ...(process.env.NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION === "1" ? [
-        { href: "/active-promotions", label: "Active Promotions", icon: BadgePercent },
-        { href: "/promotion-verification", label: "Promotion Verification", icon: BookOpen },
-        { href: "/extraction-history", label: "Extraction History", icon: FileSpreadsheet },
-      ] : []),
-      { href: "/promotion-calendar", label: "Promotion Calendar", icon: CalendarDays },
-    ],
-  },
-  {
-    title: "Imports",
-    items: [
-      { href: "/daily-sales", label: "Daily Sales", icon: TrendingUp },
-      {
-        href: "/promo-sales",
-        label: "Promo Sales",
-        icon: BadgePercent,
-        match: (p) => p.startsWith("/promo-sales"),
-      },
-      { href: "/supplier-prices", label: "Supplier Prices", icon: Truck },
-      {
-        href: "/supplier-codes",
-        label: "Supplier Codes",
-        icon: Tags,
-        match: (p) => p.startsWith("/supplier-codes"),
-      },
-      {
-        href: "/book-stock",
-        label: "Book Stock",
-        icon: BookOpen,
-        match: (p) => p.startsWith("/book-stock"),
-      },
-      {
-        href: "/rtc",
-        label: "RTC (Reduce to Clear)",
-        icon: ArrowLeftRight,
-        match: (p) => p.startsWith("/rtc"),
-      },
-      {
-        href: "/wastage",
-        label: "Wastage",
-        icon: Trash2,
-        match: (p) => p.startsWith("/wastage"),
-      },
-    ],
-  },
-  {
-    title: "Ordering",
-    items: [
-      {href:"/orders",label:"Order History",icon:FileSpreadsheet,match:p=>p.startsWith("/orders")},
-      {
-        href: "/order-sheet",
-        label: "Order Sheet",
-        icon: FileSpreadsheet,
-        match: (p) => p.startsWith("/order-sheet"),
-      },
-    ],
-  },
+ { title: "Dashboard", items: [item("/", "Home", Home), item("/operations", "Office Operations", LayoutDashboard)] },
+ { title: "Order Management", items: [item("/order-sheet", "Order Sheet", FileSpreadsheet), item("/orders", "Order History", FileSpreadsheet)] },
+ { title: "Promotion Management", items: [
+ item("/promotion-dashboard", "Promotion Dashboard", LayoutDashboard), item("/promotion-posters", "Promotion Posters", BadgePercent), item("/promotion-register", "Promotion Register", BookOpen),
+ ...(process.env.NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION === "1" ? [item("/active-promotions", "Active Promotions", BadgePercent), item("/promotion-verification", "Promotion Verification", BookOpen), item("/extraction-history", "Extraction History", FileSpreadsheet)] : []),
+ item("/promotion-calendar", "Promotion Calendar", CalendarDays)] },
+ { title: "Sales Management", items: [item("/daily-sales", "Daily Sales", TrendingUp), item("/promo-sales", "Promotion Sales", BadgePercent), item("/rtc", "RTC Sales", ArrowLeftRight)] },
+ { title: "Wastage Management", items: [item("/wastage", "Wastage", Trash2), item("/daily-wastage", "Daily Wastage Files", FileSpreadsheet), item("/weekly-wastage", "Weekly Wastage", Trash2)] },
+ { title: "Stock Management", items: [item("/book-stock", "Book Stock", BookOpen)] },
+ { title: "Supplier Management", items: [item("/supplier-prices", "Supplier Prices", Truck), item("/supplier-codes", "Supplier Codes", Tags)] },
+ { title: "Product Management", items: [item("/products", "Products", Package), item("/brands", "Brands", Tags), item("/product-image-library", "Product Image Library", Package), item("/departments", "Departments", Layers)] },
+ { title: "Report Management", items: [item("/reports/item-sales-enquiry", "Item Sales Enquiry (Report 6)", FileSpreadsheet), item("/downloads", "Download Queue", FileSpreadsheet)] },
+ { title: "Data Quality Centre", items: [item("/data-quality", "Data Quality", Layers), item("/unmatched-products", "Unmatched Products", AlertTriangle)] },
+ { title: "Scheduling & Automation", items: [item("/automation", "CRM Downloads", FileSpreadsheet)] },
+ { title: "Administration", items: [item("/stores", "Stores & Suppliers", Store), item("/setup", "Setup", Layers)] },
 ];
 
 function isActive(pathname: string, item: NavItem) {
   if (item.match) return item.match(pathname);
-  return pathname === item.href;
+  return pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href + "/"));
 }
 
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
 
+  const activeGroup = navGroups.find(g => g.items.some(i => isActive(pathname, i)))?.title ?? "";
+  const [opened, setOpened] = useState(activeGroup);
+  const [query, setQuery] = useState("");
+  useEffect(() => { setOpened(activeGroup); }, [activeGroup, pathname]);
+  const search = query.trim().toLowerCase();
   return (
-    <nav className="flex flex-1 flex-col gap-6 px-3 py-2">
-      {navGroups.map((group) => (
-        <div key={group.title}>
-          <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-sidebar-muted">
-            {group.title}
-          </p>
-          <ul className="space-y-0.5">
-            {group.items.map((item) => {
-              const active = isActive(pathname, item);
-              const Icon = item.icon;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    className={cn(
-                      "group flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
-                      active
-                        ? "bg-sidebar-accent text-white shadow-sm"
-                        : "text-sidebar-foreground/80 hover:bg-sidebar-hover hover:text-white",
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        active ? "text-white" : "text-sidebar-muted group-hover:text-white",
-                      )}
-                    />
-                    {item.label}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))}
+    <nav aria-label="Main navigation" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-3">
+      <input aria-label="Search navigation" placeholder="Search menu..." value={query} onChange={e => setQuery(e.target.value)} className="mb-2 w-full rounded-lg border border-sidebar-border bg-sidebar px-3 py-2 text-sm text-white placeholder:text-sidebar-muted" />
+      {navGroups.map(group => {
+        const items = group.items.filter(i => !search || group.title.toLowerCase().includes(search) || i.label.toLowerCase().includes(search));
+        if (!items.length) return null;
+        const expanded = Boolean(search) || opened === group.title;
+        const Icon = group.items[0].icon;
+        return <div key={group.title}>
+          <button type="button" aria-expanded={expanded} onClick={() => { setQuery(""); setOpened(expanded ? "" : group.title); }} className={cn("flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-sidebar-hover", activeGroup === group.title ? "text-white bg-sidebar-hover" : "text-sidebar-foreground/80")}>
+            <Icon className="h-4 w-4 shrink-0" /><span className="flex-1">{group.title}</span>{expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+          </button>
+          {expanded && <ul className="ml-5 border-l border-sidebar-border pl-2 py-1">{items.map(i => <li key={i.href}><Link href={i.href} aria-current={isActive(pathname,i) ? "page" : undefined} onClick={() => { setQuery(""); onNavigate?.(); }} className={cn("block rounded-md px-3 py-2 text-sm", isActive(pathname,i) ? "bg-sidebar-accent text-white" : "text-sidebar-foreground/80 hover:bg-sidebar-hover hover:text-white")}>{i.label}</Link></li>)}</ul>}
+        </div>;
+      })}
+      {search && !navGroups.some(g => g.title.toLowerCase().includes(search) || g.items.some(i => i.label.toLowerCase().includes(search))) && <p className="px-3 text-sm text-sidebar-muted">No matching pages</p>}
     </nav>
   );
 }
@@ -200,7 +97,7 @@ export function SidebarBrand() {
       </div>
       <div>
         <p className="text-sm font-semibold text-white">Mieszko</p>
-        <p className="text-xs text-sidebar-muted">Ordering System</p>
+        <p className="text-xs text-sidebar-muted">Retail Management System</p>
       </div>
     </Link>
   );
