@@ -133,3 +133,72 @@ test("persists authorised deliveries once and protects other stores and original
   const [{ total }] = await sql`SELECT count(*)::int AS total FROM mrms_delivery.imports`;
   expect(total).toBe(2);
 });
+
+test("flags delivery anomalies and records authorised review decisions once", async ({ page, request }) => {
+  const office = await fixtureSession("quality.office.fixture", 1, "office_manager");
+  const manager = await fixtureSession("quality.manager.fixture", 1, "store_manager");
+  const foreign = await fixtureSession("quality.foreign.fixture", 2, "office_manager");
+  const operator = await fixtureSession("quality.operator.fixture", 1, "delivery_operator");
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet("Fixture");
+  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
+  sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00007", "0001", "", "-2.50", "6"]);
+  sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00007", "0001", "S0001", "2.50", "6"]);
+  sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00007", "0001", "S0001", "2.50", "12"]);
+  sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00008", "0002", "S0001", "2.50", "6"]);
+
+  function headers(token: string) {
+    return { origin, cookie: `mrms-local-session=${token}` };
+  }
+
+  const upload = await request.post("/api/delivery-imports", {
+    headers: headers(office), maxRedirects: 0,
+    multipart: multipart(Buffer.from(await book.xlsx.writeBuffer()), 1),
+  });
+  expect(upload.headers().location).toContain("result=saved");
+  const issues = await sql`
+    SELECT q.id, q.rule, q.status, q.source_row
+    FROM mrms_delivery.quality_issues q JOIN mrms_delivery.observations o
+      ON o.import_id = q.import_id AND o.source_row = q.source_row
+    WHERE o.delivery_ref = 'Q0001' ORDER BY q.source_row, q.rule
+  `;
+  expect(issues).toHaveLength(7);
+  expect(new Set(issues.map(row => row.rule))).toEqual(new Set([
+    "missing_supplier_code", "negative_price", "supplier_code_conflict", "case_size_variation",
+  ]));
+  expect(issues.every(row => row.status === "new")).toBe(true);
+  const issue = issues.find(row => row.rule === "negative_price")!;
+  const url = `/delivery-quality/${issue.id}`;
+  for (const token of [operator, foreign]) {
+    expect((await request.get(url, { headers: headers(token) })).status()).toBe(404);
+  }
+  const review = (token: string, status: string, revision: number, notes: string) =>
+    request.post(`/api${url}`, {
+      headers: headers(token), maxRedirects: 0, form: { status, revision: String(revision), notes },
+    });
+  expect((await review(foreign, "investigating", 0, "Cross-store attempt")).headers().location).toContain("not-saved");
+
+  await page.context().addCookies([{ name: "mrms-local-session", value: manager, url: origin }]);
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name: "Negative reported price" })).toBeVisible();
+  await expect(page.getByText(/unit Cost -2.50/)).toBeVisible();
+  await page.getByLabel("Review decision").selectOption("investigating");
+  await page.getByLabel("Review notes").fill("Compare with invoice.");
+  await page.getByRole("button", { name: "Save review" }).click();
+  await expect(page.getByRole("status")).toHaveText("Review saved.");
+  await expect(page.getByText("Compare with invoice.")).toBeVisible();
+
+  expect((await review(manager, "confirmed", 1, "Requires approval")).headers().location).toContain("not-saved");
+  expect((await review(office, "confirmed", 0, "Stale review")).headers().location).toContain("not-saved");
+  expect((await review(office, "confirmed", 1, "Invoice confirms a price error")).headers().location).toContain("result=saved");
+  expect((await review(office, "resolved", 2, "Corrected at source by office")).headers().location).toContain("result=saved");
+  await page.goto(url);
+  await expect(page.getByText("Corrected at source by office")).toBeVisible();
+
+  const saved = await sql`SELECT revision, new_status FROM mrms_delivery.quality_reviews WHERE issue_id = ${issue.id} ORDER BY revision`;
+  expect(saved).toEqual([
+    { revision: 1, new_status: "investigating" },
+    { revision: 2, new_status: "confirmed" },
+    { revision: 3, new_status: "resolved" },
+  ]);
+});

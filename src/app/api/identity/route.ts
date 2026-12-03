@@ -4,28 +4,10 @@ import { manageAccount } from "@/lib/auth/admin";
 import { accountChange } from "@/lib/auth/admin-form";
 import { browserAuthConfig, browserNetwork } from "@/lib/auth/browser-config";
 import { validateNewPassword } from "@/lib/auth/credentials";
+import { readUrlEncodedForm } from "@/lib/http/url-encoded-form";
 import { changePassword, signIn, signOut } from "@/lib/auth/session";
 
 const noStore = { "Cache-Control": "no-store" };
-
-async function smallForm(request: Request) {
-  if (request.headers.get("content-type")?.split(";")[0] !== "application/x-www-form-urlencoded") return null;
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-  const decoder = new TextDecoder();
-  let size = 0;
-  let body = "";
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return new URLSearchParams(body + decoder.decode());
-    size += value.byteLength;
-    if (size > 4096) {
-      await reader.cancel();
-      return null;
-    }
-    body += decoder.decode(value, { stream: true });
-  }
-}
 
 export async function POST(request: Request) {
   const config = browserAuthConfig();
@@ -33,7 +15,7 @@ export async function POST(request: Request) {
   if (request.headers.get("origin") !== config.origin) {
     return new Response(null, { status: 403, headers: noStore });
   }
-  const form = await smallForm(request);
+  const form = await readUrlEncodedForm(request, 4096);
   if (!form) return new Response(null, { status: 400, headers: noStore });
   const network = browserNetwork(request, config.secure);
   if (!network) return new Response(null, { status: 503, headers: noStore });

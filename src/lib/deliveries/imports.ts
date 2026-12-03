@@ -10,13 +10,15 @@ export function deliveryImportsEnabled() {
 }
 
 export async function deliveryNavigation(digest: string) {
-  const [access] = await getDb().execute<{ delivery: boolean; purchase: boolean }>(sql`
+  const [access] = await getDb().execute<{ delivery: boolean; purchase: boolean; quality: boolean }>(sql`
     SELECT
       EXISTS (SELECT 1 FROM public.stores WHERE
         mrms_identity.store_session_allows(${digest}, 'delivery', 'view', id) OR
         mrms_identity.store_session_allows(${digest}, 'delivery', 'create', id)) AS delivery,
       EXISTS (SELECT 1 FROM public.stores WHERE
-        mrms_identity.store_session_allows(${digest}, 'purchase', 'view', id)) AS purchase
+        mrms_identity.store_session_allows(${digest}, 'purchase', 'view', id)) AS purchase,
+      EXISTS (SELECT 1 FROM public.stores WHERE
+        mrms_identity.store_session_allows(${digest}, 'delivery_quality', 'view', id)) AS quality
   `);
   return access;
 }
@@ -124,6 +126,7 @@ export function saveDeliveryImport(input: {
         source_row integer, delivery_ref text, business_date date, supplier_ref text, delivered_quantity numeric,
         normalised_values jsonb, raw_values jsonb)
     `);
+    await tx.execute(sql`SELECT mrms_delivery.detect_delivery_issues(${result.id}::bigint)`);
     return "saved";
   });
 }

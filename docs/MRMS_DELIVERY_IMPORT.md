@@ -33,3 +33,13 @@ The office's Nebula export format, automation workflow and historical availabili
 Apply the purchase history migration after the delivery import migration. Finance, Office Manager and Store Manager can view prices for their assigned stores. Search by exact ItemCode, barcode or supplier product code. Map these optional columns in the delivery workbook to make the corresponding searches available. The view retains the source case size, case cost, unit cost and retail price, including explicit zeroes. A blank value appears as a dash.
 
 The report uses historical observations. Where source VAT treatment, discounts or delivery charges are unknown, it displays the reported values and makes no conversion to a comparable landed cost. Current supplier quotations and cheapest-supplier recommendations remain outside this report.
+
+## Delivery data quality review
+
+Apply `2026-12-03-mrms-delivery-quality.sql` after the delivery and purchase history migrations and before enabling delivery imports. The migration inspects previously archived workbooks. The import transaction runs the same detector for each new workbook and stores its flags atomically with the workbook.
+
+The queue flags missing supplier product codes only when that column was mapped. It also flags negative reported case, unit or retail prices, and within-workbook conflicts where the same supplier and code have different ItemCodes or positive case sizes. Case sizes expressed as `6` and `6.0` compare equally. The conflict evidence gives examples from the workbook. Treat these flags as candidates for investigation, including possible returns or legitimate changes.
+
+Finance, Store Manager and Office Manager can view the queue in their assigned stores. Store Manager can begin an investigation and record notes. Office Manager can also confirm, dismiss, resolve or reopen an issue. Super Admin retains all-store access. Starting or reopening an investigation assigns it to the acting reviewer. Each change requires a note and saves an append-only event with the reviewer, time and status. A stale form cannot overwrite a newer decision.
+
+The Account page links to the delivery review queue when the session has permission. Decisions record internal review outcomes. Any change to Nebula or an ERP record remains a separate authorized process.

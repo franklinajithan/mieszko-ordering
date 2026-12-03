@@ -13,6 +13,7 @@
 - Added store-scoped manual delivery workbook imports with original-file retention, observation history, and repeat upload detection.
 - Added delivery workbook batches with independent per-file commits and counts for imports, duplicates and failures.
 - Added product purchase history indexed by ItemCode, barcode, and supplier product code, with separate store permissions for prices.
+- Added a store-scoped delivery data quality queue with workbook evidence, review approvals, and an append-only decision history.
 - Added decimal-safe unit purchase cost and VAT-exclusive margin calculations with explicit handling of missing values.
 - Added a database permission check for active sessions, assigned stores, and explicit grants and denials.
 - Repaired browser regression fixtures for the existing order, Book Stock, and partial CRM report workflows.

@@ -43,8 +43,9 @@ export default async function AccountPage({ searchParams }: {
         {account.can_manage_users && <Link href="/account/users" className="mt-4 inline-block text-sm font-medium text-emerald-800 underline">
           Manage users
         </Link>}
-        {(access?.delivery || access?.purchase) && <nav aria-label="Retail operations" className="mt-3 flex flex-wrap gap-4">
+        {(access?.delivery || access?.purchase || access?.quality) && <nav aria-label="Retail operations" className="mt-3 flex flex-wrap gap-4">
           {access.delivery && <Link href="/deliveries" className="text-sm font-medium text-emerald-800 underline">Delivery workbook imports</Link>}
+          {access.quality && <Link href="/delivery-quality" className="text-sm font-medium text-emerald-800 underline">Delivery data quality</Link>}
           {access.purchase && <Link href="/purchase-history" className="text-sm font-medium text-emerald-800 underline">Product purchase history</Link>}
         </nav>}
         {account.must_change_password && <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm">
