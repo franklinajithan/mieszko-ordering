@@ -30,3 +30,15 @@ The server-side primitives use Node.js asynchronous scrypt with a random salt, a
 These functions are groundwork. The login flow still requires rate and concurrency limits before password verification, uniform failure responses, HTTPS cookies, CSRF protection, persisted sessions, scoped authorization and audit records.
 
 Apply the identity migration before the store authorization migration in isolated release qualification. The database permission function requires an active account, an unexpired and unrevoked session, a registered action and module, and an active store. Users need a store assignment and a role grant or explicit store grant. An explicit store deny takes precedence over ordinary role grants. Super Admins can use registered permissions across active stores. The application still needs to call this function from store-scoped queries and to register permissions and role grants.
+
+## Opt-in browser account flow
+
+The browser account flow consists of `/login`, `/account`, and `POST /api/identity`. Enable it in an isolated staging environment after applying the MRMS identity migration and bootstrapping an administrator.
+
+- Set `MRMS_AUTH_ORIGIN` to the exact public HTTPS origin, with no trailing slash.
+- Provide a stable, private 32-byte hexadecimal `MRMS_AUTH_AUDIT_KEY` through the existing secret configuration. It keys the account and network digests used for login history and rate limits.
+- Configure the HTTPS proxy to overwrite `X-MRMS-Client-IP` with the verified client address and restrict backend connections to that trusted proxy. The sign-in endpoint rejects a missing or invalid forwarded address. Keep `MRMS_AUTH_ALLOW_LOCAL_HTTP` unset outside the disposable loopback test environment.
+
+Sessions expire after eight hours or seven days with Remember me. Password change verifies the old password, revokes existing sessions, clears the temporary-password flag, and starts a fresh session. Sign-out revokes the server-side digest. The account endpoint accepts only same-origin form posts. Password verification is serialized with a database lock to bound scrypt memory use, with per-account and per-network failure limits.
+
+The staging flow protects the new account screen. Legacy routes still require reviewed authorization and service-account integration before this can serve as the office access boundary.
