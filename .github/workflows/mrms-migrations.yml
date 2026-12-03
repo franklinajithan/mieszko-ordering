@@ -65,6 +65,9 @@ jobs:
           invoice=migrations/manual/2026-12-03-mrms-invoices.sql
           psql -X -v ON_ERROR_STOP=1 -f "$invoice" -f "$invoice"
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-invoice.sql
+          reviews=migrations/manual/2026-12-03-mrms-invoice-reviews.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$reviews" -f "$reviews"
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-invoice-reviews.sql
           psql -X -v ON_ERROR_STOP=1 -c "TRUNCATE mrms_identity.users CASCADE"
       - uses: actions/setup-node@v4
         with:

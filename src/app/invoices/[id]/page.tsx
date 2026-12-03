@@ -4,10 +4,11 @@ import { notFound, redirect } from "next/navigation";
 import { userId } from "@/lib/auth/admin-form";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
-import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoicesEnabled } from "@/lib/invoices/register";
+import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoiceReviews, invoicesEnabled } from "@/lib/invoices/register";
 
 export default async function InvoiceDetail({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ delivery?: string; after?: string; created?: string }>;
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ delivery?: string; after?: string; created?: string; review?: string; reviewBefore?: string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !invoicesEnabled()) notFound();
@@ -22,11 +23,17 @@ export default async function InvoiceDetail({ params, searchParams }: {
   const options = await invoiceEvidenceOptions(digest, id);
   const evidence = options.find(option => option.id === query.delivery);
   const after = typeof query.after === "string" ? query.after.replaceAll("\0", "").slice(0, 512) : "";
-  const comparison = await invoiceComparison(digest, id, evidence?.id ?? null, after);
+  const reviewBefore = typeof query.reviewBefore === "string" && /^\d{1,9}$/.test(query.reviewBefore) ? Number(query.reviewBefore) : null;
+  const [comparison, reviews] = await Promise.all([
+    invoiceComparison(digest, id, evidence?.id ?? null, after),
+    invoiceReviews(digest, id, reviewBefore),
+  ]);
   if (!comparison) notFound();
   const rows = comparison.rows.slice(0, 50);
   const next = comparison.rows.length > rows.length
     ? new URLSearchParams({ ...(evidence && { delivery: evidence.id }), after: rows.at(-1)!.code }) : null;
+  const olderReviews = reviews.length > 10
+    ? new URLSearchParams({ ...(evidence && { delivery: evidence.id }), reviewBefore: String(reviews[9].version) }) : null;
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8">
@@ -34,6 +41,11 @@ export default async function InvoiceDetail({ params, searchParams }: {
       <h1 className="mt-2 text-2xl font-semibold">Invoice {invoice.invoice_ref}</h1>
       <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · {invoice.day}</p>
       {query.created === "1" && <p role="status" className="mt-3">Invoice imported.</p>}
+      {query.review === "saved" && <p role="status" className="mt-3">Invoice review saved.</p>}
+      {query.review === "rejected" && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">
+        The review could not be saved. Check your access, the latest review, and the selected evidence.
+        Reconciliation requires matching quantities and complete prices on the same basis.
+      </p>}
       {invoice.can_export && <a className="mt-3 inline-block text-emerald-800 underline" href={`/api/invoices/${id}/original`}>Download original invoice</a>}
       <section className="my-6 rounded border border-slate-300 p-4">
         <h2 className="font-semibold">Delivery evidence</h2>
@@ -70,6 +82,35 @@ export default async function InvoiceDetail({ params, searchParams }: {
         </table>
       </div> : <p>No more lines to display.</p>}
       {next && <Link href={`/invoices/${id}?${next}`} className="mt-4 inline-block underline">More lines</Link>}
+      {invoice.can_approve && <form action={`/api/invoices/${id}/review`} method="post"
+        className="my-6 grid max-w-xl gap-3 rounded border border-slate-300 p-4">
+        <h2 className="font-semibold">Record invoice review</h2>
+        <input type="hidden" name="version" value={invoice.review_version} />
+        {evidence && <input type="hidden" name="delivery" value={evidence.id} />}
+        <label htmlFor="invoice-outcome" className="font-medium">Decision</label>
+        <select id="invoice-outcome" name="outcome" required defaultValue="" className="rounded border p-2">
+          <option value="">Choose a decision</option>
+          <option value="needs_review">Needs review</option>
+          {evidence && <option value="reconciled">Reconciled</option>}
+        </select>
+        {evidence && <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="basis" /> I verified that delivery quantities use the same units and that costs exclude VAT.
+        </label>}
+        <label htmlFor="invoice-notes" className="font-medium">Review notes</label>
+        <textarea id="invoice-notes" name="notes" required rows={3} maxLength={2000} className="rounded border p-2" />
+        <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 text-white">Save review</button>
+      </form>}
+      <section className="my-6">
+        <h2 className="font-semibold">Review history</h2>
+        {reviews.length ? <ol className="mt-3 space-y-2">
+          {reviews.slice(0, 10).map(review => <li key={review.version} className="rounded border p-3 text-sm">
+            <p className="font-medium">{review.outcome === "reconciled" ? "Reconciled" : "Needs review"} · {review.reviewer} · {review.day}</p>
+            {review.name && <p className="mt-1">Evidence {review.name}</p>}
+            <p className="mt-1 whitespace-pre-wrap break-words">{review.notes}</p>
+          </li>)}
+        </ol> : <p className="mt-2 text-sm">No reviews recorded.</p>}
+        {olderReviews && <Link href={`/invoices/${id}?${olderReviews}`} className="mt-3 inline-block underline">Older reviews</Link>}
+      </section>
     </main>
   );
 }

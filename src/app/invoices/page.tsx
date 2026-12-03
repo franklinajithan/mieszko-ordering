@@ -54,11 +54,12 @@ export default async function InvoiceRegister({ searchParams }: {
       {rows.length ? <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead><tr className="border-b">
-            {["Invoice number", "Store", "Supplier ID", "Invoice date"].map(label => <th className="p-2" key={label}>{label}</th>)}
+            {["Invoice number", "Store", "Supplier ID", "Invoice date", "Review status"].map(label => <th className="p-2" key={label}>{label}</th>)}
           </tr></thead>
           <tbody>{rows.map(row => <tr key={row.id} className="border-b">
             <td className="p-2"><Link href={`/invoices/${row.id}`} className="text-emerald-800 underline">{row.invoice_ref}</Link></td>
             <td className="p-2">{row.store}</td><td className="p-2">{row.supplier_ref}</td><td className="p-2">{row.day}</td>
+            <td className="p-2">{row.outcome === "reconciled" ? "Reconciled" : row.outcome === "needs_review" ? "Needs review" : "Awaiting review"}</td>
           </tr>)}</tbody>
         </table>
       </div> : <p>No invoices are available for your stores.</p>}

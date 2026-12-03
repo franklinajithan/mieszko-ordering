@@ -3,7 +3,7 @@ DECLARE
   creator bigint;
   invoice bigint;
 BEGIN
-  ASSERT (SELECT count(*) FROM mrms_identity.role_permissions WHERE module = 'invoice') = 7;
+  ASSERT (SELECT count(*) FROM mrms_identity.role_permissions WHERE module = 'invoice' AND action IN ('view', 'create', 'export')) = 7;
   INSERT INTO mrms_identity.users (username, display_name, password_hash)
     VALUES ('invoice.fixture', 'Invoice fixture', repeat('x', 80)) RETURNING id INTO creator;
   INSERT INTO mrms_invoice.invoices (store_id, imported_by, supplier_ref, invoice_ref, invoice_date, file_name, file_sha256, original_file)

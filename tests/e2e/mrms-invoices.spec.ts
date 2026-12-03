@@ -102,4 +102,46 @@ test("registers invoices once, compares one matching delivery workbook and restr
     SELECT invoiced_units::text AS qty FROM mrms_invoice.lines WHERE invoice_id = ${invoiceId} AND item_code = '000123'
   `;
   expect(saved.qty).toBe("5.250000");
+
+  const [completeEvidence] = await sql`
+    INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
+    VALUES (1, ${finance.id}, 'complete-invoice-evidence.xlsx', repeat('b',64), decode('504b','hex'), '{}', 2) RETURNING id
+  `;
+  await sql`
+    INSERT INTO mrms_delivery.observations (import_id, source_row, delivery_ref, business_date, supplier_ref,
+      delivered_quantity, normalised_values, raw_values) VALUES
+      (${completeEvidence.id}, 2, 'D02', '2026-12-01', '004', 5.25, '{"invoiceNumber":"INV-001","itemCode":"000123","unitCost":"1.231"}', '{}'),
+      (${completeEvidence.id}, 3, 'D02', '2026-12-01', '004', 2, '{"invoiceNumber":"INV-001","itemCode":"000124","unitCost":"0"}', '{}')
+  `;
+  async function review(actor: string, outcome: string, delivery: string, version: string, basis = "on") {
+    const response = await request.post(`/api/invoices/${invoiceId}/review`, {
+      headers: headers(actor), maxRedirects: 0,
+      form: { outcome, delivery, version, basis, notes: "Verified against original records." },
+    });
+    return response.headers().location;
+  }
+  expect(await review(finance.token, "reconciled", delivery.id, "0")).toContain("review=rejected");
+  expect(await review(finance.token, "reconciled", otherStoreEvidence.id, "0")).toContain("review=rejected");
+  expect(await review(viewer.token, "reconciled", completeEvidence.id, "0")).toContain("review=rejected");
+  expect(await review(finance.token, "reconciled", completeEvidence.id, "0", "")).toContain("review=rejected");
+  expect(await review(finance.token, "needs_review", delivery.id, "0")).toContain("review=saved");
+  expect(await review(finance.token, "reconciled", completeEvidence.id, "0")).toContain("review=rejected");
+
+  await page.goto(`${url}?delivery=${completeEvidence.id}`);
+  await page.getByLabel("Decision", { exact: true }).selectOption("reconciled");
+  await page.getByLabel(/verified that delivery quantities/).check();
+  await page.getByLabel("Review notes").fill("Invoice and complete delivery agree.");
+  await page.getByRole("button", { name: "Save review" }).click();
+  await expect(page.getByRole("status")).toHaveText("Invoice review saved.");
+  await expect(page.getByText("Invoice and complete delivery agree.")).toBeVisible();
+  const audits = await sql`
+    SELECT outcome, review_version, verified_basis FROM mrms_invoice.reviews WHERE invoice_id = ${invoiceId} ORDER BY review_version
+  `;
+  expect(audits).toEqual([
+    { outcome: "needs_review", review_version: 1, verified_basis: true },
+    { outcome: "reconciled", review_version: 2, verified_basis: true },
+  ]);
+  await page.goto("/invoices");
+  await expect(page.getByRole("row").filter({ hasText: "INV-001" }).getByRole("cell", { name: "Reconciled" })).toBeVisible();
+
 });

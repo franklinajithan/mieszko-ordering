@@ -16,6 +16,7 @@
 - Added a store-scoped delivery data quality queue with workbook evidence, review approvals, and an append-only decision history.
 - Added observed supplier mappings with first and last dates for each store, supplier, ItemCode, barcode, and case size combination.
 - Added a store-scoped supplier invoice register with original XLSX retention and delivery evidence comparison.
+- Added audited invoice review and manual reconciliation that requires complete matching evidence and confirmation of quantity units and VAT basis.
 - Added decimal-safe unit purchase cost and VAT-exclusive margin calculations with explicit handling of missing values.
 - Added a database permission check for active sessions, assigned stores, and explicit grants and denials.
 - Repaired browser regression fixtures for the existing order, Book Stock, and partial CRM report workflows.

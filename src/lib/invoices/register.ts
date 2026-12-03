@@ -29,15 +29,16 @@ const headers = sql`i.id, s.name AS store, i.supplier_ref, i.invoice_ref,
   to_char(i.invoice_date, 'YYYY-MM-DD') AS day`;
 
 export function listInvoices(digest: string, before: string | null) {
-  return getDb().execute<Omit<InvoiceHeader, "can_export">>(sql`
+  return getDb().execute<Omit<InvoiceHeader, "can_export"> & { outcome: ReviewOutcome | null }>(sql`
     WITH allowed AS MATERIALIZED (
       SELECT id, name FROM public.stores WHERE mrms_identity.store_session_allows(${digest}, 'invoice', 'view', id)
     )
-    SELECT ${headers} FROM allowed s CROSS JOIN LATERAL (
-      SELECT id, supplier_ref, invoice_ref, invoice_date FROM mrms_invoice.invoices
+    SELECT ${headers}, r.outcome FROM allowed s CROSS JOIN LATERAL (
+      SELECT id, supplier_ref, invoice_ref, invoice_date, review_version FROM mrms_invoice.invoices
       WHERE store_id = s.id ${before ? sql`AND id < ${before}` : sql``}
       ORDER BY id DESC LIMIT 31
-    ) i ORDER BY i.id DESC LIMIT 31
+    ) i LEFT JOIN mrms_invoice.reviews r ON r.invoice_id = i.id AND r.review_version = i.review_version
+    ORDER BY i.id DESC LIMIT 31
   `);
 }
 
@@ -72,8 +73,10 @@ export function createInvoice(input: {
 }
 
 export async function invoiceHeader(digest: string, id: string) {
-  const [data] = await getDb().execute<InvoiceHeader>(sql`
-    SELECT ${headers}, mrms_identity.store_session_allows(${digest}, 'invoice', 'export', i.store_id) AS can_export
+  const [data] = await getDb().execute<InvoiceHeader & { can_approve: boolean; review_version: number }>(sql`
+    SELECT ${headers}, i.review_version,
+      mrms_identity.store_session_allows(${digest}, 'invoice', 'export', i.store_id) AS can_export,
+      mrms_identity.store_session_allows(${digest}, 'invoice', 'approve', i.store_id) AS can_approve
     FROM mrms_invoice.invoices i JOIN public.stores s ON s.id = i.store_id
     WHERE i.id = ${id} AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id)
   `);
@@ -106,8 +109,8 @@ type ReconciliationRow = {
   quantity_status: string; reported_price_difference: boolean | null;
 };
 
-export async function invoiceComparison(digest: string, id: string, evidence: string | null, after: string) {
-  const [result] = await getDb().execute<{ unkeyed: number; rows: ReconciliationRow[] }>(sql`
+function comparisonCtes(digest: string, id: string, evidence: string | null) {
+  return sql`
     WITH authorised AS (
       SELECT id, store_id, supplier_ref, invoice_ref FROM mrms_invoice.invoices WHERE id = ${id}
         AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', store_id)
@@ -136,12 +139,66 @@ export async function invoiceComparison(digest: string, id: string, evidence: st
         CASE WHEN d.complete_prices AND l.item_code IS NOT NULL
           THEN l.net_unit_cost <> d.min_cost OR l.net_unit_cost <> d.max_cost END AS reported_price_difference
       FROM invoice_lines l FULL JOIN deliveries d ON l.item_code = d.code
-      WHERE COALESCE(l.item_code, d.code) > ${after}
-      ORDER BY code LIMIT 51
+    )`;
+}
+
+export async function invoiceComparison(digest: string, id: string, evidence: string | null, after: string) {
+  const [result] = await getDb().execute<{ unkeyed: number; rows: ReconciliationRow[] }>(sql`
+    ${comparisonCtes(digest, id, evidence)}, page AS (
+      SELECT * FROM compared WHERE code > ${after} ORDER BY code LIMIT 51
     )
     SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
-      COALESCE((SELECT jsonb_agg(to_jsonb(compared) ORDER BY code) FROM compared), '[]'::jsonb) AS rows
+      COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY code) FROM page), '[]'::jsonb) AS rows
     FROM authorised
   `);
   return result;
+}
+
+type ReviewOutcome = "needs_review" | "reconciled";
+
+export function invoiceReviews(digest: string, id: string, before: number | null) {
+  return getDb().execute<{
+    version: number; outcome: ReviewOutcome; reviewer: string; day: string; name: string | null; notes: string;
+  }>(sql`
+    SELECT r.review_version AS version, r.outcome, u.display_name AS reviewer,
+      to_char(r.reviewed_at AT TIME ZONE 'Europe/London', 'YYYY-MM-DD HH24:MI') AS day,
+      d.original_name AS name, r.notes
+    FROM mrms_invoice.reviews r
+    JOIN mrms_invoice.invoices i ON i.id = r.invoice_id
+    JOIN mrms_identity.users u ON u.id = r.reviewer_id
+    LEFT JOIN mrms_delivery.imports d ON d.id = r.delivery_import_id
+    WHERE i.id = ${id} AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id)
+      ${before === null ? sql`` : sql`AND r.review_version < ${before}`}
+    ORDER BY r.review_version DESC LIMIT 11
+  `);
+}
+
+export async function recordInvoiceReview(input: {
+  digest: string; id: string; version: number; evidence: string | null; outcome: ReviewOutcome; basis: boolean; notes: string;
+}) {
+  const { digest, id, version, evidence, outcome, basis, notes } = input;
+  const [saved] = await getDb().execute<{ invoice_id: string }>(sql`
+    ${comparisonCtes(digest, id, evidence)}, changed AS (
+      UPDATE mrms_invoice.invoices i SET review_version = i.review_version + 1
+      FROM authorised a
+      WHERE i.id = a.id AND i.review_version = ${version}
+        AND mrms_identity.store_session_allows(${digest}, 'invoice', 'approve', a.store_id)
+        AND (${evidence === null} OR EXISTS (SELECT 1 FROM candidates))
+        AND (${outcome === "needs_review"} OR (
+          ${basis} AND ${evidence !== null}
+          AND EXISTS (SELECT 1 FROM invoice_lines)
+          AND NOT EXISTS (SELECT 1 FROM candidates WHERE code IS NULL)
+          AND NOT EXISTS (
+            SELECT 1 FROM compared WHERE quantity_status <> 'Quantity agrees'
+              OR reported_price_difference IS DISTINCT FROM false
+          )
+        ))
+      RETURNING i.id, i.review_version
+    )
+    INSERT INTO mrms_invoice.reviews (invoice_id, review_version, delivery_import_id, reviewer_id, outcome, verified_basis, notes)
+    SELECT changed.id, changed.review_version, ${evidence}, session.user_id, ${outcome}, ${basis}, ${notes}
+    FROM changed JOIN mrms_identity.sessions session ON session.token_digest = ${digest}
+    RETURNING invoice_id
+  `);
+  return Boolean(saved);
 }

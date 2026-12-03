@@ -17,3 +17,9 @@ Repeat the same store, supplier ID, invoice number and date on each line. The fo
 Choose one of the most recent archived workbooks containing an exact store, supplier ID and invoice number match. The comparison groups matching rows by ItemCode and presents quantity differences, invoice-only and delivery-only items, missing ItemCodes, and differences in reported unit costs. Rows for other invoices or suppliers in the same workbook are excluded. Revised uploads are considered separately.
 
 The delivery costs come from the selected workbook. Review VAT treatment, quantity units and delivery evidence before approving a comparison. The register does not automatically reconcile invoices from uploaded data.
+
+## Record a review
+
+Apply the invoice reviews migration after the register migration. Finance and Office Manager can record review decisions for their stores. Every decision records the reviewer, London timestamp, notes and selected workbook, when provided. A stale form cannot overwrite a subsequent review.
+
+Reconciliation is an explicit, authorized action. The reviewer must attest that the evidence uses the same quantity units and that costs exclude VAT. The server checks every line in the selected workbook subset and rejects missing or unexpected ItemCodes, incomplete prices, and any quantity or unit-cost discrepancy. When evidence is incomplete, record a Needs review decision and the required follow-up.
