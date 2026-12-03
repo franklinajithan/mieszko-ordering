@@ -1,0 +1,10 @@
+# Changelog
+
+## Unreleased
+
+- Created the MRMS integration branch from the verified navigation commit, which includes the production reference and both promotion branch tips.
+- Added read-only office inventory and status commands.
+- Added shared navigation metadata, breadcrumbs, compact desktop mode, browser-local favourites and recent routes, and a keyboard-accessible mobile drawer.
+- Added credential and session-token primitives, inventoried committed worker consumers, and staged an additive PostgreSQL identity schema with isolated migration checks.
+- Added configurable delivery workbook parsing and synthetic Excel fixtures. Nebula extraction and delivery persistence are pending.
+- Added a terminal-only first administrator bootstrap with concurrent initialization protection.
