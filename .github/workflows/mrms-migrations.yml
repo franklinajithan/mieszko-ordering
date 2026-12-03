@@ -26,19 +26,19 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_DB: mrms_ci
+          POSTGRES_DB: mieszko_mrms_v2
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432/tcp
         options: >-
-          --health-cmd "pg_isready -U postgres -d mrms_ci"
+          --health-cmd "pg_isready -U postgres -d mieszko_mrms_v2"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
     env:
       PGHOST: 127.0.0.1
       PGUSER: postgres
-      PGDATABASE: mrms_ci
+      PGDATABASE: mieszko_mrms_v2
     steps:
       - uses: actions/checkout@v4
       - name: Verify idempotent identity migration and store constraints
@@ -68,6 +68,8 @@ jobs:
           reviews=migrations/manual/2026-12-03-mrms-invoice-reviews.sql
           psql -X -v ON_ERROR_STOP=1 -f "$reviews" -f "$reviews"
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-invoice-reviews.sql
+          hardening=migrations/manual/2026-12-03-mrms-authentication-hardening.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$hardening" -f "$hardening"
           psql -X -v ON_ERROR_STOP=1 -c "TRUNCATE mrms_identity.users CASCADE"
       - uses: actions/setup-node@v4
         with:
@@ -79,9 +81,9 @@ jobs:
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           bash -n deploy/initialize-admin.sh
-          export DATABASE_URL="postgresql://postgres@127.0.0.1:${PGPORT}/mrms_ci"
-          printf '%s\0%s' fixture.admin 'synthetic password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts
-          printf '%s\0%s' second.admin 'different synthetic password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts
+          export DATABASE_URL="postgresql://postgres@127.0.0.1:${PGPORT}/mieszko_mrms_v2"
+          printf '%s\0%s\0%s' fixture.admin 'Fixture Admin' 'synthetic password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts
+          printf '%s\0%s\0%s' second.admin 'Second Admin' 'different synthetic password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           DO $$
           BEGIN
@@ -90,8 +92,22 @@ jobs:
               SELECT 1 FROM mrms_identity.users u
               JOIN mrms_identity.user_roles r ON r.user_id = u.id
               JOIN mrms_identity.audit_log a ON a.subject_user_id = u.id
-              WHERE u.username = 'fixture.admin' AND u.password_hash LIKE 'scrypt-v1$%'
+              WHERE u.username = 'fixture.admin' AND u.display_name = 'Fixture Admin'
+                AND NOT u.must_change_password AND u.password_hash LIKE 'scrypt-v1$%'
                 AND r.role_code = 'super_admin' AND a.event = 'initial_super_admin_created'
+            );
+          END $$;
+          SQL
+          printf '%s\0%s\0%s' fixture.admin 'Recovered Admin' 'recovery password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts --recover
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            ASSERT (SELECT count(*) FROM mrms_identity.users) = 1;
+            ASSERT EXISTS (
+              SELECT 1 FROM mrms_identity.users u
+              JOIN mrms_identity.audit_log a ON a.subject_user_id = u.id
+              WHERE u.username = 'fixture.admin' AND u.display_name = 'Recovered Admin'
+                AND u.must_change_password AND a.event = 'cli_super_admin_recovered'
             );
           END $$;
           SQL
