@@ -43,3 +43,5 @@ The queue flags missing supplier product codes only when that column was mapped.
 Finance, Store Manager and Office Manager can view the queue in their assigned stores. Store Manager can begin an investigation and record notes. Office Manager can also confirm, dismiss, resolve or reopen an issue. Super Admin retains all-store access. Starting or reopening an investigation assigns it to the acting reviewer. Each change requires a note and saves an append-only event with the reviewer, time and status. A stale form cannot overwrite a newer decision.
 
 The Account page links to the delivery review queue when the session has permission. Decisions record internal review outcomes. Any change to Nebula or an ERP record remains a separate authorized process.
+
+A supplier product code search also shows the 20 most recently observed combinations of store, supplier ID, ItemCode, barcode and case size, with first and last delivery dates. A code used by two suppliers appears under each supplier independently. These combinations describe delivery evidence and do not change supplier master data.

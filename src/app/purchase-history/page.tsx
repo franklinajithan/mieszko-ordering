@@ -5,7 +5,7 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { deliveryImportsEnabled } from "@/lib/deliveries/imports";
-import { observedPurchaseHistory, purchaseHistoryCursor, purchaseIdentifier, purchaseStores } from "@/lib/deliveries/purchase-history";
+import { observedPurchaseHistory, observedSupplierMappings, purchaseHistoryCursor, purchaseIdentifier, purchaseStores } from "@/lib/deliveries/purchase-history";
 
 export default async function PurchaseHistoryPage({ searchParams }: {
   searchParams: Promise<{ code?: string; kind?: string; store?: string; before?: string }>;
@@ -25,9 +25,10 @@ export default async function PurchaseHistoryPage({ searchParams }: {
   if (!stores.length) notFound();
   const selected = stores.find(entry => String(entry.id) === query.store);
   if (query.store && !selected) notFound();
-  const observations = code ? await observedPurchaseHistory({
-    digest, code, kind, store: selected?.id ?? null, cursor: purchaseHistoryCursor(query.before),
-  }) : [];
+  const [observations, mappings] = code ? await Promise.all([
+    observedPurchaseHistory({ digest, code, kind, store: selected?.id ?? null, cursor: purchaseHistoryCursor(query.before) }),
+    kind === "supplier" && !query.before ? observedSupplierMappings(digest, code, selected?.id ?? null) : [],
+  ]) : [[], []];
   const rows = observations.slice(0, 30);
   const last = rows.at(-1);
   const more = last && observations.length > rows.length
@@ -61,6 +62,23 @@ export default async function PurchaseHistoryPage({ searchParams }: {
         </div>
         <button className="rounded bg-emerald-800 px-4 py-2 font-medium text-white">Search history</button>
       </form>
+      {mappings.length > 0 && <section className="mb-7 overflow-x-auto" aria-labelledby="supplier-observations">
+        <h2 id="supplier-observations" className="text-lg font-semibold">Observed supplier mappings</h2>
+        <p className="my-2 text-sm text-slate-600">Up to 20 combinations, ordered by most recent delivery date.</p>
+        <table className="w-full text-left text-sm">
+          <thead><tr className="border-b">
+            {["Store", "Supplier ID", "ItemCode", "Barcode", "Case size", "First seen", "Last seen"].map(label =>
+              <th key={label} className="p-2">{label}</th>)}
+          </tr></thead>
+          <tbody>{mappings.map(row => <tr key={JSON.stringify([row.store_id, row.supplier_ref, row.item_code, row.barcode, row.case_size])}
+            className="border-b">
+            <td className="p-2">{row.store}</td><td className="p-2">{row.supplier_ref}</td>
+            <td className="p-2">{row.item_code ?? "—"}</td><td className="p-2">{row.barcode ?? "—"}</td>
+            <td className="p-2">{row.case_size ?? "—"}</td><td className="p-2">{row.first_seen}</td>
+            <td className="p-2">{row.last_seen}</td>
+          </tr>)}</tbody>
+        </table>
+      </section>}
       {code && (rows.length === 0 ? <p>No purchase observations match this identifier.</p> :
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">

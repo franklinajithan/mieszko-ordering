@@ -35,11 +35,11 @@ async function fixtureSession(username: string, store: number, role: string) {
   return credential.token;
 }
 
-async function workbook(store: string, delivery = "00012") {
+async function workbook(store: string, delivery = "00012", supplier = "0004", day = "2026-11-30") {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Fixture");
   sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
-  sheet.addRow([delivery, "2026-11-30", store, "0004", "3.2500", "0000000123", "000321", "00073", "1.235600", "12"]);
+  sheet.addRow([delivery, day, store, supplier, "3.2500", "0000000123", "000321", "00073", "1.235600", "12"]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
@@ -123,7 +123,7 @@ test("persists authorised deliveries once and protects other stores and original
   const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   await page.getByLabel("XLSX workbook").setInputFiles([
     { name: "repeat.xlsx", mimeType, buffer: bytes },
-    { name: "second.xlsx", mimeType, buffer: await workbook("Hounslow", "00013") },
+    { name: "second.xlsx", mimeType, buffer: await workbook("Hounslow", "00013", "0005", "2026-12-01") },
     { name: "wrong-store.xlsx", mimeType, buffer: await workbook("Another store", "00014") },
   ]);
   await page.getByLabel("Column mapping").fill(mapping);
@@ -132,6 +132,13 @@ test("persists authorised deliveries once and protects other stores and original
   await expect(page.getByRole("main").getByRole("alert")).toContainText("does not match the selected store");
   const [{ total }] = await sql`SELECT count(*)::int AS total FROM mrms_delivery.imports`;
   expect(total).toBe(2);
+
+  await page.goto(purchaseQuery);
+  const mappings = page.getByRole("region", { name: "Observed supplier mappings" });
+  await expect(mappings.getByRole("cell", { name: "0004", exact: true })).toBeVisible();
+  await expect(mappings.getByRole("cell", { name: "0005", exact: true })).toBeVisible();
+  await expect(mappings.getByRole("row").filter({ hasText: "0005" }).getByRole("cell", { name: "2026-12-01" })).toHaveCount(2);
+  await expect(mappings.getByRole("cell", { name: "000321", exact: true })).toHaveCount(2);
 });
 
 test("flags delivery anomalies and records authorised review decisions once", async ({ page, request }) => {
