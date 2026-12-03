@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
+import { canViewInvoices, invoicesEnabled } from "@/lib/invoices/register";
 import { readSession } from "@/lib/auth/session";
 import { deliveryImportsEnabled, deliveryNavigation } from "@/lib/deliveries/imports";
 
@@ -22,6 +23,7 @@ export default async function AccountPage({ searchParams }: {
   if (!account) redirect("/login");
   const digest = token && digestSessionToken(token);
   const access = digest && !account.must_change_password && deliveryImportsEnabled() ? await deliveryNavigation(digest) : null;
+  const invoiceAccess = digest && !account.must_change_password && invoicesEnabled() && await canViewInvoices(digest);
   const { error, changed } = await searchParams;
   const errorMessage = error === "limited" ? "Password verification is temporarily limited. Try again later."
     : error === "rules" ? "Enter a different password of at least 15 characters and confirm it."
@@ -43,10 +45,11 @@ export default async function AccountPage({ searchParams }: {
         {account.can_manage_users && <Link href="/account/users" className="mt-4 inline-block text-sm font-medium text-emerald-800 underline">
           Manage users
         </Link>}
-        {(access?.delivery || access?.purchase || access?.quality) && <nav aria-label="Retail operations" className="mt-3 flex flex-wrap gap-4">
-          {access.delivery && <Link href="/deliveries" className="text-sm font-medium text-emerald-800 underline">Delivery workbook imports</Link>}
-          {access.quality && <Link href="/delivery-quality" className="text-sm font-medium text-emerald-800 underline">Delivery data quality</Link>}
-          {access.purchase && <Link href="/purchase-history" className="text-sm font-medium text-emerald-800 underline">Product purchase history</Link>}
+        {(access?.delivery || access?.purchase || access?.quality || invoiceAccess) && <nav aria-label="Retail operations" className="mt-3 flex flex-wrap gap-4">
+          {invoiceAccess && <Link href="/invoices" className="text-sm font-medium text-emerald-800 underline">Supplier invoices</Link>}
+          {access?.delivery && <Link href="/deliveries" className="text-sm font-medium text-emerald-800 underline">Delivery workbook imports</Link>}
+          {access?.quality && <Link href="/delivery-quality" className="text-sm font-medium text-emerald-800 underline">Delivery data quality</Link>}
+          {access?.purchase && <Link href="/purchase-history" className="text-sm font-medium text-emerald-800 underline">Product purchase history</Link>}
         </nav>}
         {account.must_change_password && <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm">
           Change your temporary password to activate account access.

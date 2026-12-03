@@ -10,6 +10,7 @@ await db.exec(await readFile('migrations/manual/2026-12-03-mrms-store-authorizat
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-delivery-import.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-purchase-history.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-delivery-quality.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-03-mrms-invoices.sql','utf8'));
 await db.exec(await readFile('tests/fixtures/seven-stores.sql','utf8'));
 const server=new PGLiteSocketServer({db,host:'127.0.0.1',port:55432,maxConnections:20});
 await server.start();

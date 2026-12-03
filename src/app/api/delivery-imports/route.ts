@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
+import { readWorkbookForm } from "@/lib/http/workbook-form";
 import { readSession } from "@/lib/auth/session";
 import { deliveryImportsEnabled, deliveryStoreForUpload, saveDeliveryImport } from "@/lib/deliveries/imports";
 import { decodeDeliveryUpload, DeliveryInputError, maxWorkbookSize, parseDeliveryMapping } from "@/lib/deliveries/upload";
@@ -10,30 +11,6 @@ const noStore = { "Cache-Control": "no-store" };
 const batchLimit = 2 * maxWorkbookSize;
 const requestLimit = batchLimit + 16 * 1024;
 let activeUploads = 0;
-
-async function readUpload(request: Request) {
-  const contentType = request.headers.get("content-type");
-  if (!contentType?.startsWith("multipart/form-data;")) throw new DeliveryInputError("Choose a workbook first.");
-  const reader = request.body?.getReader();
-  if (!reader) throw new DeliveryInputError("Choose a workbook first.");
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > requestLimit) {
-      await reader.cancel();
-      throw new DeliveryInputError("Upload up to 8 MB per batch.");
-    }
-    chunks.push(value);
-  }
-  try {
-    return await new Response(new Uint8Array(Buffer.concat(chunks)), { headers: { "Content-Type": contentType } }).formData();
-  } catch {
-    throw new DeliveryInputError("The workbook upload could not be read.");
-  }
-}
 
 async function importWorkbook(
   file: FormDataEntryValue, store: { id: number; name: string; code: string }, digest: string,
@@ -66,7 +43,7 @@ export async function POST(request: Request) {
   if (activeUploads >= 2) return redirect("error", "Two uploads are in progress. Try again shortly.");
   activeUploads++;
   try {
-    const form = await readUpload(request);
+    const form = await readWorkbookForm(request, requestLimit, "Upload up to 8 MB per batch.");
     const storeId = Number(form.get("store"));
     if (!Number.isInteger(storeId) || storeId < 1 || storeId > 2147483647) throw new DeliveryInputError("Select a store.");
     const store = await deliveryStoreForUpload(digest, storeId);

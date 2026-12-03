@@ -135,7 +135,7 @@ async function checkedArchive(bytes: Buffer) {
   }
 }
 
-export async function decodeDeliveryUpload(bytes: Buffer, mapping: DeliveryWorkbookMapping, store: { code: string; name: string }) {
+export async function loadCheckedWorkbook(bytes: Buffer) {
   if (bytes.length < 1 || bytes.length > maxWorkbookSize) throw new DeliveryInputError("Upload an XLSX workbook of up to 4 MB.");
   const workbook = new ExcelJS.Workbook();
   try {
@@ -144,6 +144,11 @@ export async function decodeDeliveryUpload(bytes: Buffer, mapping: DeliveryWorkb
     throw new DeliveryInputError("This file is not a supported XLSX workbook or exceeds the workbook limits.");
   }
 
+  return workbook;
+}
+
+export async function decodeDeliveryUpload(bytes: Buffer, mapping: DeliveryWorkbookMapping, store: { code: string; name: string }) {
+  const workbook = await loadCheckedWorkbook(bytes);
   const sheet = workbook.getWorksheet(mapping.worksheet);
   if (sheet && sheet.rowCount > maxRows + mapping.headerRow) throw new DeliveryInputError("Use up to 10,000 worksheet rows per import.");
   const allowedStores = [store.code.toLowerCase(), store.name.toLowerCase()];

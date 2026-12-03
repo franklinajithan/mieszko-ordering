@@ -1,0 +1,19 @@
+# Supplier invoice register
+
+Enable the staging register with `MRMS_INVOICES_ENABLED=1` after configuring browser sign-in and applying the identity, store authorization, delivery import and invoice migrations. Finance and Office Manager can import and download invoice workbooks in their assigned stores. Store Manager can view the register and comparison for assigned stores. Super Admin retains access across stores.
+
+## Import workbook
+
+Use one XLSX file up to 4 MiB with an **Invoice** worksheet and the following columns in this order.
+
+| Store | Supplier ID | Invoice number | Invoice date | ItemCode | Quantity | Net unit cost |
+| --- | --- | --- | --- | --- | --- | --- |
+| Configured store name or code | ERP supplier reference as text | Supplier invoice reference as text | Excel date or YYYY-MM-DD | ERP product code as text | Positive unit quantity | Nonnegative cost per unit excluding VAT |
+
+Repeat the same store, supplier ID, invoice number and date on each line. The format supports up to 500 rows and one line per exact ItemCode. Quantity and cost support up to six decimal places. Keep codes as text to preserve leading zeros. The register retains the original workbook and rejects repeat file bytes or the same supplier and invoice identifier in the same store. Reissued invoices require explicit review before a future correction workflow can replace or link them.
+
+## Compare with deliveries
+
+Choose one of the most recent archived workbooks containing an exact store, supplier ID and invoice number match. The comparison groups matching rows by ItemCode and presents quantity differences, invoice-only and delivery-only items, missing ItemCodes, and differences in reported unit costs. Rows for other invoices or suppliers in the same workbook are excluded. Revised uploads are considered separately.
+
+The delivery costs come from the selected workbook. Review VAT treatment, quantity units and delivery evidence before approving a comparison. The register does not automatically reconcile invoices from uploaded data.

@@ -1,0 +1,105 @@
+import { expect, test } from "@playwright/test";
+import ExcelJS from "exceljs";
+import postgres from "postgres";
+import { issueSessionToken } from "../../src/lib/auth/credentials";
+
+const sql = postgres("postgresql://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable", { max: 1, prepare: false });
+const origin = "http://127.0.0.1:3100";
+const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+async function account(username: string, role: string, store: number) {
+  const credential = issueSessionToken();
+  const [person] = await sql`INSERT INTO mrms_identity.users (username, display_name, password_hash, must_change_password)
+    VALUES (${username}, 'Invoice Fixture', repeat('x', 80), false) RETURNING id`;
+  await sql`INSERT INTO mrms_identity.user_roles (user_id, role_code) VALUES (${person.id}, ${role})`;
+  await sql`INSERT INTO mrms_identity.user_stores (user_id, store_id) VALUES (${person.id}, ${store})`;
+  await sql`INSERT INTO mrms_identity.sessions (user_id, token_digest, expires_at)
+    VALUES (${person.id}, ${credential.digest}, clock_timestamp() + interval '1 hour')`;
+  return { id: person.id, token: credential.token };
+}
+
+async function invoiceWorkbook(quantity: string, store = "Hounslow") {
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet("Invoice");
+  sheet.addRow(["Store", "Supplier ID", "Invoice number", "Invoice date", "ItemCode", "Quantity", "Net unit cost"]);
+  sheet.addRow([store, "004", "INV-001", "2026-12-01", "000123", quantity, "1.231"]);
+  sheet.addRow([store, "004", "INV-001", "2026-12-01", "000124", "2", "0"]);
+  return Buffer.from(await book.xlsx.writeBuffer());
+}
+
+function headers(token: string) {
+  return { origin, cookie: `mrms-local-session=${token}` };
+}
+
+test.afterAll(() => sql.end());
+
+test("registers invoices once, compares one matching delivery workbook and restricts scoped access", async ({ page, request }) => {
+  const finance = await account("invoice.finance.fixture", "finance", 1);
+  const other = await account("invoice.other.fixture", "finance", 2);
+  const viewer = await account("invoice.viewer.fixture", "store_manager", 1);
+  const bytes = await invoiceWorkbook("5.25");
+  const [delivery] = await sql`
+    INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
+    VALUES (1, ${finance.id}, 'invoice-evidence.xlsx', repeat('a',64), decode('504b','hex'), '{}', 4) RETURNING id
+  `;
+  const [otherStoreEvidence] = await sql`
+    INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
+    VALUES (2, ${other.id}, 'foreign-invoice-source.xlsx', repeat('a',64), decode('504b','hex'), '{}', 1) RETURNING id
+  `;
+  await sql`
+    INSERT INTO mrms_delivery.observations (import_id, source_row, delivery_ref, business_date, supplier_ref,
+      delivered_quantity, normalised_values, raw_values)
+    VALUES
+      (${delivery.id}, 2, 'D01', '2026-12-01', '004', 5.1, '{"invoiceNumber":"INV-001","itemCode":"000123","unitCost":"1.241"}', '{}'),
+      (${delivery.id}, 3, 'D01', '2026-12-01', '004', 3, '{"invoiceNumber":"INV-001","itemCode":"000125"}', '{}'),
+      (${delivery.id}, 4, 'D01', '2026-12-01', '004', 1, '{"invoiceNumber":"INV-001"}', '{}'),
+      (${delivery.id}, 5, 'D02', '2026-12-01', '004', 100, '{"invoiceNumber":"INV-OTHER","itemCode":"000123"}', '{}'),
+      (${otherStoreEvidence.id}, 2, 'D04', '2026-12-01', '004', 99, '{"invoiceNumber":"INV-001","itemCode":"000123"}', '{}')
+  `;
+
+  await page.context().addCookies([{ name: "mrms-local-session", value: finance.token, url: origin }]);
+  await page.goto("/invoices");
+  await page.getByText("Import invoice workbook", { exact: true }).click();
+  await page.getByLabel("Store", { exact: true }).selectOption("1");
+  await page.getByLabel("Invoice workbook", { exact: true }).setInputFiles({ name: "invoice.xlsx", mimeType, buffer: bytes });
+  await page.getByRole("button", { name: "Import invoice", exact: true }).click();
+  await expect(page.getByRole("status")).toHaveText("Invoice imported.");
+  const url = new URL(page.url()).pathname;
+  const invoiceId = url.split("/").at(-1)!;
+  const original = await request.get(`/api/invoices/${invoiceId}/original`, { headers: headers(finance.token) });
+  expect(await original.body()).toEqual(bytes);
+  expect((await request.get(`/api/invoices/${invoiceId}/original`, { headers: headers(viewer.token) })).status()).toBe(404);
+  expect((await request.get(url, { headers: headers(other.token) })).status()).toBe(404);
+
+  const evidence = page.getByLabel("Matching delivery workbook");
+  await expect(evidence.locator("option")).toHaveCount(2);
+  await evidence.selectOption(delivery.id);
+  await page.getByRole("button", { name: "Compare", exact: true }).click();
+  await expect(page.getByText("1 delivery rows lack an ItemCode", { exact: false })).toBeVisible();
+  const matched = page.getByRole("row").filter({ hasText: "000123" });
+  await expect(matched).toContainText("5.1");
+  await expect(matched).toContainText("Quantity differs");
+  await expect(matched).toContainText("Reported price differs");
+  await expect(page.getByRole("row").filter({ hasText: "000124" })).toContainText("Invoice only");
+  await expect(page.getByRole("row").filter({ hasText: "000125" })).toContainText("Delivery only");
+  await page.goto(`${url}?delivery=${otherStoreEvidence.id}`);
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("The selected workbook is unavailable for this invoice.");
+  await expect(page.getByText("99", { exact: true })).toHaveCount(0);
+
+  async function upload(token: string, buffer: Buffer, store: string) {
+    return request.post("/api/invoices", {
+      headers: headers(token), maxRedirects: 0,
+      multipart: { store, workbook: { name: "invoice.xlsx", mimeType, buffer } },
+    });
+  }
+  expect((await upload(other.token, bytes, "1")).status()).toBe(403);
+  expect((await upload(viewer.token, bytes, "1")).status()).toBe(403);
+  const duplicate = await upload(finance.token, await invoiceWorkbook("6"), "1");
+  expect(decodeURIComponent(duplicate.headers().location.replaceAll("+", " "))).toContain("already been imported");
+  const wrongStore = await upload(finance.token, await invoiceWorkbook("5", "Perivale"), "1");
+  expect(decodeURIComponent(wrongStore.headers().location.replaceAll("+", " "))).toContain("must match the selected store");
+  const [saved] = await sql`
+    SELECT invoiced_units::text AS qty FROM mrms_invoice.lines WHERE invoice_id = ${invoiceId} AND item_code = '000123'
+  `;
+  expect(saved.qty).toBe("5.250000");
+});

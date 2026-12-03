@@ -1,0 +1,147 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import type { readInvoiceWorkbook } from "./workbook";
+
+export function invoicesEnabled() {
+  return process.env.MRMS_INVOICES_ENABLED === "1";
+}
+
+export async function canViewInvoices(digest: string) {
+  const [access] = await getDb().execute<{ allowed: boolean }>(sql`
+    SELECT EXISTS (SELECT 1 FROM public.stores
+      WHERE mrms_identity.store_session_allows(${digest}, 'invoice', 'view', id)) AS allowed
+  `);
+  return access.allowed;
+}
+
+export function invoiceUploadStores(digest: string, store?: number) {
+  return getDb().execute<{ id: number; name: string; code: string }>(sql`
+    SELECT id, name, code FROM public.stores
+    WHERE mrms_identity.store_session_allows(${digest}, 'invoice', 'create', id)
+      ${store === undefined ? sql`` : sql`AND id = ${store}`} ORDER BY name
+  `);
+}
+
+type InvoiceHeader = { id: string; store: string; supplier_ref: string; invoice_ref: string; day: string; can_export: boolean };
+const headers = sql`i.id, s.name AS store, i.supplier_ref, i.invoice_ref,
+  to_char(i.invoice_date, 'YYYY-MM-DD') AS day`;
+
+export function listInvoices(digest: string, before: string | null) {
+  return getDb().execute<Omit<InvoiceHeader, "can_export">>(sql`
+    WITH allowed AS MATERIALIZED (
+      SELECT id, name FROM public.stores WHERE mrms_identity.store_session_allows(${digest}, 'invoice', 'view', id)
+    )
+    SELECT ${headers} FROM allowed s CROSS JOIN LATERAL (
+      SELECT id, supplier_ref, invoice_ref, invoice_date FROM mrms_invoice.invoices
+      WHERE store_id = s.id ${before ? sql`AND id < ${before}` : sql``}
+      ORDER BY id DESC LIMIT 31
+    ) i ORDER BY i.id DESC LIMIT 31
+  `);
+}
+
+export function createInvoice(input: {
+  digest: string; store: number; bytes: Buffer; name: string; invoice: Awaited<ReturnType<typeof readInvoiceWorkbook>>;
+}) {
+  const { digest, store, bytes, name, invoice } = input;
+  const digestFile = createHash("sha256").update(bytes).digest("hex");
+  return getDb().transaction(async tx => {
+    const [result] = await tx.execute<{ permitted: boolean; id: string | null }>(sql`
+      WITH allowed AS (
+        SELECT user_id FROM mrms_identity.sessions WHERE token_digest = ${digest}
+          AND mrms_identity.store_session_allows(${digest}, 'invoice', 'create', ${store})
+      ), added AS (
+        INSERT INTO mrms_invoice.invoices (store_id, imported_by, supplier_ref, invoice_ref, invoice_date, file_name, file_sha256, original_file)
+        SELECT ${store}, user_id, ${invoice.header.supplier}, ${invoice.header.reference}, ${invoice.header.date},
+          ${name}, ${digestFile}, ${bytes}
+        FROM allowed ON CONFLICT DO NOTHING RETURNING id
+      )
+      SELECT EXISTS(SELECT 1 FROM allowed) AS permitted, (SELECT id FROM added) AS id
+    `);
+    if (!result.permitted) return { result: "forbidden" } as const;
+    if (!result.id) return { result: "duplicate" } as const;
+    await tx.execute(sql`
+      INSERT INTO mrms_invoice.lines (invoice_id, source_row, item_code, invoiced_units, net_unit_cost)
+      SELECT ${result.id}, source_row, item_code, invoiced_units, net_unit_cost
+      FROM jsonb_to_recordset(${JSON.stringify(invoice.lines)}::jsonb)
+        AS line(source_row integer, item_code text, invoiced_units numeric, net_unit_cost numeric)
+    `);
+    return { result: "saved", id: result.id } as const;
+  });
+}
+
+export async function invoiceHeader(digest: string, id: string) {
+  const [data] = await getDb().execute<InvoiceHeader>(sql`
+    SELECT ${headers}, mrms_identity.store_session_allows(${digest}, 'invoice', 'export', i.store_id) AS can_export
+    FROM mrms_invoice.invoices i JOIN public.stores s ON s.id = i.store_id
+    WHERE i.id = ${id} AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id)
+  `);
+  return data;
+}
+
+export async function invoiceOriginal(digest: string, id: string) {
+  const [data] = await getDb().execute<{ file_name: string; original_file: Buffer }>(sql`
+    SELECT file_name, original_file FROM mrms_invoice.invoices WHERE id = ${id}
+      AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', store_id)
+      AND mrms_identity.store_session_allows(${digest}, 'invoice', 'export', store_id)
+  `);
+  return data;
+}
+
+export function invoiceEvidenceOptions(digest: string, id: string) {
+  return getDb().execute<{ id: string; name: string }>(sql`
+    SELECT d.id, d.original_name AS name FROM mrms_invoice.invoices i
+    JOIN mrms_delivery.imports d ON d.store_id = i.store_id
+    WHERE i.id = ${id} AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id)
+      AND EXISTS (SELECT 1 FROM mrms_delivery.observations o WHERE o.import_id = d.id
+        AND o.supplier_ref = i.supplier_ref AND (o.normalised_values->>'invoiceNumber') = i.invoice_ref)
+    ORDER BY d.id DESC LIMIT 30
+  `);
+}
+
+type ReconciliationRow = {
+  code: string; invoice_qty: string | null; invoice_cost: string | null;
+  delivery_qty: string | null; delivery_min_cost: string | null; delivery_max_cost: string | null;
+  quantity_status: string; reported_price_difference: boolean | null;
+};
+
+export async function invoiceComparison(digest: string, id: string, evidence: string | null, after: string) {
+  const [result] = await getDb().execute<{ unkeyed: number; rows: ReconciliationRow[] }>(sql`
+    WITH authorised AS (
+      SELECT id, store_id, supplier_ref, invoice_ref FROM mrms_invoice.invoices WHERE id = ${id}
+        AND mrms_identity.store_session_allows(${digest}, 'invoice', 'view', store_id)
+    ), candidates AS MATERIALIZED (
+      SELECT NULLIF(o.normalised_values->>'itemCode', '') AS code, o.delivered_quantity AS qty,
+        CASE WHEN o.normalised_values->>'unitCost' ~ '^-?[0-9]+([.][0-9]+)?$'
+          THEN (o.normalised_values->>'unitCost')::numeric END AS cost
+      FROM authorised i JOIN mrms_delivery.imports d ON d.store_id = i.store_id AND d.id = ${evidence}::bigint
+      JOIN mrms_delivery.observations o ON o.import_id = d.id AND o.supplier_ref = i.supplier_ref
+        AND (o.normalised_values->>'invoiceNumber') = i.invoice_ref
+    ), deliveries AS (
+      SELECT code, sum(qty) AS qty, min(cost) AS min_cost, max(cost) AS max_cost, count(cost) = count(*) AS complete_prices
+      FROM candidates WHERE code IS NOT NULL GROUP BY code
+    ), invoice_lines AS (
+      SELECT line.* FROM mrms_invoice.lines line JOIN authorised i ON i.id = line.invoice_id
+    ), compared AS (
+      SELECT COALESCE(l.item_code, d.code) AS code,
+        trim_scale(l.invoiced_units)::text AS invoice_qty, trim_scale(l.net_unit_cost)::text AS invoice_cost,
+        trim_scale(d.qty)::text AS delivery_qty, trim_scale(d.min_cost)::text AS delivery_min_cost,
+        trim_scale(d.max_cost)::text AS delivery_max_cost,
+        CASE WHEN ${evidence === null} THEN 'Select evidence'
+          WHEN l.item_code IS NULL THEN 'Delivery only'
+          WHEN d.code IS NULL THEN 'Invoice only'
+          WHEN l.invoiced_units <> d.qty THEN 'Quantity differs'
+          ELSE 'Quantity agrees' END AS quantity_status,
+        CASE WHEN d.complete_prices AND l.item_code IS NOT NULL
+          THEN l.net_unit_cost <> d.min_cost OR l.net_unit_cost <> d.max_cost END AS reported_price_difference
+      FROM invoice_lines l FULL JOIN deliveries d ON l.item_code = d.code
+      WHERE COALESCE(l.item_code, d.code) > ${after}
+      ORDER BY code LIMIT 51
+    )
+    SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
+      COALESCE((SELECT jsonb_agg(to_jsonb(compared) ORDER BY code) FROM compared), '[]'::jsonb) AS rows
+    FROM authorised
+  `);
+  return result;
+}
