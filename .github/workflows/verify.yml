@@ -25,4 +25,13 @@ jobs:
       - run: python -m playwright install chromium
       - run: python -m unittest discover -s automation/tests -v
       - run: npm run test:system
-# No deployment, office access, credentials, or database migration steps.
+  dependency-audit:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm audit --omit=dev --audit-level=high

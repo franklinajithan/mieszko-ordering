@@ -5,11 +5,17 @@ on:
     paths:
       - 'migrations/manual/*-mrms-*.sql'
       - 'tests/sql/mrms-*.sql'
+      - 'scripts/initialize-mrms-admin.ts'
+      - 'deploy/initialize-admin.sh'
+      - 'src/lib/auth/credentials.ts'
       - '.github/workflows/mrms-migrations.yml'
   pull_request:
     paths:
       - 'migrations/manual/*-mrms-*.sql'
       - 'tests/sql/mrms-*.sql'
+      - 'scripts/initialize-mrms-admin.ts'
+      - 'deploy/initialize-admin.sh'
+      - 'src/lib/auth/credentials.ts'
       - '.github/workflows/mrms-migrations.yml'
 permissions:
   contents: read
@@ -44,4 +50,32 @@ jobs:
           INSERT INTO public.stores VALUES (1), (2);
           SQL
           migration=migrations/manual/2026-12-03-mrms-identity.sql
-          psql -X -v ON_ERROR_STOP=1 -f "$migration" -f "$migration" -f tests/sql/mrms-identity.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$migration" -f "$migration"
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-identity.sql
+          psql -X -v ON_ERROR_STOP=1 -c "TRUNCATE mrms_identity.users CASCADE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Bootstrap the first administrator exactly once
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          bash -n deploy/initialize-admin.sh
+          export DATABASE_URL="postgresql://postgres@127.0.0.1:${PGPORT}/mrms_ci"
+          printf '%s\0%s' fixture.admin 'synthetic password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts
+          printf '%s\0%s' second.admin 'different synthetic password for isolated CI' | npx --no-install tsx scripts/initialize-mrms-admin.ts
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            ASSERT (SELECT count(*) FROM mrms_identity.users) = 1;
+            ASSERT EXISTS (
+              SELECT 1 FROM mrms_identity.users u
+              JOIN mrms_identity.user_roles r ON r.user_id = u.id
+              JOIN mrms_identity.audit_log a ON a.subject_user_id = u.id
+              WHERE u.username = 'fixture.admin' AND u.password_hash LIKE 'scrypt-v1$%'
+                AND r.role_code = 'super_admin' AND a.event = 'initial_super_admin_created'
+            );
+          END $$;
+          SQL
