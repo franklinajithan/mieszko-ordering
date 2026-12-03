@@ -9,6 +9,18 @@ export function deliveryImportsEnabled() {
   return process.env.MRMS_DELIVERY_IMPORT_ENABLED === "1";
 }
 
+export async function deliveryNavigation(digest: string) {
+  const [access] = await getDb().execute<{ delivery: boolean; purchase: boolean }>(sql`
+    SELECT
+      EXISTS (SELECT 1 FROM public.stores WHERE
+        mrms_identity.store_session_allows(${digest}, 'delivery', 'view', id) OR
+        mrms_identity.store_session_allows(${digest}, 'delivery', 'create', id)) AS delivery,
+      EXISTS (SELECT 1 FROM public.stores WHERE
+        mrms_identity.store_session_allows(${digest}, 'purchase', 'view', id)) AS purchase
+  `);
+  return access;
+}
+
 export async function deliveryStoreForUpload(digest: string, store: number) {
   const [entry] = await getDb().execute<{ id: number; name: string; code: string }>(sql`
     SELECT id, name, code FROM public.stores WHERE id = ${store}

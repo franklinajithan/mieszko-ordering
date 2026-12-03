@@ -15,6 +15,10 @@ const mapping = JSON.stringify({
     supplierId: "Supplier",
     deliveredQuantity: "Quantity",
     barcode: "Barcode",
+    itemCode: "ItemCode",
+    supplierProductCode: "Vendor code",
+    unitCost: "Unit cost",
+    caseSize: "Case size",
   },
 });
 
@@ -34,8 +38,8 @@ async function fixtureSession(username: string, store: number, role: string) {
 async function workbook(store: string) {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Fixture");
-  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode"]);
-  sheet.addRow(["00012", "2026-11-30", store, "0004", "3.2500", "0000000123"]);
+  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
+  sheet.addRow(["00012", "2026-11-30", store, "0004", "3.2500", "0000000123", "000321", "00073", "1.235600", "12"]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
@@ -100,6 +104,17 @@ test("persists authorised deliveries once and protects other stores and original
   expect(deniedDetails.status()).toBe(404);
   const otherHistory = await request.get("/deliveries", { headers: { cookie: `mrms-local-session=${otherStore}` } });
   expect(await otherHistory.text()).not.toContain("fixture.xlsx");
+  await page.goto("/purchase-history");
+  await page.getByLabel("Identifier type").selectOption("barcode");
+  await page.getByLabel("Product identifier").fill("0000000123");
+  await page.getByRole("button", { name: "Search history" }).click();
+  await expect(page.getByRole("cell", { name: "1.235600", exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "0004", exact: true })).toBeVisible();
+  const purchaseQuery = "/purchase-history?kind=supplier&code=00073";
+  const otherPurchases = await request.get(purchaseQuery, { headers: { cookie: `mrms-local-session=${otherStore}` } });
+  expect(await otherPurchases.text()).toContain("No purchase observations match this identifier");
+  const deliveryPurchases = await request.get(purchaseQuery, { headers: { cookie: `mrms-local-session=${deliveryOnly}` } });
+  expect(deliveryPurchases.status()).toBe(404);
   const [{ count }] = await sql`SELECT count(*)::int AS count FROM mrms_delivery.imports`;
   expect(count).toBe(1);
 });

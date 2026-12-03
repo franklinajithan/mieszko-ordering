@@ -8,6 +8,7 @@ for (const name of ['2026-10-15-data-import-runs.sql','2026-10-15-book-stock-sta
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-identity.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-store-authorization.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-delivery-import.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-03-mrms-purchase-history.sql','utf8'));
 await db.exec(await readFile('tests/fixtures/seven-stores.sql','utf8'));
 const server=new PGLiteSocketServer({db,host:'127.0.0.1',port:55432,maxConnections:20});
 await server.start();

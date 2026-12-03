@@ -27,3 +27,9 @@ The delivery migration grants view and create to Delivery Operator, view and ori
 The database keeps original bytes, SHA-256, the selected mapping, and the literal and normalised mapped values. An exact repeat for the same store is idempotent. The whole workbook is rejected when a mapped row is invalid. Revised workbooks with different bytes are separate observations. Reliable reconciliation across revised files needs a verified source line identifier or a reviewed matching rule.
 
 The office's Nebula export format, automation workflow and historical availability still require verification. The staging import does not assume any Nebula column names.
+
+## Product purchase history
+
+Apply the purchase history migration after the delivery import migration. Finance, Office Manager and Store Manager can view prices for their assigned stores. Search by exact ItemCode, barcode or supplier product code. Map these optional columns in the delivery workbook to make the corresponding searches available. The view retains the source case size, case cost, unit cost and retail price, including explicit zeroes. A blank value appears as a dash.
+
+The report uses historical observations. Where source VAT treatment, discounts or delivery charges are unknown, it displays the reported values and makes no conversion to a comparable landed cost. Current supplier quotations and cheapest-supplier recommendations remain outside this report.

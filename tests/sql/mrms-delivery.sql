@@ -4,6 +4,8 @@ DECLARE
   import_key bigint;
 BEGIN
   ASSERT (SELECT count(*) FROM mrms_identity.role_permissions WHERE module = 'delivery') = 7;
+  ASSERT (SELECT count(*) FROM mrms_identity.role_permissions WHERE module = 'purchase') = 3;
+  ASSERT to_regclass('mrms_delivery.mrms_purchase_barcode_history_idx') IS NOT NULL;
   INSERT INTO mrms_identity.users (username, display_name, password_hash)
     VALUES ('delivery.fixture', 'Delivery fixture', repeat('x', 80))
     RETURNING id INTO fixture_user;
