@@ -1,0 +1,46 @@
+name: Verify MRMS migrations
+on:
+  push:
+    branches: [develop/retail-management]
+    paths:
+      - 'migrations/manual/*-mrms-*.sql'
+      - 'tests/sql/mrms-*.sql'
+      - '.github/workflows/mrms-migrations.yml'
+  pull_request:
+    paths:
+      - 'migrations/manual/*-mrms-*.sql'
+      - 'tests/sql/mrms-*.sql'
+      - '.github/workflows/mrms-migrations.yml'
+permissions:
+  contents: read
+jobs:
+  identity:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: mrms_ci
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d mrms_ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: ${{ job.services.postgres.ports[5432] }}
+      PGUSER: postgres
+      PGDATABASE: mrms_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify idempotent identity migration and store constraints
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE TABLE public.stores (id integer PRIMARY KEY);
+          INSERT INTO public.stores VALUES (1), (2);
+          SQL
+          migration=migrations/manual/2026-12-03-mrms-identity.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$migration" -f "$migration" -f tests/sql/mrms-identity.sql
