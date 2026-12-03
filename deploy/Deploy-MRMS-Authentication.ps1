@@ -2,11 +2,12 @@
 param(
     [string] $SshTarget = 'backend@192.168.128.139',
     [Parameter(Mandatory)] [ValidatePattern('^[a-f0-9]{40}$')] [string] $Commit,
-    [string] $NginxSite = '/etc/nginx/sites-enabled/mieszko-mrms-v2'
+    [string] $NginxSite = '/etc/nginx/conf.d/mrms-v2-8444.conf'
 )
 $ErrorActionPreference = 'Stop'
 if ($SshTarget -notmatch '^[a-zA-Z0-9_][a-zA-Z0-9_-]*@[a-zA-Z0-9.-]+$' -or
-    $NginxSite -notmatch '^/etc/nginx/sites-enabled/[a-zA-Z0-9._-]+$') {
+    ($NginxSite -ne '/etc/nginx/conf.d/mrms-v2-8444.conf' -and
+        $NginxSite -notmatch '^/etc/nginx/sites-enabled/[a-zA-Z0-9._-]+$')) {
     throw 'Enter an SSH user@host and the enabled MRMS-only Nginx site path.'
 }
 $Payload = Join-Path $PSScriptRoot 'deploy-mrms-authentication.sh'
@@ -18,8 +19,8 @@ if ($LASTEXITCODE -ne 0 -or $Remote -notmatch '^/tmp/mrms-auth\.[a-zA-Z0-9]+$') 
 try {
     & scp $Payload "${SshTarget}:${Remote}/deploy.sh"
     if ($LASTEXITCODE -ne 0) { throw 'Could not upload the release script.' }
-    & ssh -t $SshTarget "bash '$Remote/deploy.sh' '$Commit' '$NginxSite'"
-    if ($LASTEXITCODE -ne 0) { throw 'MRMS deployment stopped. Review the SSH output for the current state and backup path.' }
+    & ssh -tt $SshTarget "bash '$Remote/deploy.sh' '$Commit' '$NginxSite'"
+    if ($LASTEXITCODE -ne 0) { throw "MRMS deployment stopped (SSH exit $LASTEXITCODE). The deployment stage and error are printed above." }
 } finally {
     & ssh $SshTarget "rm -rf -- '$Remote'" | Out-Null
 }

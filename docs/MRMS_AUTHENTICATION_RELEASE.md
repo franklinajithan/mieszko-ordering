@@ -6,8 +6,8 @@ Target branch `develop/retail-management`. Target application `/home/backend/mie
 
 | Resource | Session requirement | Authorisation |
 |---|---|---|
-| `GET /login`, `GET /login/recovery` | Public office HTTPS | Existing sessions visiting sign-in go to My account. |
-| `POST /api/identity` | Sign-in and reset requests are public office HTTPS; account actions require a live session | Exact origin, bounded form body and a client address overwritten by the proxy. Management and role edits require a Super Admin with a permanent password. |
+| `GET /login`, `GET /login/recovery` | Office HTTPS with Nginx Basic Authentication | Existing sessions visiting sign-in go to My account. |
+| `POST /api/identity` | Sign-in and reset requests are available after Nginx Basic Authentication; account actions require a live session | Exact origin, bounded form body and a client address overwritten by the proxy. Management and role edits require a Super Admin with a permanent password. |
 | `GET /account` | Live session | Own account, password change and sessions. Temporary accounts can change their password and sign out here. |
 | `GET /account/users`, `/account/roles`, `/account/audit` and `GET /api/administration/audit` | Live session with a permanent password | Super Admin. The audit workbook is limited to 5,000 filtered records and exports only a truncated pseudonymous client fingerprint. |
 | `/deliveries`, `/delivery-quality`, `/purchase-history`, `/invoices` and their APIs | Live session with a permanent password | Explicit store scope combined with role grants or store overrides. Import, export and review recheck access at the affected store in their data path. Original workbook and review routes can conceal an unauthorised object with the same result as a missing object. |
@@ -29,7 +29,7 @@ The Roles and permissions screen edits grants for the four database-scoped modul
 | Ordering, catalogue, promotion drafts, sales and stock records | MRMS database copy. Data freshness depends on the office integration. |
 | Daily and weekly archive files and Item Sales Enquiry files | Existing archive settings. Check whether each configured path refers to a copied or shared archive during office qualification. |
 | Promotion extraction status/history | Records visible to the MRMS database. An isolated copy alone does not establish live worker data. |
-| ADM Ordering, Till Receive and server-local promotion retry tools | The office installation may contain routes absent from this branch. The deployment reports conflicting changes or unaudited local routes before activation. |
+| ADM Ordering, Till Receive and server-local promotion retry tools | The installed source requires review and merge. The deployment reports missing routes and unreconciled source before migrations or activation. |
 | Worker execution from MRMS | Requires a separate scoped worker integration and office verification. |
 
 Apply the following to the MRMS copy in dependency order. The authentication deployment uses schema markers for prerequisites and applies the final migration in the same transaction. It grants the configured MRMS application role access inside the isolated schemas.
@@ -47,17 +47,13 @@ The final migration extends the identity schema in place and preserves existing 
 
 ## Office deployment
 
-Launch from the release checkout on Windows with the exact verified GitHub commit:
+The confirmed MRMS Nginx configuration is `/etc/nginx/conf.d/mrms-v2-8444.conf`. The Windows wrapper defaults to this path. The Ubuntu script verifies the existing HTTPS challenge and retains the certificate, access directives and Basic Authentication. It updates the proxy headers for the MRMS application session checks. An existing site under `/etc/nginx/sites-enabled/` may still be selected explicitly.
 
-```powershell
-.\deploy\Deploy-MRMS-Authentication.ps1 -Commit '<40-character release commit>'
-```
+Run `Export-MRMS-OfficeCompatibility.ps1` from Windows on the office network. It compares the installed application with the tested commit in `/home/backend/mrms-auth-release-20261203-164900`. Review the resulting ZIP and its manifest before supplying it for the compatibility merge. The export uses an allowlist of source formats, excludes runtime files and lists candidates withheld by its credential and data checks.
 
-If the existing enabled MRMS Nginx site has a different basename, pass it with `-NginxSite '/etc/nginx/sites-enabled/<existing-MRMS-site>'`. The script verifies the existing TLS listener and office access directives, retains its certificate and allow/deny rules, and adds explicit proxy headers before the Basic Auth cutover. It validates the systemd working directory and stages a copy, including server-local environment files and integrations. Its safe merge stops if local route or proxy changes require reconciliation. Keep the local reports inventory and original checkout during any reconciliation.
+Deployment remains gated until the reviewed release contains all 22 required office routes. Review each difference against the installed source before recording its installed and merged SHA-256 hashes in `deploy/mrms-office-review.json`. The staged verification checks these pairs and stops on an unexpected file, route or change. Source belonging to the existing installation stays available in its backup. Legacy routes require Super Admin authorization. Verify each control against its handler and retain the prohibition on production worker execution, scheduling and retries.
 
-The script backs up the separate MRMS database, stages and builds the release, validates guest traffic and prompts for a Super Admin smoke-test sign-in. It checks the live endpoint after binding the MRMS backend to loopback and removing its duplicate Basic prompt. It also checks the existing site response and the promotion worker state and PID. It restarts only the MRMS web service and reloads Nginx for the MRMS site change. The original command is operator-run and has not run against the office server during development.
-
-If the office MRMS application uses a wrapper or external environment file, check the script's preflight output before changing it. Its verification requires a local PostgreSQL connection to the named MRMS database and a conventional one-server, one-location Nginx site. The script does not resolve a server-only route conflict or infer office ACLs.
+The Ubuntu script backs up the MRMS application and database, then checks out the pinned release into a separate staging directory. It runs TypeScript, automated tests and the production build before applying the MRMS migrations. It retains the existing Next.js production environment files and the configured archive locations. The staging process binds to a separate loopback port. After a Super Admin sign-in, the script checks the application on port 3200 and prompts for the existing Basic Authentication credentials to check HTTPS on port 8444. The original site's backend listener process and the production promotion run are checked before and after activation. Only the MRMS website is restarted. Nginx is reloaded for the MRMS proxy change.
 
 ### Super Admin bootstrap and recovery
 
@@ -72,7 +68,7 @@ The command asks for the username, display name and hidden password. It skips cr
 
 ### Rollback
 
-The deployment keeps the previous app, isolated Nginx config and MRMS dump in the timestamped backup path printed by the script. A verification failure after activation restores the saved application, MRMS service configuration and Nginx site and restarts the MRMS service. Its additive schema stays in place so it can preserve records written during the release window.
+The deployment keeps the application snapshot, the previous live application, the MRMS Nginx configuration and the MRMS database dump in the timestamped backup path printed by the script. A verification failure after activation restores the saved application, MRMS service configuration and Nginx site and restarts the MRMS service. Its additive schema stays in place so it can preserve records written during the release window.
 
 For a manual rollback after a successful release, restore `nginx.conf` to the exact MRMS site path and validate with `sudo nginx -t` before reloading Nginx. Restore the prior application directory from `application`, retaining the failed release separately. Restore the saved unit drop-in and environment file if they existed, or remove only the two new MRMS authentication files if they did not. Run `sudo systemctl daemon-reload` and `sudo systemctl restart mieszko-mrms-web.service`. Recheck both ports and the promotion worker state. Restore `database.pgdump` initially into a separate recovery database if data recovery is required. Restoring over the live MRMS database would discard later records.
 
