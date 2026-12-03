@@ -25,6 +25,15 @@ jobs:
       - run: python -m playwright install chromium
       - run: python -m unittest discover -s automation/tests -v
       - run: npm run test:system
+      - run: npm run test:system -- mrms-enforcement mrms-identity
+        env:
+          MRMS_TEST_ENFORCE: '1'
+      - run: |
+          export MRMS_TEST_AUDIT_KEY=$(openssl rand -hex 32)
+          npm run test:system -- mrms-https
+        env:
+          MRMS_TEST_ENFORCE: '1'
+          MRMS_TEST_HTTPS: '1'
   dependency-audit:
     runs-on: ubuntu-latest
     permissions:

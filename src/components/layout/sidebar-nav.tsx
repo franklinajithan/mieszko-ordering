@@ -5,6 +5,7 @@ import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { ChevronDown, ChevronRight, LayoutDashboard, Star } from "lucide-react";
 import { cn } from "@/utils/cn";
+import { useNavigationProfile } from "./navigation-profile";
 import { getNavigationMatch, navGroups, type NavItem } from "./navigation";
 
 const preferenceKey = "mieszko.navigation.v1";
@@ -42,7 +43,9 @@ function updatePreferences(update: (value: Preferences) => Preferences) {
   window.dispatchEvent(new Event(preferenceKey));
 }
 export function useNavigationPreferences() {
-  return readPreferences(useSyncExternalStore(subscribe, readSnapshot, () => emptySnapshot));
+  const navigation = useNavigationProfile();
+  const legacy = readPreferences(useSyncExternalStore(subscribe, readSnapshot, () => emptySnapshot));
+  return navigation?.preferences ?? legacy;
 }
 export function toggleCompactNavigation() {
   updatePreferences(value => ({ ...value, compact: !value.compact }));
@@ -72,25 +75,35 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
   const activeHref = match?.item.href;
   const activeGroup = match?.group.title;
   const preferences = useNavigationPreferences();
+  const navigation = useNavigationProfile();
+  const update = navigation?.update;
+  const allowedLinks = navigation?.profile.links;
   const id = useId();
   const [selection, setSelection] = useState<{ pathname: string; group: string | null }>();
   const [query, setQuery] = useState("");
 
   useEffect(() => {
-    if (activeHref) {
+    if (activeHref && (!allowedLinks || allowedLinks.includes(activeHref))) {
+      if (update) {
+        update({ preference: "recent", path: activeHref });
+        return;
+      }
       updatePreferences(value => ({
         ...value, recent: [activeHref, ...value.recent.filter(href => href !== activeHref)].slice(0, 5),
       }));
     }
-  }, [activeHref]);
+  }, [activeHref, update, allowedLinks]);
 
   const search = compact ? "" : query.trim().toLowerCase();
   const opened = selection?.pathname === pathname ? selection.group : activeGroup;
-  const visibleGroups = navGroups.map(group => ({
+  const groups = navGroups.map(group => ({ ...group, items: group.items.filter(item =>
+    navigation ? navigation.profile.links.includes(item.href) : !/^\/(account|deliveries|invoices|delivery-quality|purchase-history)(\/|$)/.test(item.href),
+  ) }));
+  const visibleGroups = groups.map(group => ({
     ...group,
     items: group.items.filter(item => !search || group.title.toLowerCase().includes(search) || item.label.toLowerCase().includes(search)),
   })).filter(group => group.items.length > 0);
-  const allItems = new Map(navGroups.flatMap(group => group.items.map(item => [item.href, item] as const)));
+  const allItems = new Map(groups.flatMap(group => group.items.map(item => [item.href, item] as const)));
   const shortcuts = [
     { label: "Favourites", paths: preferences.favourites },
     { label: "Recently visited", paths: preferences.recent },
@@ -116,10 +129,13 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
         {!compact && (
           <button type="button" aria-label={`Favourite ${item.label}`} aria-pressed={favourite}
             className="rounded-md p-2 text-sidebar-foreground/80 hover:bg-sidebar-hover hover:text-white"
-            onClick={() => updatePreferences(value => ({
-              ...value,
-              favourites: favourite ? value.favourites.filter(path => path !== item.href) : [...value.favourites, item.href],
-            }))}>
+            onClick={() => {
+              if (update) update({ preference: "favourite", path: item.href, enabled: !favourite });
+              else updatePreferences(value => ({
+                ...value,
+                favourites: favourite ? value.favourites.filter(path => path !== item.href) : [...value.favourites, item.href],
+              }));
+            }}>
             <Star aria-hidden="true" className={cn("size-3.5", favourite && "fill-current text-amber-300")} />
           </button>
         )}
@@ -172,6 +188,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
           </div>
         );
       })}
+      {navigation?.failed && <p role="status" className="px-3 text-sm text-sidebar-muted">Could not save your navigation preferences.</p>}
       {search && !visibleGroups.length && <p role="status" className="px-3 text-sm text-sidebar-muted">No matching pages</p>}
     </nav>
   );

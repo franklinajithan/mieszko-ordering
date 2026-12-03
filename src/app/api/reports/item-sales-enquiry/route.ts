@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { z } from "zod";
 import { isSameOriginSubmission } from "@/lib/api/same-origin";
 import { report6Date, report6Days, report6Id, report6Key, report6Store, report6Stores } from "@/lib/item-sales-enquiry";
@@ -16,7 +17,7 @@ function error(message: string, status: number) {
   return Response.json({ error: message }, { status, headers: report6Headers });
 }
 
-export async function GET() {
+async function handleGet() {
   try {
     return Response.json({ enabled: Boolean(report6Config()), history: await report6History() }, { headers: report6Headers });
   } catch {
@@ -24,7 +25,7 @@ export async function GET() {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   if (!isSameOriginSubmission(request)) return error("Cross-origin requests are not permitted.", 403);
   const parsed = input.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return error("Select valid dates and at least one store or report.", 400);
@@ -58,3 +59,7 @@ export async function POST(request: Request) {
   }
   return error("Could not start Report 6. Check the Ubuntu worker configuration.", 503);
 }
+
+export const GET = guardApi(handleGet);
+
+export const POST = guardApi(handlePost);

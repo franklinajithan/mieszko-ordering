@@ -61,6 +61,18 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    title: "Delivery Management",
+    items: [
+      item("/deliveries", "Delivery imports", Truck),
+      item("/purchase-history", "Purchase history", FileSpreadsheet),
+      item("/delivery-quality", "Delivery data quality", AlertTriangle),
+    ],
+  },
+  {
+    title: "Invoice Management",
+    items: [item("/invoices", "Supplier invoices", FileSpreadsheet)],
+  },
+  {
     title: "Sales Management",
     items: [
       item("/daily-sales", "Daily Sales", TrendingUp),
@@ -123,6 +135,10 @@ export const navGroups: NavGroup[] = [
     items: [
       item("/stores", "Stores & Suppliers", Store),
       item("/setup", "Setup", Layers),
+      item("/account/users", "User management", Store),
+      item("/account/roles", "Roles and permissions", Layers),
+      item("/account/audit", "Audit logs", BookOpen),
+      item("/account/security", "Security settings", Layers),
     ],
   },
 ];

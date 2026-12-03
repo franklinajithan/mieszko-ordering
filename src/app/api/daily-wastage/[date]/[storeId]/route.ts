@@ -1,9 +1,10 @@
+import { guardApi } from "@/lib/auth/access";
 import { Readable } from "node:stream";
 import { dailyWastageDate, openDailyWastage } from "@/services/daily-wastage.service";
 
 export const runtime = "nodejs";
 
-export async function GET(
+async function handleGet(
   _request: Request,
   { params }: { params: Promise<{ date: string; storeId: string }> },
 ) {
@@ -28,3 +29,5 @@ export async function GET(
     return new Response("The wastage archive is unavailable.", { status: 503, headers });
   }
 }
+
+export const GET = guardApi(handleGet);

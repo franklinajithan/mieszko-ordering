@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { userId } from "@/lib/auth/admin-form";
@@ -8,7 +9,7 @@ import { recordQualityReview } from "@/lib/deliveries/quality";
 import { readQualityStatus } from "@/lib/deliveries/quality-status";
 import { readUrlEncodedForm } from "@/lib/http/url-encoded-form";
 
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const headers = { "Cache-Control": "no-store" };
   const config = browserAuthConfig();
   if (!config || !deliveryImportsEnabled()) return new Response(null, { status: 404, headers });
@@ -31,3 +32,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!saved) return NextResponse.redirect(new URL("/delivery-quality?result=not-saved", config.origin), { status: 303, headers });
   return NextResponse.redirect(new URL(`/delivery-quality/${id}?result=saved`, config.origin), { status: 303, headers });
 }
+
+export const POST = guardApi(handlePost);

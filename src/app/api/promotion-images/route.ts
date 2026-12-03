@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
@@ -7,7 +8,7 @@ import {
   readPromotionJson, requireSameOrigin, snapshotPromotionImage,
 } from '@/lib/promotions/server';
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const digest = req.nextUrl.searchParams.get('asset');
     if (digest !== null) {
@@ -62,7 +63,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     requireSameOrigin(req);
     const body = await readPromotionJson(req, 3_010_000);
@@ -98,3 +99,7 @@ function imageError(error: unknown) {
   console.error('Promotion image operation failed', error instanceof Error ? error.name : 'Unknown error');
   return NextResponse.json({ error: 'Image library unavailable' }, { status: 500 });
 }
+
+export const GET = guardApi(handleGet);
+
+export const POST = guardApi(handlePost);

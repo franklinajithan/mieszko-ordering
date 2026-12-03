@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import ExcelJS from 'exceljs';
 import { PassThrough, Readable } from 'node:stream';
 import { db } from '@/db';
@@ -12,7 +13,7 @@ const status = sql`CASE
   ELSE 'Active'
 END`;
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
     const id = params.get('id');
@@ -136,3 +137,5 @@ export async function GET(request: NextRequest) {
     return Response.json({ error: 'Unable to read the promotion register' }, { status: 500 });
   }
 }
+
+export const GET = guardApi(handleGet);

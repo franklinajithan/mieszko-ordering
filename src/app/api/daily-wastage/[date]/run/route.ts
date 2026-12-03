@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { isSameOriginSubmission } from "@/lib/api/same-origin";
 import { dailyWastageDate } from "@/services/daily-wastage.service";
 import { getDailyWastageRun, startDailyWastageRun } from "@/services/daily-wastage-run.service";
@@ -8,7 +9,7 @@ export const runtime = "nodejs";
 type Context = { params: Promise<{ date: string }> };
 const headers = { "Cache-Control": "private, no-store" };
 
-export async function GET(_request: Request, { params }: Context) {
+async function handleGet(_request: Request, { params }: Context) {
   const { date } = await params;
   if (!dailyWastageDate.safeParse(date).success) return Response.json({ error: "Invalid report date." }, { status: 400, headers });
   try {
@@ -18,7 +19,7 @@ export async function GET(_request: Request, { params }: Context) {
   }
 }
 
-export async function POST(request: Request, { params }: Context) {
+async function handlePost(request: Request, { params }: Context) {
   const { date } = await params;
   if (!isSameOriginSubmission(request)) return Response.json({ error: "Cross-origin requests are not permitted." }, { status: 403, headers });
   if (!dailyWastageDate.safeParse(date).success || date > todayIso()) {
@@ -31,3 +32,7 @@ export async function POST(request: Request, { params }: Context) {
   }
   return Response.json({ error: "Could not start the PDF export. Check the Ordering worker configuration." }, { status: 503, headers });
 }
+
+export const GET = guardApi(handleGet);
+
+export const POST = guardApi(handlePost);

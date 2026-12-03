@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { NextResponse } from "next/server";
 import {getImportStatusRows} from "@/services/operations/import-status.service";
 
@@ -13,7 +14,7 @@ function postgresErrorCode(error: unknown): string | undefined {
 
 // Read-only operations summary. A missing migration is reported as setup required,
 // not silently represented as successful nightly imports.
-export async function GET() {
+async function handleGet() {
   try {
     const result = await getImportStatusRows();
     return NextResponse.json({ success: true, configured: true, rows: result, generatedAt: new Date().toISOString() }, {
@@ -30,3 +31,5 @@ export async function GET() {
     return NextResponse.json({ success: false, error: "Unable to load data import status." }, { status: 500 });
   }
 }
+
+export const GET = guardApi(handleGet);

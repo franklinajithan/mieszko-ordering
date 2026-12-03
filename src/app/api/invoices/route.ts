@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -11,7 +12,7 @@ import { readInvoiceWorkbook } from "@/lib/invoices/workbook";
 const headers = { "Cache-Control": "no-store" };
 let active = 0;
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const config = browserAuthConfig();
   if (!config || !invoicesEnabled()) return new Response(null, { status: 404, headers });
   if (request.headers.get("origin") !== config.origin) return new Response(null, { status: 403, headers });
@@ -51,3 +52,5 @@ export async function POST(request: Request) {
     active--;
   }
 }
+
+export const POST = guardApi(handlePost);

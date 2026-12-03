@@ -1,9 +1,10 @@
+import { guardApi } from "@/lib/auth/access";
 import { isSameOriginSubmission } from "@/lib/api/same-origin";
 import { redownloadWeeklyWastage } from "@/services/weekly-wastage.service";
 
 export const runtime = "nodejs";
 
-export async function POST(request: Request, { params }: { params: Promise<{ week: string }> }) {
+async function handlePost(request: Request, { params }: { params: Promise<{ week: string }> }) {
   const headers = { "Cache-Control": "private, no-store" };
   if (!isSameOriginSubmission(request)) {
     return Response.json({ error: "Cross-origin requests are not permitted." }, { status: 403, headers });
@@ -24,3 +25,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ wee
   const [status, error] = errors[result];
   return Response.json({ error }, { status, headers });
 }
+
+export const POST = guardApi(handlePost);

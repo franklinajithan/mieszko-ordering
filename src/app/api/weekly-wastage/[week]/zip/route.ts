@@ -1,10 +1,11 @@
+import { guardApi } from "@/lib/auth/access";
 import { Readable } from "node:stream";
 
 import { openWeeklyWastageZip } from "@/services/weekly-wastage.service";
 
 export const runtime = "nodejs";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ week: string }> }) {
+async function handleGet(_request: Request, { params }: { params: Promise<{ week: string }> }) {
   const { week } = await params;
   const archive = await openWeeklyWastageZip(week);
   if (!archive) {
@@ -24,3 +25,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ wee
     },
   });
 }
+
+export const GET = guardApi(handleGet);

@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { createHash } from 'node:crypto';
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
@@ -7,7 +8,7 @@ import { PromotionInputError, readPromotionJson, requireSameOrigin } from '@/lib
 
 const input = z.object({ id: z.string().regex(batchIdPattern), revision: z.string().min(1).max(70) });
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     requireSameOrigin(request);
     const parsed = input.safeParse(await readPromotionJson(request, 4096));
@@ -112,3 +113,5 @@ export async function POST(request: Request) {
     return Response.json({ error: 'Unable to finalise the promotion batch' }, { status: 500 });
   }
 }
+
+export const POST = guardApi(handlePost);

@@ -175,7 +175,7 @@ describe('store-specific stock dates and order grouping',()=>{
   it('shows actual manual data separately from worker audit status',async()=>{
     await client.exec("INSERT INTO daily_sales(store_product_id,sales_date,sold_qty) VALUES(1,'2026-10-15',8)");
     const {GET}=await import('@/app/api/data-operations/status/route');
-    const response=await GET();const json=await response.json();
+    const response=await GET(new Request("http://localhost/api/data-operations/status"));const json=await response.json();
     expect(response.status).toBe(200);
     expect(json.rows.find((row:{store_id:number;source_type:string})=>row.store_id===1&&row.source_type==='normal_sales')).toMatchObject({latest_data_date:'2026-10-15',last_successful_import_at:null});
   });

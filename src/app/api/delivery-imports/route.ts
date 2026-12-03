@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -26,7 +27,7 @@ async function importWorkbook(
   return saveDeliveryImport({ digest, store: store.id, name, bytes, mapping, rows });
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const config = browserAuthConfig();
   if (!config || !deliveryImportsEnabled()) return new Response(null, { status: 404, headers: noStore });
   if (request.headers.get("origin") !== config.origin) return new Response(null, { status: 403, headers: noStore });
@@ -89,3 +90,5 @@ export async function POST(request: Request) {
     activeUploads--;
   }
 }
+
+export const POST = guardApi(handlePost);

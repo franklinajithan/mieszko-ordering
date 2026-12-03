@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
@@ -10,7 +11,7 @@ import {
 } from '@/lib/promotions/server';
 
 export const runtime = 'nodejs';
-export async function GET(req: NextRequest){
+async function handleGet(req: NextRequest){
  const query = req.nextUrl.searchParams.get('q');
  if (query !== null) {
    const search = query.trim();
@@ -135,7 +136,7 @@ const draftBody = z.object({
   rows: z.array(z.unknown()).max(1500),
 });
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     requireSameOrigin(req);
     const parsed = draftBody.safeParse(await readPromotionJson(req, 16 * 1024 * 1024));
@@ -214,3 +215,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Unable to save the batch. Retry Save Data.' }, { status: 500 });
   }
 }
+
+export const GET = guardApi(handleGet);
+
+export const POST = guardApi(handlePost);

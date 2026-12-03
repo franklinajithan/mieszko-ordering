@@ -9,6 +9,7 @@ import {
   toggleCompactNavigation,
   useNavigationPreferences,
 } from "@/components/layout/sidebar-nav";
+import { useNavigationProfile } from "./navigation-profile";
 import { cn } from "@/utils/cn";
 
 export function MobileSidebar() {
@@ -44,6 +45,7 @@ export function MobileSidebar() {
 
 export function DesktopSidebar() {
   const { compact } = useNavigationPreferences();
+  const navigation = useNavigationProfile();
   const Icon = compact ? PanelLeftOpen : PanelLeftClose;
   return (
     <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex",
@@ -51,7 +53,7 @@ export function DesktopSidebar() {
       <div className={cn("flex items-center justify-between gap-2 border-b border-sidebar-border p-3",
         compact && "flex-col")}>
         <SidebarBrand compact={compact} />
-        <button type="button" onClick={toggleCompactNavigation}
+        <button type="button" onClick={() => navigation ? navigation.update({ preference: "compact", enabled: !compact }) : toggleCompactNavigation()}
           aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
           title={compact ? "Expand sidebar" : "Collapse sidebar"}
           className="rounded-md p-2 text-sidebar-muted hover:bg-sidebar-hover hover:text-white">

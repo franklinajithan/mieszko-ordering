@@ -3,6 +3,7 @@ import type { LucideIcon } from "lucide-react";
 import { ArrowRight } from "lucide-react";
 import { DesktopSidebar, MobileSidebar } from "@/components/layout/sidebar";
 import { NavigationBreadcrumbs } from "@/components/layout/sidebar-nav";
+import { AccountMenu } from "./navigation-profile";
 import { cn } from "@/utils/cn";
 
 export function AppShell({
@@ -40,6 +41,7 @@ export function AppShell({
                 </>
               ) : null}
             </div>
+            <AccountMenu />
           </div>
         </header>
 

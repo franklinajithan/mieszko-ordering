@@ -1,7 +1,8 @@
+import { guardApi } from "@/lib/auth/access";
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 
-export async function GET() {
+async function handleGet() {
   try {
     const [summary] = await db.execute(sql`
       WITH local_dates AS (
@@ -37,3 +38,5 @@ export async function GET() {
     return Response.json({ error: 'Unable to load promotion figures' }, { status: 500 });
   }
 }
+
+export const GET = guardApi(handleGet);

@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import ExcelJS from 'exceljs';
 import { sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -7,7 +8,7 @@ import { parseOffer } from '@/lib/promotions/validation';
 const observedStatuses = ['Active', 'Upcoming', 'Expired', 'Inactive', 'Review', 'all'];
 const shops = ['Hounslow','Streatham','Gravesend','Watford','East Ham','Hayes','Perivale'];
 
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const params = new URL(request.url).searchParams;
   const view = params.get('view') || 'active';
   const shop = params.get('shop') || '';
@@ -224,3 +225,5 @@ function compare(row: Record<string, unknown>) {
   if (deal.kind === 'on') return expected.open ? 'Price verified · start date unconfirmed' : 'Incorrect period';
   return !expected.open && deal.start === expected.start && deal.end === expected.end ? 'Verified dates and price' : 'Incorrect period';
 }
+
+export const GET = guardApi(handleGet);

@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { userId } from "@/lib/auth/admin-form";
@@ -6,7 +7,7 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { readUrlEncodedForm } from "@/lib/http/url-encoded-form";
 import { invoicesEnabled, recordInvoiceReview } from "@/lib/invoices/register";
 
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePost(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const headers = { "Cache-Control": "no-store" };
   const config = browserAuthConfig();
   if (!config || !invoicesEnabled()) return new Response(null, { status: 404, headers });
@@ -35,3 +36,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   next.searchParams.set("review", saved ? "saved" : "rejected");
   return NextResponse.redirect(next, { status: 303, headers });
 }
+
+export const POST = guardApi(handlePost);

@@ -63,7 +63,14 @@ export function route<Args extends unknown[]>(
 ) {
   return async (req: Request, ...args: Args): Promise<NextResponse> => {
     try {
-      return await handler(req, ...args);
+      if (process.env.MRMS_AUTH_ENFORCE === "1") {
+        const { authorizeApi } = await import("@/lib/auth/access");
+        const denied = await authorizeApi(req);
+        if (denied) return denied;
+      }
+      const response = await handler(req, ...args);
+      if (process.env.MRMS_AUTH_ENFORCE === "1") response.headers.set("Cache-Control", "private, no-store");
+      return response;
     } catch (error) {
       if (error instanceof InputError) return apiError(error.message,400);
       // Keep full database diagnostics on the server, never in API responses.

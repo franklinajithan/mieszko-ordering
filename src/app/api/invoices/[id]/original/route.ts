@@ -1,10 +1,11 @@
+import { guardApi } from "@/lib/auth/access";
 import { cookies } from "next/headers";
 import { userId } from "@/lib/auth/admin-form";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { invoiceOriginal, invoicesEnabled } from "@/lib/invoices/register";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleGet(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
   const config = browserAuthConfig();
   if (!config || !invoicesEnabled()) return new Response(null, { status: 404, headers });
@@ -21,3 +22,5 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     },
   });
 }
+
+export const GET = guardApi(handleGet);

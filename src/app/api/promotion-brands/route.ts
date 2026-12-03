@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { db } from '@/db';
 import { sql } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
@@ -23,7 +24,7 @@ function errorResponse(error: unknown) {
   return Response.json({ error: 'Unable to process brands' }, { status: 500 });
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const params = request.nextUrl.searchParams;
     const term = (params.get('q') || '').trim().slice(0, 100).replace(/[\\%_]/g, '\\$&');
@@ -97,7 +98,7 @@ export async function GET(request: NextRequest) {
   } catch (error) { return errorResponse(error); }
 }
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   try {
     requireSameOrigin(request);
     const parsed = actions.safeParse(await readPromotionJson(request, 32 * 1024));
@@ -161,3 +162,7 @@ export async function POST(request: Request) {
     return Response.json(result);
   } catch (error) { return errorResponse(error); }
 }
+
+export const GET = guardApi(handleGet);
+
+export const POST = guardApi(handlePost);

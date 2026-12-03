@@ -22,7 +22,7 @@ test("signs in, changes a temporary password, rotates the session and signs out"
   await page.getByLabel("Password", { exact: true }).fill(fixturePassword);
   await page.getByRole("button", { name: "Show password" }).click();
   await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "text");
-  await page.getByLabel("Keep me signed in for seven days").check();
+  await page.getByLabel(/Remember me/).check();
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your account" })).toBeVisible();
   await expect(page.getByText(/Change your temporary password/)).toBeVisible();
@@ -31,7 +31,12 @@ test("signs in, changes a temporary password, rotates the session and signs out"
   expect(remembered?.httpOnly).toBe(true);
   expect(remembered?.expires).toBeGreaterThan(Date.now() / 1000 + 6 * 24 * 3600);
   const oldDigest = digestSessionToken(remembered!.value);
+  expect(oldDigest).toBeTruthy();
   expect(oldDigest).not.toBe(remembered!.value);
+  await expect.poll(async () => {
+    const [session] = await db`SELECT revoked_at IS NULL AS live FROM mrms_identity.sessions WHERE token_digest = ${oldDigest}`;
+    return session?.live;
+  }).toBe(true);
 
   await page.getByLabel("Current password").fill(fixturePassword);
   await page.getByLabel("New password", { exact: true }).fill(updatedPassword);
@@ -40,10 +45,12 @@ test("signs in, changes a temporary password, rotates the session and signs out"
   await expect(page.getByRole("status")).toContainText("Password changed.");
   const rotated = (await page.context().cookies()).find(cookie => cookie.name === cookieName);
   expect(rotated!.value).not.toBe(remembered!.value);
-  const [old] = await db`SELECT revoked_at FROM mrms_identity.sessions WHERE token_digest = ${oldDigest}`;
-  expect(old.revoked_at).toBeTruthy();
+  await expect.poll(async () => {
+    const [session] = await db`SELECT revoked_at IS NOT NULL AS revoked FROM mrms_identity.sessions WHERE token_digest = ${oldDigest}`;
+    return session?.revoked;
+  }).toBe(true);
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   const revoked = await request.get("/account", {
     headers: { cookie: `${cookieName}=${rotated!.value}` },

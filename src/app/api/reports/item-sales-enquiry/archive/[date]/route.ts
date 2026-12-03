@@ -1,10 +1,11 @@
+import { guardApi } from "@/lib/auth/access";
 import { report6Date } from "@/lib/item-sales-enquiry";
 import { listReport6Archive, report6ZipResponse } from "@/services/item-sales-enquiry-archive.service";
 import { report6Headers } from "@/services/item-sales-enquiry.service";
 
 export const runtime = "nodejs";
 
-export async function GET(request: Request, { params }: { params: Promise<{ date: string }> }) {
+async function handleGet(request: Request, { params }: { params: Promise<{ date: string }> }) {
   const date = report6Date.safeParse((await params).date);
   if (!date.success) return new Response("Invalid report date.", { status: 400, headers: report6Headers });
 
@@ -17,3 +18,5 @@ export async function GET(request: Request, { params }: { params: Promise<{ date
     return new Response("Report 6 archive is temporarily unavailable.", { status: 503, headers: report6Headers });
   }
 }
+
+export const GET = guardApi(handleGet);

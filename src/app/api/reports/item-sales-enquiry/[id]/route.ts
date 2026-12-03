@@ -1,3 +1,4 @@
+import { guardApi } from "@/lib/auth/access";
 import { isSameOriginSubmission } from "@/lib/api/same-origin";
 import { report6Id } from "@/lib/item-sales-enquiry";
 import { cancelReport6, getReport6Job, report6Headers } from "@/services/item-sales-enquiry.service";
@@ -5,7 +6,7 @@ import { cancelReport6, getReport6Job, report6Headers } from "@/services/item-sa
 export const runtime = "nodejs";
 type Context = { params: Promise<{ id: string }> };
 
-export async function GET(_request: Request, { params }: Context) {
+async function handleGet(_request: Request, { params }: Context) {
   const { id } = await params;
   try {
     const job = await getReport6Job(id);
@@ -16,7 +17,7 @@ export async function GET(_request: Request, { params }: Context) {
   }
 }
 
-export async function POST(request: Request, { params }: Context) {
+async function handlePost(request: Request, { params }: Context) {
   if (!isSameOriginSubmission(request)) {
     return Response.json({ error: "Cross-origin requests are not permitted." }, { status: 403, headers: report6Headers });
   }
@@ -30,3 +31,7 @@ export async function POST(request: Request, { params }: Context) {
     return Response.json({ error: "Cancellation is unavailable." }, { status: 503, headers: report6Headers });
   }
 }
+
+export const GET = guardApi(handleGet);
+
+export const POST = guardApi(handlePost);
