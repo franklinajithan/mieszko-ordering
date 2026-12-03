@@ -136,8 +136,9 @@ function comparisonCtes(digest: string, id: string, evidence: string | null) {
           WHEN d.code IS NULL THEN 'Invoice only'
           WHEN l.invoiced_units <> d.qty THEN 'Quantity differs'
           ELSE 'Quantity agrees' END AS quantity_status,
-        CASE WHEN d.complete_prices AND l.item_code IS NOT NULL
-          THEN l.net_unit_cost <> d.min_cost OR l.net_unit_cost <> d.max_cost END AS reported_price_difference
+        CASE WHEN d.complete_prices IS TRUE AND l.item_code IS NOT NULL
+          THEN l.net_unit_cost <> d.min_cost OR l.net_unit_cost <> d.max_cost
+          ELSE NULL END AS reported_price_difference
       FROM invoice_lines l FULL JOIN deliveries d ON l.item_code = d.code
     )`;
 }
