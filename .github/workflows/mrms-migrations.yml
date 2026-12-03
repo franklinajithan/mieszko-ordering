@@ -46,11 +46,13 @@ jobs:
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE TABLE public.stores (id integer PRIMARY KEY);
-          INSERT INTO public.stores VALUES (1), (2);
+          CREATE TABLE public.stores (id integer PRIMARY KEY, is_active boolean NOT NULL DEFAULT true);
+          INSERT INTO public.stores (id) VALUES (1), (2);
           SQL
           migration=migrations/manual/2026-12-03-mrms-identity.sql
           psql -X -v ON_ERROR_STOP=1 -f "$migration" -f "$migration"
+          authorization=migrations/manual/2026-12-03-mrms-store-authorization.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$authorization" -f "$authorization"
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-identity.sql
           psql -X -v ON_ERROR_STOP=1 -c "TRUNCATE mrms_identity.users CASCADE"
       - uses: actions/setup-node@v4
