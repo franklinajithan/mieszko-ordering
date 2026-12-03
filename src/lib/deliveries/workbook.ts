@@ -1,7 +1,7 @@
 import type { Cell, Workbook } from "exceljs";
 
-const requiredFields = ["deliveryId", "deliveryDate", "store", "supplierId", "deliveredQuantity"] as const;
-const optionalFields = [
+export const requiredFields = ["deliveryId", "deliveryDate", "store", "supplierId", "deliveredQuantity"] as const;
+export const optionalFields = [
   "supplierName", "supplierProductCode", "itemCode", "barcode", "productName", "invoiceNumber",
   "caseSize", "cases", "units", "orderedQuantity", "caseCost", "unitCost", "deliveryValue",
   "discount", "vat", "netPurchaseCost", "retailPrice", "status",

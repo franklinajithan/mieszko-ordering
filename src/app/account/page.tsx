@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { readSession } from "@/lib/auth/session";
+import { deliveryImportsEnabled } from "@/lib/deliveries/imports";
 
 const fields = [
   { name: "current", label: "Current password", complete: "current-password" },
@@ -38,6 +39,9 @@ export default async function AccountPage({ searchParams }: {
         {account.can_manage_users && <Link href="/account/users" className="mt-4 inline-block text-sm font-medium text-emerald-800 underline">
           Manage users
         </Link>}
+        {!account.must_change_password && deliveryImportsEnabled() && <div className="mt-3">
+          <Link href="/deliveries" className="text-sm font-medium text-emerald-800 underline">Delivery workbook imports</Link>
+        </div>}
         {account.must_change_password && <p className="mt-4 rounded-md bg-amber-50 p-3 text-sm">
           Change your temporary password to activate account access.
         </p>}

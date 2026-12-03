@@ -6,6 +6,8 @@ const db=await PGlite.create();
 await db.exec(await readFile('schema.sql','utf8'));
 for (const name of ['2026-10-15-data-import-runs.sql','2026-10-15-book-stock-staging.sql','2026-10-15-order-stock-options.sql','2026-10-16-supplier-orders-and-manual-quantities.sql','2026-10-16-integration-corrections.sql','2026-10-16-office-operations.sql','2026-10-16-crm-store-settings.sql','2026-10-20-unmatched-products.sql','2026-10-20-partial-crm-imports.sql','2026-12-01-promotion-drafts.sql','2026-12-01-promotion-image-assets.sql','2026-12-01-promotion-register.sql','2026-12-01-promotion-brands.sql','2026-12-01-promotion-extraction.sql','2026-12-01-promotion-image-rollback.sql']) await db.exec(await readFile(`migrations/manual/${name}`,'utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-identity.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-03-mrms-store-authorization.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-03-mrms-delivery-import.sql','utf8'));
 await db.exec(await readFile('tests/fixtures/seven-stores.sql','utf8'));
 const server=new PGLiteSocketServer({db,host:'127.0.0.1',port:55432,maxConnections:20});
 await server.start();

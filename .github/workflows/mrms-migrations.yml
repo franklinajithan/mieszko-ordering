@@ -54,6 +54,9 @@ jobs:
           authorization=migrations/manual/2026-12-03-mrms-store-authorization.sql
           psql -X -v ON_ERROR_STOP=1 -f "$authorization" -f "$authorization"
           psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-identity.sql
+          delivery=migrations/manual/2026-12-03-mrms-delivery-import.sql
+          psql -X -v ON_ERROR_STOP=1 -f "$delivery" -f "$delivery"
+          psql -X -v ON_ERROR_STOP=1 -f tests/sql/mrms-delivery.sql
           psql -X -v ON_ERROR_STOP=1 -c "TRUNCATE mrms_identity.users CASCADE"
       - uses: actions/setup-node@v4
         with:
