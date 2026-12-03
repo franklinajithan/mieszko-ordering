@@ -14,6 +14,10 @@ Run `bash deploy/inspect.sh` on the office server from a trusted copy of this sc
 
 The existing promotion deployment uses a scoped patch against the Ubuntu checkout and explicitly anticipates production-only navigation, draft and Active Promotions changes. Keep the existing worker and its timer untouched. Staged extraction routes are feature-flagged. The delivery report's actual Nebula layout and extraction workflow have not been verified. ADM ordering and the Till Receive Scheduler have other development refs but no dedicated routes in this baseline. Future Deliveries and Not Posted Orders have import APIs and schema entries. Production availability of all four features remains to be checked.
 
+The ADM ordering ref includes `/adm-order` and `/adm-order/history` plus APIs for workbook import, order submission and PDF export. The scheduled Till Receive ref includes `/scheduled-activity`, systemd files and an endpoint that can start the worker. Its origin check and optional token do not establish an operator's identity, store access or permission to execute the job. Compare these refs against the office inventory before integrating them behind the reviewed authorization model.
+
+The seed contains nine rows, including the seven requested Nebula stores and two GloPos stores. Resolve stores against existing ERP type and office configuration. Store IDs and aliases differ across fixtures, seeded records and scheduler code. A real Nebula workbook and verified report workflow are required before an automatic extraction profile can be enabled. The parser fixtures use synthetic headers and an explicit mapping.
+
 ## Website routes
 
 - `/active-promotions`
