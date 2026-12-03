@@ -16,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mieszko Ordering",
-  description: "Dairy ordering and supplier price comparison",
+  title: "Mieszko Retail Management System",
+  description: "Retail operations, ordering and supplier management for Mieszko.",
 };
 
 export default function RootLayout({

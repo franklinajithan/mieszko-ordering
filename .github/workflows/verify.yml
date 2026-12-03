@@ -1,7 +1,7 @@
 name: Verify ordering development
 on:
   push:
-    branches: [main]
+    branches: [main, develop/retail-management]
   pull_request:
 jobs:
   verify:
@@ -16,6 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm ci
+      - run: npx next typegen && npx tsc --noEmit
       - run: npm run lint
       - run: npm test
       - run: npm run build

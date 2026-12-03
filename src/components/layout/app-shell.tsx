@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight } from "lucide-react";
 import { DesktopSidebar, MobileSidebar } from "@/components/layout/sidebar";
+import { NavigationBreadcrumbs } from "@/components/layout/sidebar-nav";
 import { cn } from "@/utils/cn";
 
 export function AppShell({
@@ -27,6 +28,7 @@ export function AppShell({
                   Mieszko
                 </Link>
               </div>
+              <NavigationBreadcrumbs />
               {title ? (
                 <>
                   <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">
