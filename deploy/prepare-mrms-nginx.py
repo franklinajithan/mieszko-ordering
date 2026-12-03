@@ -10,7 +10,9 @@ def prepare(base):
     listeners = re.findall(r'\blisten\s+([^;]+);', active)
     if not listeners or any(not re.match(r'(?:[^\s]+:)?8444\s+(?:.*\s)?ssl(?:\s|$)', item) for item in listeners):
         raise ValueError('Every listener must use MRMS HTTPS port 8444.')
-    if re.search(r'\b(?:include|rewrite|real_ip_header|satisfy|error_page|proxy_cache|return)\s+', active):
+    if re.search(r'\bsatisfy\b(?!\s+all\s*;)', active):
+        raise ValueError('Only satisfy all is allowed to retain every configured access check.')
+    if re.search(r'\b(?:include|rewrite|real_ip_header|error_page|proxy_cache|return)\s+', active):
         raise ValueError('Indirect or custom Nginx request policy requires review.')
     if re.search(r'\bauth_basic\s+off\s*;', active, re.I):
         raise ValueError('An auth_basic off directive is active.')

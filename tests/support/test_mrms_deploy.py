@@ -24,6 +24,7 @@ SITE = """server {
     listen [::]:8444 ssl;
     ssl_certificate /etc/ssl/certs/mrms.pem;
     ssl_certificate_key /etc/ssl/private/mrms.key;
+    satisfy all;
     allow 192.168.128.0/24;
     deny all;
     auth_basic "Office";
@@ -110,13 +111,22 @@ class NginxTest(unittest.TestCase):
     def test_conf_keeps_auth_tls_and_acl_and_overwrites_client_headers(self):
         output = nginx.prepare(SITE)
         for line in ('auth_basic "Office";', 'auth_basic_user_file /etc/nginx/mrms.htpasswd;',
-                     'ssl_certificate /etc/ssl/certs/mrms.pem;', 'allow 192.168.128.0/24;', 'deny all;',
+                     'ssl_certificate /etc/ssl/certs/mrms.pem;', 'satisfy all;', 'allow 192.168.128.0/24;', 'deny all;',
                      'proxy_pass http://127.0.0.1:3200;', 'proxy_set_header Authorization "";',
                      'proxy_set_header X-Forwarded-For $realip_remote_addr;'):
             self.assertIn(line, output)
         self.assertEqual(output.count('proxy_set_header Host '), 1)
         self.assertNotIn('$proxy_add_x_forwarded_for', output)
         self.assertEqual(nginx.prepare(output), output)
+
+    def test_satisfy_any_and_unreviewed_request_policies_are_blocked(self):
+        for changed in (
+            SITE.replace('satisfy all;', 'satisfy any;'),
+            SITE.replace('location / {', 'location / {\n        satisfy any;'),
+            SITE.replace('location / {', 'location / {\n        include /etc/nginx/private.conf;'),
+        ):
+            with self.subTest(config=changed), self.assertRaises(ValueError):
+                nginx.prepare(changed)
 
     def test_original_upstream_second_listener_and_basic_off_are_blocked(self):
         for changed in (
