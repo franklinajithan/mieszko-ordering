@@ -24,7 +24,7 @@ The following mapping illustrates the configuration shape. Its headings are synt
 
 The delivery migration grants view and create to Delivery Operator, view and original download to Store Manager, and all three to Office Manager. These roles need an active store assignment. Super Admin uses the existing all-store authorization policy. Explicit store permission overrides continue to apply. Original downloads require the export permission for that store and return an attachment.
 
-The database keeps original bytes, SHA-256, the selected mapping, and the literal and normalised mapped values. An exact repeat for the same store is idempotent. The whole workbook is rejected when a mapped row is invalid. Revised workbooks with different bytes are separate observations. Reliable reconciliation across revised files needs a verified source line identifier or a reviewed matching rule.
+The database keeps original bytes, SHA-256, the selected mapping, and the literal and normalised mapped values. An exact repeat for the same store is idempotent. The whole workbook is rejected when a mapped row is invalid. A batch can contain up to four workbooks sharing the mapping and store, with an 8 MiB combined limit. Each workbook commits independently, and the result reports imports, duplicates and failures. Revised workbooks with different bytes are separate observations. Reliable reconciliation across revised files needs a verified source line identifier or a reviewed matching rule.
 
 The office's Nebula export format, automation workflow and historical availability still require verification. The staging import does not assume any Nebula column names.
 

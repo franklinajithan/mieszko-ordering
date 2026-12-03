@@ -8,7 +8,7 @@ import { readSession } from "@/lib/auth/session";
 import { deliveryHistory, deliveryImportsEnabled } from "@/lib/deliveries/imports";
 
 export default async function DeliveryImportsPage({ searchParams }: {
-  searchParams: Promise<{ before?: string; error?: string; result?: string }>;
+  searchParams: Promise<{ before?: string; error?: string; result?: string; batch?: string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !deliveryImportsEnabled()) notFound();
@@ -17,7 +17,8 @@ export default async function DeliveryImportsPage({ searchParams }: {
   if (!digest) redirect("/login");
   const account = await readSession(token);
   if (!account || account.must_change_password) redirect("/account");
-  const { before, error, result } = await searchParams;
+  const { before, error, result, batch } = await searchParams;
+  const counts = typeof batch === "string" ? /^([0-4])-([0-4])-([0-4])$/.exec(batch) : null;
   const { stores, imports } = await deliveryHistory(digest, userId(before ?? null));
   const rows = imports.slice(0, 30);
 
@@ -28,6 +29,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
       {error && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">{error.slice(0, 300)}</p>}
       {result === "saved" && <p role="status" className="mt-3">Workbook imported.</p>}
       {result === "duplicate" && <p role="status" className="mt-3">This workbook was already imported for the selected store.</p>}
+      {counts && <p role="status" className="mt-3">{counts[1]} imported · {counts[2]} already imported · {counts[3]} failed</p>}
       {stores.length > 0 && <form action="/api/delivery-imports" method="post" encType="multipart/form-data"
         className="my-5 grid max-w-xl gap-4 rounded-lg border border-slate-300 p-4">
         <div>
@@ -38,7 +40,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
           </select>
         </div>
         <label className="font-medium">XLSX workbook
-          <input name="workbook" type="file" accept=".xlsx" required className="mt-1 block w-full rounded border p-2" />
+          <input name="workbook" type="file" accept=".xlsx" required multiple className="mt-1 block w-full rounded border p-2" />
         </label>
         <label className="font-medium">Column mapping
           <textarea name="mapping" rows={9} maxLength={8192} required className="mt-1 block w-full rounded border p-2 font-mono text-sm"
@@ -47,7 +49,8 @@ export default async function DeliveryImportsPage({ searchParams }: {
         <p id="delivery-mapping-help" className="text-sm text-slate-600">
           Enter JSON with <code>worksheet</code>, <code>headerRow</code>, and <code>columns</code>.
           Map <code>deliveryId</code>, <code>deliveryDate</code>, <code>store</code>, <code>supplierId</code>,
-          and <code>deliveredQuantity</code> to your workbook’s exact headings. Each file must contain one store.
+          and <code>deliveredQuantity</code> to your workbook’s exact headings.
+          Choose up to four files with the same mapping and store.
         </p>
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import workbook</button>
       </form>}

@@ -35,11 +35,11 @@ async function fixtureSession(username: string, store: number, role: string) {
   return credential.token;
 }
 
-async function workbook(store: string) {
+async function workbook(store: string, delivery = "00012") {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Fixture");
   sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
-  sheet.addRow(["00012", "2026-11-30", store, "0004", "3.2500", "0000000123", "000321", "00073", "1.235600", "12"]);
+  sheet.addRow([delivery, "2026-11-30", store, "0004", "3.2500", "0000000123", "000321", "00073", "1.235600", "12"]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
@@ -117,4 +117,19 @@ test("persists authorised deliveries once and protects other stores and original
   expect(deliveryPurchases.status()).toBe(404);
   const [{ count }] = await sql`SELECT count(*)::int AS count FROM mrms_delivery.imports`;
   expect(count).toBe(1);
+
+  await page.goto("/deliveries");
+  await page.getByLabel("Store", { exact: true }).selectOption("1");
+  const mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  await page.getByLabel("XLSX workbook").setInputFiles([
+    { name: "repeat.xlsx", mimeType, buffer: bytes },
+    { name: "second.xlsx", mimeType, buffer: await workbook("Hounslow", "00013") },
+    { name: "wrong-store.xlsx", mimeType, buffer: await workbook("Another store", "00014") },
+  ]);
+  await page.getByLabel("Column mapping").fill(mapping);
+  await page.getByRole("button", { name: "Import workbook" }).click();
+  await expect(page.getByRole("status")).toHaveText("1 imported · 1 already imported · 1 failed");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("does not match the selected store");
+  const [{ total }] = await sql`SELECT count(*)::int AS total FROM mrms_delivery.imports`;
+  expect(total).toBe(2);
 });

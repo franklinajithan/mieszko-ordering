@@ -11,6 +11,7 @@
 - Added opt-in sign-in, sign-out, password change, and revocable browser sessions.
 - Added Super Admin account management with role and store assignments, resets, session revocation and audit history.
 - Added store-scoped manual delivery workbook imports with original-file retention, observation history, and repeat upload detection.
+- Added delivery workbook batches with independent per-file commits and counts for imports, duplicates and failures.
 - Added product purchase history indexed by ItemCode, barcode, and supplier product code, with separate store permissions for prices.
 - Added decimal-safe unit purchase cost and VAT-exclusive margin calculations with explicit handling of missing values.
 - Added a database permission check for active sessions, assigned stores, and explicit grants and denials.
