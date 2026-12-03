@@ -202,6 +202,7 @@ done
 archive_settings=(
   DAILY_WASTAGE_DOWNLOAD_DIRECTORY ITEM_SALES_ENQUIRY_ARCHIVE_DIRECTORY
   WEEKLY_WASTAGE_DIRECTORY MIESZKO_DAILY_REPORT_ROOT REPORT_DOWNLOADER_ARCHIVE_DIRECTORY
+  TILL_RECEIVE_STATE_DIRECTORY
 )
 sudo python3 - "$service_pid" "${archive_settings[@]}" > "$backup/archive-env" <<'PY_ARCHIVES'
 import sys
@@ -299,7 +300,18 @@ apply_if_missing() {
   apply_if_missing "SELECT to_regclass('mrms_invoice.invoices') IS NOT NULL" invoices
   apply_if_missing "SELECT to_regclass('mrms_invoice.reviews') IS NOT NULL" invoice-reviews
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-authentication-hardening.sql
+  sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-office-compatibility.sql
   cat <<'SQL'
+GRANT SELECT, INSERT, UPDATE ON public.adm_orders, public.adm_shop_assortments,
+  public.adm_shop_catalogs, public.promotion_bulk_data TO :"app_role";
+GRANT SELECT ON public.nebula_promotion_runs, public.nebula_promotion_deals TO :"app_role";
+SELECT format('GRANT SELECT ON TABLE %s TO %I', relation, :'app_role')
+FROM (
+  SELECT to_regclass('public.nebula_promotion_checks') AS relation
+  UNION ALL SELECT to_regclass('public.nebula_promotion_retry_queue')
+) tables
+WHERE relation IS NOT NULL
+\gexec
 GRANT USAGE ON SCHEMA mrms_identity, mrms_delivery, mrms_invoice TO :"app_role";
 GRANT SELECT, INSERT, UPDATE ON mrms_identity.users, mrms_identity.sessions,
   mrms_identity.password_reset_requests, mrms_identity.navigation_preferences TO :"app_role";
@@ -405,6 +417,16 @@ resp = conn.getresponse()
 resp.read()
 if resp.status != 200:
     raise SystemExit('Verify with an active Super Admin who has completed any required password change.')
+for path in ('/adm-order', '/adm-order/history', '/active-promotions', '/promotion-bulk-data',
+             '/reports/downloader', '/sales-report', '/scheduled-activity',
+             '/api/active-promotions/progress', '/api/active-promotions/retry',
+             '/api/promotion-bulk-data', '/api/reports/downloader', '/api/sales-report',
+             '/api/scheduled-activity/till-receive/schedule'):
+    conn.request('GET', path, headers=headers)
+    response = conn.getresponse()
+    response.read()
+    if response.status != 200:
+        raise SystemExit(f'Super Admin office check for {path} returned HTTP {response.status}.')
 conn.request('POST','/api/identity','action=sign-out', headers)
 resp = conn.getresponse()
 resp.read()

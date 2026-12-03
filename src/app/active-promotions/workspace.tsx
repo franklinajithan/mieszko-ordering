@@ -123,7 +123,7 @@ function Paging({page,next,change}: {page:number;next?:boolean;change:(page:numb
   </div>;
 }
 
-export function ExtractionWorkspace({ mode }: { mode: Mode }) {
+export function ExtractionWorkspace({ mode, viewControl }: { mode: Mode; viewControl?: React.ReactNode }) {
   const [shop,setShop] = useState(mode==='verification' ? shops[0] : '');
   const [date,setDate] = useState('');
   const [from,setFrom] = useState('');
@@ -140,6 +140,7 @@ export function ExtractionWorkspace({ mode }: { mode: Mode }) {
   }
   const result = useReport<Promotion>(mode === 'runs' ? '' : query + '&page=' + page);
   return <AppShell title={titles[mode]}><div className="space-y-4">
+    {viewControl}
     {(mode==='runs'||mode==='active') && <Progress history={mode==='runs'}/>}
     {mode!=='runs' && <section className="space-y-3 rounded-xl border bg-white p-4">
       <div className="flex flex-wrap items-end gap-3">

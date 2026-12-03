@@ -42,6 +42,8 @@ export const navGroups: NavGroup[] = [
     items: [
       item("/order-sheet", "Order Sheet", FileSpreadsheet),
       item("/orders", "Order History", FileSpreadsheet),
+      item("/adm-order", "ADM Ordering", FileSpreadsheet),
+      item("/adm-order/history", "ADM Order History", FileSpreadsheet),
     ],
   },
   {
@@ -49,14 +51,11 @@ export const navGroups: NavGroup[] = [
     items: [
       item("/promotion-dashboard", "Promotion Dashboard", LayoutDashboard),
       item("/promotion-posters", "Promotion Posters", BadgePercent),
+      item("/promotion-bulk-data", "Promotion Bulk Data", FileSpreadsheet),
+      item("/active-promotions", "Active Promotions", BadgePercent),
       item("/promotion-register", "Promotion Register", BookOpen),
-      ...(process.env.NEXT_PUBLIC_MIESZKO_STAGED_EXTRACTION === "1"
-        ? [
-          item("/active-promotions", "Active Promotions", BadgePercent),
-          item("/promotion-verification", "Promotion Verification", BookOpen),
-          item("/extraction-history", "Extraction History", FileSpreadsheet),
-          ]
-        : []),
+      item("/promotion-verification", "Promotion Verification", BookOpen),
+      item("/extraction-history", "Extraction History", FileSpreadsheet),
       item("/promotion-calendar", "Promotion Calendar", CalendarDays),
     ],
   },
@@ -76,6 +75,7 @@ export const navGroups: NavGroup[] = [
     title: "Sales Management",
     items: [
       item("/daily-sales", "Daily Sales", TrendingUp),
+      item("/sales-report", "Daily Sales Report Archive", FileSpreadsheet),
       item("/promo-sales", "Promotion Sales", BadgePercent),
       item("/rtc", "RTC Sales", ArrowLeftRight),
     ],
@@ -114,6 +114,7 @@ export const navGroups: NavGroup[] = [
     title: "Report Management",
     items: [
       item("/reports/item-sales-enquiry", "Item Sales Enquiry Report 6", FileSpreadsheet),
+      item("/reports/downloader", "Office Report Downloader", FileSpreadsheet),
       item("/downloads", "Download Queue", FileSpreadsheet),
     ],
   },
@@ -128,6 +129,7 @@ export const navGroups: NavGroup[] = [
     title: "Scheduling and Automation",
     items: [
       item("/automation", "CRM Downloads", FileSpreadsheet),
+      item("/scheduled-activity", "Till Receive Activity", CalendarDays),
     ],
   },
   {

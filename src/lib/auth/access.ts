@@ -91,3 +91,9 @@ export function guardApi<RequestType extends Request, Args extends unknown[], Re
     return response;
   };
 }
+
+export async function disabledOfficeAction(_request: Request) {
+  return NextResponse.json({ error: "This automation action is disabled in MRMS." }, {
+    status: 403, headers: { "Cache-Control": "private, no-store" },
+  });
+}

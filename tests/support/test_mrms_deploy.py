@@ -67,6 +67,26 @@ class CompatibilityTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'No reviewed merge'):
             compatibility.check(self.installed, self.release)
 
+    def test_only_the_verified_login_field_can_replace_a_withheld_file(self):
+        path = 'src/app/login/password-input.tsx'
+        local = self.installed / path
+        updated = self.release / path
+        for target in (local, updated):
+            target.parent.mkdir(parents=True)
+        local.write_text('withheld office login field')
+        updated.write_text('verified release login field')
+        manifest = self.release / 'deploy/mrms-office-review.json'
+        manifest.parent.mkdir()
+        manifest.write_text(json.dumps({'files': {path: {
+            'release_sha256': hashlib.sha256(updated.read_bytes()).hexdigest(),
+            'verified_replacement': True,
+        }}}))
+
+        compatibility.check(self.installed, self.release)
+        updated.write_text('unreviewed change')
+        with self.assertRaisesRegex(SystemExit, 'No reviewed merge'):
+            compatibility.check(self.installed, self.release)
+
     def test_missing_route_and_untracked_download_are_blocked(self):
         missing = 'src/app/api/adm-order/pdf/route.ts'
         (self.release / missing).unlink()

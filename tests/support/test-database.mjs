@@ -15,6 +15,9 @@ await db.exec(await readFile('migrations/manual/2026-12-03-mrms-invoice-reviews.
 const hardening = await readFile('migrations/manual/2026-12-03-mrms-authentication-hardening.sql','utf8');
 await db.exec(hardening);
 await db.exec(hardening);
+const office = await readFile('migrations/manual/2026-12-03-mrms-office-compatibility.sql','utf8');
+await db.exec(office);
+await db.exec(office);
 await db.exec(await readFile('tests/fixtures/seven-stores.sql','utf8'));
 const server=new PGLiteSocketServer({db,host:'127.0.0.1',port:55432,maxConnections:20});
 await server.start();

@@ -3,6 +3,12 @@ export const scopedModules = new Set(["delivery", "delivery_quality", "purchase"
 
 const pages: Record<string, string> = {
   "/": "dashboard",
+  "/adm-order": "adm_ordering",
+  "/adm-order/history": "adm_ordering",
+  "/promotion-bulk-data": "promotion_posters",
+  "/reports/downloader": "report_downloader",
+  "/sales-report": "sales",
+  "/scheduled-activity": "scheduling",
   "/operations": "office_operations",
   "/order-sheet": "ordering",
   "/orders": "ordering",
@@ -43,6 +49,22 @@ const pages: Record<string, string> = {
 };
 
 const apis: Record<string, { module: string; methods: Record<string, string> }> = {
+  "/api/active-promotions/progress": { module: "active_promotions", methods: { GET: "view" } },
+  "/api/active-promotions/retry": { module: "active_promotions", methods: { GET: "view", POST: "disabled" } },
+  "/api/active-promotions": { module: "active_promotions", methods: { GET: "view" } },
+  "/api/adm-order/pdf": { module: "adm_ordering", methods: { GET: "export" } },
+  "/api/adm-order": { module: "adm_ordering", methods: { GET: "view", POST: "create", PUT: "edit" } },
+  "/api/adm-order/workbook": { module: "adm_ordering", methods: { POST: "import" } },
+  "/api/promotion-bulk-data": { module: "promotion_posters", methods: { GET: "view", POST: "import" } },
+  "/api/reports/downloader/[id]": { module: "report_downloader", methods: { GET: "view" } },
+  "/api/reports/downloader/[id]/zip": { module: "report_downloader", methods: { GET: "export" } },
+  "/api/reports/downloader": { module: "report_downloader", methods: { GET: "view", POST: "disabled" } },
+  "/api/sales-report/[date]": { module: "sales", methods: { GET: "export" } },
+  "/api/sales-report": { module: "sales", methods: { GET: "view" } },
+  "/api/sales-report/run": { module: "sales", methods: { GET: "view", POST: "disabled" } },
+  "/api/scheduled-activity/till-receive/manual": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
+  "/api/scheduled-activity/till-receive": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
+  "/api/scheduled-activity/till-receive/schedule": { module: "scheduling", methods: { GET: "view", PUT: "disabled" } },
   "/api/administration/audit": { module: "administration", methods: { GET: "export" } },
   "/api/automation/coverage": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
   "/api/automation/imports": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },

@@ -77,7 +77,9 @@ def sha256(path):
 
 def check(installed, release):
     manifest = release / 'deploy/mrms-office-review.json'
-    reviewed = json.loads(manifest.read_text())['files'] if manifest.is_file() else {}
+    review = json.loads(manifest.read_text()) if manifest.is_file() else {}
+    reviewed = review.get('files', {})
+    disabled_worker_source = 'src/services/office-report-worker.ts'
     if not isinstance(reviewed, dict):
         raise SystemExit('The office review manifest must map paths to reviewed digests.')
 
@@ -92,7 +94,14 @@ def check(installed, release):
             errors.append(f'Installed source needs manual review (symlink or special file): {path}')
             continue
         old_hash, new_hash = sha256(local), sha256(release / path)
-        if path in reviewed and reviewed[path] == {'installed_sha256': old_hash, 'release_sha256': new_hash} and new_hash:
+        expected = reviewed.get(path, {})
+        hashes_match = expected == {'installed_sha256': old_hash, 'release_sha256': new_hash}
+        # The exporter withheld this login field. Keep the verified release component,
+        # with the installed file retained in the untouched application backup.
+        login_field_replaced = (path == 'src/app/login/password-input.tsx' and new_hash and
+                                expected == {'release_sha256': new_hash, 'verified_replacement': True})
+        worker_removed = path == disabled_worker_source and not (release / path).exists()
+        if login_field_replaced or (hashes_match and (new_hash or worker_removed)):
             stale_reviews.discard(path)
         elif old_hash != new_hash:
             errors.append(f'No reviewed merge for installed file: {path}')

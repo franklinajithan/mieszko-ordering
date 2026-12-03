@@ -56,6 +56,79 @@ test("enforces pages, APIs, expiry, navigation, CSRF and automation isolation", 
   await expect(page.locator("dd").getByText("Hounslow", { exact: true })).toBeVisible();
 });
 
+test("restores office modules for Super Admin and blocks worker controls", async ({ request, page }) => {
+  const regular = await account("office.staff.fixture", "store_manager");
+  const administrator = await account("office.admin.fixture", "super_admin");
+  const admin = { origin, cookie: administrator.cookie };
+  const staff = { origin, cookie: regular.cookie };
+  const pages = [
+    "/active-promotions", "/adm-order", "/adm-order/history", "/promotion-bulk-data",
+    "/reports/downloader", "/sales-report", "/scheduled-activity",
+  ];
+  const apis = [
+    "/api/active-promotions", "/api/active-promotions/progress", "/api/active-promotions/retry",
+    "/api/adm-order?storeId=1&deliveryDate=2099-01-01", "/api/promotion-bulk-data",
+    "/api/reports/downloader", "/api/reports/downloader/123", "/api/reports/downloader/123/zip",
+    "/api/sales-report", "/api/sales-report/2099-01-01", "/api/sales-report/run",
+    "/api/scheduled-activity/till-receive", "/api/scheduled-activity/till-receive/manual",
+    "/api/scheduled-activity/till-receive/schedule",
+  ];
+  for (const path of pages) {
+    expect((await request.get(path, { maxRedirects: 0 })).status(), path).toBe(303);
+    expect((await request.get(path, { headers: staff })).status(), path).toBe(403);
+    expect((await request.get(path, { headers: admin })).status(), path).toBe(200);
+  }
+  for (const path of apis) {
+    expect((await request.get(path)).status(), path).toBe(401);
+    expect((await request.get(path, { headers: staff })).status(), path).toBe(403);
+    const status = path.includes("/123") || path === "/api/sales-report/2099-01-01" ||
+      path.startsWith("/api/adm-order?") ? [200, 404] : [200];
+    expect(status, path).toContain((await request.get(path, { headers: admin })).status());
+  }
+
+  await db`UPDATE stores SET erp_type = 'msp' WHERE id = 1`;
+  const workbook = { catalogs: { HOUNSLOW: { previousDate: null, items: [
+    { name: "Fixture Milk", code: "10001", barcode: "0590123456001", salesUnit: "pcs", previousQty: null },
+  ] } } };
+  const importPath = "/api/adm-order/workbook";
+  expect((await request.post(importPath, { data: workbook })).status()).toBe(401);
+  expect((await request.post(importPath, { headers: staff, data: workbook })).status()).toBe(403);
+  const imported = await request.post(importPath, { headers: admin, data: workbook });
+  expect(imported.status(), await imported.text()).toBe(200);
+
+  await db`INSERT INTO adm_orders (store_id, delivery_date, quantities, physical_stock)
+    VALUES (1, '2026-12-01', '{"Fixture Milk":3}', '{"Fixture Milk":1}')`;
+  const pdfPath = "/api/adm-order/pdf?storeId=1&deliveryDate=2026-12-01";
+  expect((await request.get(pdfPath)).status()).toBe(401);
+  expect((await request.get(pdfPath, { headers: staff })).status()).toBe(403);
+  const pdf = await request.get(pdfPath, { headers: admin });
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["content-type"]).toBe("application/pdf");
+  expect((await pdf.body()).subarray(0, 5).toString()).toBe("%PDF-");
+
+  for (const [method, path] of [
+    ["POST", "/api/active-promotions/retry"], ["POST", "/api/reports/downloader"],
+    ["POST", "/api/sales-report/run"], ["POST", "/api/scheduled-activity/till-receive"],
+    ["POST", "/api/scheduled-activity/till-receive/manual"], ["PUT", "/api/scheduled-activity/till-receive/schedule"],
+  ]) {
+    expect((await request.fetch(path, { method })).status(), path).toBe(401);
+    expect((await request.fetch(path, { method, headers: admin })).status(), path).toBe(403);
+  }
+
+  await page.context().addCookies([{ name: "mrms-local-session", value: administrator.token, url: origin }]);
+  await db`INSERT INTO nebula_promotion_runs (id, status) VALUES ('office-fixture', 'RUNNING')`;
+  await db`CREATE TABLE public.nebula_promotion_checks (run_id text, store text, status text,
+    deal_count integer, item_code text, barcode text, checked_at timestamptz)`;
+  await db`INSERT INTO nebula_promotion_checks VALUES
+    ('office-fixture', 'Hounslow', 'FAILED', 0, '10001', '5901234560001', now())`;
+  await page.goto("/active-promotions");
+  await expect(page.getByRole("heading", { name: "Failed Promotion Checks" })).toBeVisible();
+  await expect(page.getByText("1 failed", { exact: true })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /Retry Failed Checks/ })).toBeDisabled();
+  await page.getByRole("button", { name: "Promotion observations and Excel export" }).click();
+  await expect(page.getByRole("link", { name: "Download Excel" })).toBeVisible();
+});
+
 test("deduplicates recovery requests and revokes other sessions", async ({ request }) => {
   const session = await account("recover.fixture", "store_manager");
   for (const username of ["recover.fixture", "unknown.fixture", "recover.fixture"]) {

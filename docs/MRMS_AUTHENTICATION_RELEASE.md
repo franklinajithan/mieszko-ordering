@@ -29,7 +29,7 @@ The Roles and permissions screen edits grants for the four database-scoped modul
 | Ordering, catalogue, promotion drafts, sales and stock records | MRMS database copy. Data freshness depends on the office integration. |
 | Daily and weekly archive files and Item Sales Enquiry files | Existing archive settings. Check whether each configured path refers to a copied or shared archive during office qualification. |
 | Promotion extraction status/history | Records visible to the MRMS database. An isolated copy alone does not establish live worker data. |
-| ADM Ordering, Till Receive and server-local promotion retry tools | The installed source requires review and merge. The deployment reports missing routes and unreconciled source before migrations or activation. |
+| ADM Ordering, Till Receive and promotion monitoring | The MRMS copy holds ADM and promotion rows. Till Receive and report download status read the existing office state and archive paths. |
 | Worker execution from MRMS | Requires a separate scoped worker integration and office verification. |
 
 Apply the following to the MRMS copy in dependency order. The authentication deployment uses schema markers for prerequisites and applies the final migration in the same transaction. It grants the configured MRMS application role access inside the isolated schemas.
@@ -42,8 +42,9 @@ Apply the following to the MRMS copy in dependency order. The authentication dep
 6. `2026-12-03-mrms-invoices.sql`
 7. `2026-12-03-mrms-invoice-reviews.sql`
 8. `2026-12-03-mrms-authentication-hardening.sql`
+9. `2026-12-03-mrms-office-compatibility.sql`
 
-The final migration extends the identity schema in place and preserves existing users, assignments, sessions and audit rows. It replaces the permission action check with a wider vocabulary and updates the existing store-access function under the same signature. The disposable Playwright database applies the release migration twice.
+The authentication migration extends the identity schema in place and preserves existing users, assignments, sessions and audit rows. It replaces the permission action check with a wider vocabulary and updates the existing store-access function under the same signature. The disposable Playwright database applies the authentication and office migrations twice.
 
 ## Office deployment
 
@@ -51,7 +52,7 @@ The confirmed MRMS Nginx configuration is `/etc/nginx/conf.d/mrms-v2-8444.conf`.
 
 Run `Export-MRMS-OfficeCompatibility.ps1` from Windows on the office network. It compares the installed application with the tested commit in `/home/backend/mrms-auth-release-20261203-164900`. Review the resulting ZIP and its manifest before supplying it for the compatibility merge. The export uses an allowlist of source formats, excludes runtime files and lists candidates withheld by its credential and data checks.
 
-Deployment remains gated until the reviewed release contains all 22 required office routes. Review each difference against the installed source before recording its installed and merged SHA-256 hashes in `deploy/mrms-office-review.json`. The staged verification checks these pairs and stops on an unexpected file, route or change. Source belonging to the existing installation stays available in its backup. Legacy routes require Super Admin authorization. Verify each control against its handler and retain the prohibition on production worker execution, scheduling and retries.
+The reviewed release includes all 22 office routes. The compatibility check matches reviewed source differences against `deploy/mrms-office-review.json` before activation. MRMS retains the verified password field component for the one file withheld from the export. The installed password field and the legacy downloader worker launcher stay available in the private application backup. Office routes, archives and downloads require a permanent Super Admin session. Production report runs, Till Receive schedule changes and runs, and promotion retry writes are disabled. Active Promotions retains office progress and failed-check totals alongside the promotion observations and Excel export view.
 
 The Ubuntu script backs up the MRMS application and database, then checks out the pinned release into a separate staging directory. It runs TypeScript, automated tests and the production build before applying the MRMS migrations. It retains the existing Next.js production environment files and the configured archive locations. The staging process binds to a separate loopback port. After a Super Admin sign-in, the script checks the application on port 3200 and prompts for the existing Basic Authentication credentials to check HTTPS on port 8444. The original site's backend listener process and the production promotion run are checked before and after activation. Only the MRMS website is restarted. Nginx is reloaded for the MRMS proxy change.
 
