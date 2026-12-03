@@ -31,12 +31,13 @@ jobs:
           --health-retries 10
     env:
       PGHOST: 127.0.0.1
-      PGPORT: ${{ job.services.postgres.ports[5432] }}
       PGUSER: postgres
       PGDATABASE: mrms_ci
     steps:
       - uses: actions/checkout@v4
       - name: Verify idempotent identity migration and store constraints
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: |
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE TABLE public.stores (id integer PRIMARY KEY);
