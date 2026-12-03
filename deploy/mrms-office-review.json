@@ -24,6 +24,10 @@
       "installed_sha256": "543ca064ce04cbfa7a085a074b742edb1f78807cb686a5b9a909f7da6ff79070",
       "release_sha256": "e151effe095d4ba07cab79d36cb4bbadaa32cb26f9fc8bb147b012fac8cce93f"
     },
+    "src/app/active-promotions/workspace.tsx": {
+      "installed_sha256": "01c8b6eb003cf46b3b34cf86bd5146d5274a210c8096bb796db4cfc0d4aa3925",
+      "release_sha256": "83948d6cb4aa062ba415dd38014d5f4b3e4b930f65a01bdc16964cf9f5c373a8"
+    },
     "src/app/adm-order/adm-order-form.tsx": {
       "installed_sha256": "f30120ea17b14cb7f3c31b1e8f68feb30f9399822ac62939c621b62be1f6992b",
       "release_sha256": "f30120ea17b14cb7f3c31b1e8f68feb30f9399822ac62939c621b62be1f6992b"
