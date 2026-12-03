@@ -2,6 +2,8 @@
 
 The integration branch is under development. The office client currently implements read-only Inspect and Status modes. An approved release and deployment cutover remain pending.
 
+The [development manifest](release-manifest.json) identifies the application commit and verification runs for this checkpoint. Production eligibility remains false until the office compatibility and release acceptance checks pass.
+
 From Windows on the office network, run the client from a trusted checkout with OpenSSH access. Replace the example SSH alias with the office server's configured alias or SSH login and hostname. SSH verifies the previously trusted host key.
 
 ```powershell

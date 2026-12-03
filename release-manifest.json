@@ -1,0 +1,37 @@
+{
+  "releaseVersion": "2.0.0-development",
+  "gitCommit": "da9b4721dae344d29a88b563a7e4e4d4617cad82",
+  "approval": "pending",
+  "productionEligible": false,
+  "runtimeUsedInCI": {
+    "node": "22",
+    "python": "3.12",
+    "postgresql": "16",
+    "nodeDependencies": "package-lock.json",
+    "pythonDependencies": "automation/requirements.txt"
+  },
+  "newMigrationVersions": [
+    "migrations/manual/2026-12-03-mrms-identity.sql",
+    "migrations/manual/2026-12-03-mrms-store-authorization.sql"
+  ],
+  "verification": {
+    "dependencyHardening": {
+      "status": "passed",
+      "branchCommit": "d19e3f249f06fd39f21c92da5cb696a9e5d72e11",
+      "workflowRun": 47072959991
+    },
+    "identityAndStorePermissions": {
+      "status": "passed",
+      "workflowRun": 47073204140
+    },
+    "officeCompatibility": {
+      "status": "unverified",
+      "required": [
+        "Compare production-only source, routes and migrations",
+        "Verify workers, API consumers and reverse proxy behavior",
+        "Identify persistent data, images, reports and checkpoints",
+        "Qualify authenticated staging and rollback"
+      ]
+    }
+  }
+}

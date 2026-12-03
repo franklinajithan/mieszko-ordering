@@ -11,3 +11,5 @@
 - Added decimal-safe unit purchase cost and VAT-exclusive margin calculations with explicit handling of missing values.
 - Added a database permission check for active sessions, assigned stores, and explicit grants and denials.
 - Repaired browser regression fixtures for the existing order, Book Stock, and partial CRM report workflows.
+- Remediated the production dependency audit findings, retained legacy XLS support, and verified the upgraded dependencies with the system test suite.
+- Recorded dependency and migration verification in the development release manifest and documented rollback qualification.
