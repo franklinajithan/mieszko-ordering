@@ -64,9 +64,10 @@ for (const source of Object.keys(tables) as Feed[])
     request,
     page,
   }) => {
-    const first = await attempt(source);
+    const [{ day }] = await sql<{ day: string }[]>`SELECT ((now() AT TIME ZONE 'Europe/London')::date - 1)::text AS day`;
+    const first = await attempt(source, day);
     expect(first.result).toMatchObject({ status: "partial", saved: 1 });
-    expect(await quantities(source)).toEqual([
+    expect(await quantities(source, day)).toEqual([
       { store_product_id: 11, quantity: "4.0000" },
     ]);
     const [audit] =
@@ -97,7 +98,7 @@ for (const source of Object.keys(tables) as Feed[])
       data: {
         storeIds: [1],
         supplierIds: [1],
-        comparisonPeriods: [{ startDate: "2026-10-15", endDate: "2026-10-15" }],
+        comparisonPeriods: [{ startDate: day, endDate: day }],
         includeRtc: true,
         includeWastage: true,
         includeBookStock: false,
@@ -180,7 +181,7 @@ for (const source of Object.keys(tables) as Feed[])
       );
     await correct("UNKNOWN-1", "10002");
     expect(run()).toContain("partial (retained validated report)");
-    expect(await quantities(source)).toEqual([
+    expect(await quantities(source, day)).toEqual([
       { store_product_id: 11, quantity: "4.0000" },
       { store_product_id: 12, quantity: "2.0000" },
     ]);
@@ -190,7 +191,7 @@ for (const source of Object.keys(tables) as Feed[])
     ).toHaveLength(0);
     await correct("UNKNOWN-2", "10001");
     expect(run()).toContain("success (retained validated report)");
-    expect(await quantities(source)).toEqual([
+    expect(await quantities(source, day)).toEqual([
       { store_product_id: 11, quantity: "7.0000" },
       { store_product_id: 12, quantity: "2.0000" },
     ]);

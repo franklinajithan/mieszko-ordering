@@ -29,7 +29,7 @@ test('browser: dashboard, live editing, supplier Excel and history',async({page,
   const downloadEvent=page.waitForEvent('download');await panel.getByRole('button',{name:'Download',exact:true}).click();const download=await downloadEvent;
   const file=await download.path();expect(file).not.toBeNull();const book=new ExcelJS.Workbook();await book.xlsx.readFile(file!);
   expect(book.worksheets[0].getRow(5).getCell(4).value).toBe(13);expect(book.worksheets[0].getRow(5).getCell(5).value).toBe(1.1);
-  await page.getByRole('link',{name:'Order History',exact:true}).click();
+  await page.getByRole('navigation',{name:'Main navigation'}).getByRole('link',{name:'Order History',exact:true}).click();
   await expect(page.getByRole('heading',{name:'Order history',exact:true})).toBeVisible();
   await page.getByRole('link',{name:'Reopen / export'}).first().click();await expect(page.getByRole('textbox',{name:'Order quantity for MLEKPOL Milk 1L at Hounslow'})).toHaveValue('13.0000');
   expect(errors).toEqual([]);
@@ -51,6 +51,7 @@ test('browser: Generate Order form saves current edits before workbook export',a
 });
 
 test('browser: manually queue Book Stock, run fixture downloader and worker, observe success',async({page,request})=>{
+  await sql`INSERT INTO store_crm_settings (store_id, crm_url) VALUES (1, 'https://fixture.invalid/')`;
   await page.goto('/book-stock');const monitor=page.getByRole('region',{name:'Live data import monitoring'});
   await expect(monitor.getByRole('button',{name:'Refresh book stock'}).first()).toBeVisible();
   const hounslow=monitor.locator('tr').filter({hasText:'Hounslow'});
@@ -77,7 +78,7 @@ test('browser: dashboard totals, freshness warnings and all primary screens rend
  for(const [label,value] of [['Active stores','7'],['Active products','3'],['Normal Sales units','300'],['RTC Sales units','7'],['Wastage units','3']]){
   await expect(overview.getByText(label,{exact:true}).locator('..').getByText(value,{exact:true})).toBeVisible();
  }
- await expect(page.getByText('Last success older than 36 hours',{exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'Live data import monitoring'}).getByText('Report date is out of date',{exact:true}).first()).toBeVisible();
  await expect(page.getByText('No successful worker import recorded',{exact:true}).first()).toBeVisible();
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  for(const route of ['/products','/stores','/departments','/daily-sales','/rtc','/wastage','/supplier-prices','/supplier-codes','/book-stock','/orders','/order-sheet']){
