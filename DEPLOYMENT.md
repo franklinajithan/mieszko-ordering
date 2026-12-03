@@ -14,6 +14,8 @@ To query the existing web service and loopback readiness:
 .\deploy\Mieszko-Deploy.ps1 -Mode Status -Target mieszko-office
 ```
 
+The standalone `deploy/health-check.sh` checks that the current loopback `/setup` route returns HTTP 200. Release qualification still needs to cover database readiness, authenticated routes, HTTPS proxy behavior and background consumers.
+
 Inspect reports local Git changes, route and migration paths, service state, dependency versions and available catalog metadata. It runs entirely through SSH and does not create a remote report file. Keep inventory output within the office network. Check any PostgreSQL section marked unavailable using the existing local libpq configuration. The script samples persistent directories and process executable names. Confirm actual worker ownership, persistent mounts, backup locations and external consumers before approving deployment.
 
 The compatibility decision requires reviewing the office inventory against the [integration baseline](docs/MRMS_INTEGRATION_BASELINE.md) and the [authentication consumer inventory](docs/MRMS_AUTHENTICATION_INVENTORY.md). The identity migration is additive and has its own isolated migration check. Its presence on GitHub does not authorize applying it to production.
