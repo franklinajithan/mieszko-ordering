@@ -201,9 +201,10 @@ def main():
     parser.add_argument("--search-timeout", type=int, default=20)
     parser.add_argument("--mrms-web", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--schedule-status", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     mrms = os.environ.get("MRMS_AUTH_ENFORCE") == "1"
-    if (args.mrms_web or args.resume) and not mrms:
+    if (args.mrms_web or args.resume or args.schedule_status) and not mrms:
         parser.error("MRMS mode requires the isolated deployment")
     if not 5 <= args.search_timeout <= 120:
         parser.error("Search timeout must be between 5 and 120 seconds")
@@ -227,7 +228,7 @@ def main():
             parser.error("MRMS promotion worker requires the isolated database")
         if not db.execute("SELECT pg_try_advisory_lock(%s)", (WORKER_LOCK,)).fetchone()[0]:
             print("busy" if args.mrms_web else "Promotion extraction already running", flush=True)
-            return
+            return 75 if args.schedule_status else None
         if mrms:
             current = db.execute(
                 "SELECT id, stop_requested FROM promotion_extraction_runs WHERE state='running'"
@@ -236,12 +237,12 @@ def main():
                 return
             if current and ((current[1] or args.mrms_web) and not args.resume):
                 print("busy" if args.mrms_web else "Extraction is paused", flush=True)
-                return
+                return 75 if args.schedule_status else None
             if current and args.resume:
                 db.execute("UPDATE promotion_extraction_runs SET stop_requested=false WHERE id=%s", (current[0],))
         run = open_run(db, config, args.scheduled, args.retry_run, shops=shops, worker_limit=args.workers)
         if run is None:
-            return
+            return 75 if args.schedule_status else None
         if args.mrms_web:
             print("ready", flush=True)
         run_shops = tuple(row[0] for row in db.execute(
@@ -256,7 +257,7 @@ def main():
             done.set()
         if stop.is_set():
             print("Promotion extraction stopped; pending checks are available to resume")
-            return
+            return 75 if args.schedule_status else None
         db.execute(
             """UPDATE promotion_extraction_runs SET finished_at=now(), state=CASE WHEN EXISTS (
                  SELECT 1 FROM promotion_extraction_stores WHERE run_id=%s AND state='partial'
@@ -265,4 +266,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

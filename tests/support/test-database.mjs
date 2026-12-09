@@ -28,6 +28,7 @@ const office = await readFile('migrations/manual/2026-12-03-mrms-office-compatib
 await db.exec(office);
 await db.exec(office);
 await db.exec(await readFile('migrations/manual/2026-12-09-mrms-promotion-control.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-09-mrms-schedules.sql','utf8'));
 await db.exec(await readFile('tests/fixtures/seven-stores.sql','utf8'));
 const server=new PGLiteSocketServer({db,host:'127.0.0.1',port:55432,maxConnections:20});
 await server.start();

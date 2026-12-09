@@ -56,6 +56,14 @@ The reviewed release includes all 22 office routes. The compatibility check matc
 
 The Ubuntu script backs up the MRMS application and database, then checks out the pinned release into a separate staging directory. It runs TypeScript, automated tests and the production build before applying the MRMS migrations. It retains the existing Next.js production environment files and the configured archive locations. The staging process binds to a separate loopback port. After a Super Admin sign-in, the script checks the application on port 3200 and prompts for the existing Basic Authentication credentials to check HTTPS on port 8444. The original site's backend listener process and the production promotion run are checked before and after activation. Only the MRMS website is restarted. Nginx is reloaded for the MRMS proxy change.
 
+### Automation control centre
+
+Open **CRM & Automation → Automation Control Centre**. The schedule switch is independent of **Run now**. Switching a schedule off or changing its time cancels regular runs that are still queued. Existing live runs finish in their own worker. The CRM schedule queues yesterday's files. Import progress and retry results are tracked in **Store CRM & Downloads** and **Download Queue**. Till Receive retains its separate shared schedule and its preview and confirmation controls in the Till Receive view.
+
+For schedules controlled by this screen, install `deploy/mrms-automation/mieszko-mrms-scheduler.service` and set `MRMS_SCHEDULER_JOBS=crm,promotions,weekly-wastage` in the protected `/etc/mieszko-mrms-auth/scheduler.env`. List only the configured workers. The service loads the dedicated MRMS runtime profile; the promotion job also needs the promotion config and login environment described below. The CRM processing service must continue running to consume the enqueued files.
+
+Stop and disable the matching **MRMS** legacy timers before starting the control centre scheduler: `mieszko-mrms-movement-enqueue.timer`, `mieszko-mrms-promotion-extraction.timer`, and `mieszko-mrms-weekly-wastage.timer`. Each schedule starts off. Once the dashboard shows the scheduler online and the job ready, select its London time, save the schedule, and confirm a run in the history. After a restart it can catch up a due slot from the same London day. Long-running tasks use their existing job status and their own locks.
+
 ### Office automation setup
 
 Prepare the Python and Chromium runtime in the MRMS application with `bash automation/setup-linux-worker.sh`. Keep the MRMS worker connection and CRM login code in its own mode-0600 `automation/env.local.json`. The JSON accepts `DATABASE_URL` and `MIESZKO_CRM_LOGIN_CODE`. Run every office qualification against the MRMS database and confirm the store mapping and format for each feed.

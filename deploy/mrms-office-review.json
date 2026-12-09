@@ -238,7 +238,7 @@
     },
     "src/components/layout/navigation.ts": {
       "installed_sha256": "ed055fc288fc59e3b3101839873a039b4c47acade272ce6465a6ae8e49fdb2e8",
-      "release_sha256": "60fa5ac2ff4e726329aebc526cd437ec85912237dfc1d1f95f144ba01b5b45c3"
+      "release_sha256": "b14fc542311f3be524b125e6c1fa8403437d49d53de105a2aad4faee3e8ef5a4"
     },
     "src/components/layout/sidebar-nav.tsx": {
       "installed_sha256": "b95471fa58fd4f8156054ca0f5c876392abbba801b794ea75101b2d93f4c87f8",

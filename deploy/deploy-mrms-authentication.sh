@@ -314,7 +314,7 @@ apply_if_missing() {
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-authentication-hardening.sql
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-office-compatibility.sql
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-01-promotion-extraction.sql
-  cat migrations/manual/2026-12-09-mrms-promotion-control.sql
+  cat migrations/manual/2026-12-09-mrms-promotion-control.sql migrations/manual/2026-12-09-mrms-schedules.sql
   cat <<'SQL'
 GRANT SELECT, INSERT, UPDATE ON public.adm_orders, public.adm_shop_assortments,
   public.adm_shop_catalogs, public.promotion_bulk_data TO :"app_role";
@@ -330,6 +330,10 @@ FROM (
 ) tables
 WHERE relation IS NOT NULL
 \gexec
+GRANT SELECT, UPDATE ON public.mrms_schedules TO :"app_role";
+GRANT SELECT, INSERT, UPDATE ON public.mrms_schedule_runs TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mrms_scheduler_status TO :"app_role";
+GRANT USAGE ON SEQUENCE public.mrms_schedule_runs_id_seq TO :"app_role";
 GRANT USAGE ON SCHEMA mrms_identity, mrms_delivery, mrms_invoice TO :"app_role";
 GRANT SELECT, INSERT, UPDATE ON mrms_identity.users, mrms_identity.sessions,
   mrms_identity.password_reset_requests, mrms_identity.navigation_preferences TO :"app_role";
