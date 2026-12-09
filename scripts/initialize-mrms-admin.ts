@@ -8,14 +8,20 @@ async function initialize(): Promise<void> {
   if (mode !== "bootstrap" && mode !== "--recover") throw new Error("Unknown mode");
   for (const path of [".env.production.local", ".env.local", ".env.production", ".env"]) config({ path, quiet: true });
   const input = readFileSync(0);
-  const [rawUsername, rawName, password, extra] = input.toString("utf8").split("\0");
+  const [rawUsername = "", rawName, password = "", extra] = input.toString("utf8").split("\0");
   input.fill(0);
   const username = rawUsername.trim().toLowerCase();
-  const displayName = rawName?.trim();
-  if (extra !== undefined || !/^[a-z0-9][a-z0-9_.-]{2,63}$/.test(username) ||
-    !displayName || displayName.length > 160 || !password || !validateNewPassword(password)) {
-    process.stderr.write("Enter a valid username, display name, and a password of at least 15 characters and at most 256 UTF-8 bytes.\n");
-    process.exitCode = 1;
+  const displayName = rawName?.trim() ?? "";
+  const validationError = extra !== undefined || !/^[a-z0-9][a-z0-9_.-]{2,63}$/.test(username)
+    ? "Use a username with 3–64 letters, numbers, dots, underscores or hyphens, starting with a letter or number."
+    : !displayName || displayName.length > 160
+      ? "Enter a display name of 1–160 characters."
+      : !password || !validateNewPassword(password)
+        ? "Choose a password of at least 15 characters and at most 256 UTF-8 bytes."
+        : null;
+  if (validationError) {
+    process.stderr.write(validationError + "\n");
+    process.exitCode = 2;
     return;
   }
 

@@ -10,7 +10,7 @@
     },
     "scripts/initialize-mrms-admin.ts": {
       "installed_sha256": "562433e6d904dd0c61451b088a204364e04459e8fe481fe9b8c7df08a6eabcea",
-      "release_sha256": "6537203e75d71af12bdff8f4066b2bb4c6efaafb0724631979edc182593bcab0"
+      "release_sha256": "e12efbf028a374272f5b96e269a89beac66a9d56737d3f523376ef82b5b17282"
     },
     "src/app/account/page.tsx": {
       "installed_sha256": "28b437a981fed177de6f2ac1a6fb0f0732f0d3cfaa261c83d4bf145f67b9cf51",
