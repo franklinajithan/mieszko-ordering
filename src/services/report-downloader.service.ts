@@ -1,9 +1,12 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 import { report6Id } from "@/lib/item-sales-enquiry";
-import type { DownloadJob } from "@/lib/report-downloader";
+import { reportNames, type DownloadJob, type DownloadPlan } from "@/lib/report-downloader";
+import { mrmsReportPathsAllowed } from "@/lib/mrms-automation";
+import { launchOfficeReport, report6Config } from "@/services/item-sales-enquiry.service";
 
 export const downloadHeaders = { "Cache-Control": "private, no-store" };
 async function jobRoot() {
@@ -58,6 +61,30 @@ export async function recentDownloaderJobs() {
   return jobs.filter(job => job !== null).sort((a, b) => b.startedAt - a.startedAt).slice(0, 15).map(job => ({
     id: job.id, startedAt: job.startedAt, state: job.state, total: job.reports.length,
   }));
+}
+
+function configuredWorker() {
+  const fallback = report6Config();
+  const worker = process.env.REPORT_DOWNLOADER_WORKER_DIRECTORY ?? fallback?.worker;
+  const archive = process.env.REPORT_DOWNLOADER_ARCHIVE_DIRECTORY ?? fallback?.archive;
+  return worker && archive && path.isAbsolute(worker) && path.isAbsolute(archive) ? { worker, archive } : null;
+}
+
+export async function downloaderExecutionEnabled() {
+  const config = configuredWorker();
+  return Boolean(config && await mrmsReportPathsAllowed(config.worker, config.archive));
+}
+
+export async function launchDownloader(plan: DownloadPlan) {
+  const config = configuredWorker();
+  if (!config || !await mrmsReportPathsAllowed(config.worker, config.archive)) {
+    return { status: "unavailable" as const };
+  }
+  const id = randomUUID();
+  const ranges = [...new Map(plan.ranges.map(row => [`${row.report}/${row.start}/${row.end}`, row])).values()];
+  const reports = [...new Set(plan.stores)].flatMap(store => Object.keys(reportNames).flatMap(report =>
+    ranges.filter(row => row.report === report).map(row => ({ ...row, store, state: "waiting", message: "" }))));
+  return { ...await launchOfficeReport(config, "report_downloader.py", { id, reports }), id };
 }
 
 export async function openDownloaderZip(id: string) {

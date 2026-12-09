@@ -1,0 +1,14 @@
+[Unit]
+Description=MRMS weekly wastage workbooks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=backend
+WorkingDirectory=/home/backend/mieszko-mrms-v2
+Environment=MRMS_AUTH_ENFORCE=1
+ExecStart=/home/backend/mieszko-mrms-v2/.worker-runtime/venv/bin/python -u /home/backend/mieszko-mrms-v2/automation/weekly_wastage_job.py --output /home/backend/.mieszko-mrms-automation/weekly-wastage
+TimeoutStartSec=18h
+UMask=0077
+NoNewPrivileges=true

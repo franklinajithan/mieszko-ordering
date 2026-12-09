@@ -197,6 +197,18 @@ for filename in .env .env.local .env.production .env.production.local; do
     install -m 0600 -- "$app/$filename" "$stage/$filename"
   fi
 done
+# Separate MRMS automation uses an app-local profile and Python environment.
+# Preserve them across releases without consuming production worker files.
+for filename in automation/config.local.json automation/env.local.json; do
+  if [[ -e "$app/$filename" || -L "$app/$filename" ]]; then
+    [[ -f "$app/$filename" && ! -L "$app/$filename" && ! -e "$stage/$filename" ]]
+    install -m 0600 -- "$app/$filename" "$stage/$filename"
+  fi
+done
+if [[ -e "$app/.worker-runtime" || -L "$app/.worker-runtime" ]]; then
+  [[ -d "$app/.worker-runtime" && ! -L "$app/.worker-runtime" && ! -e "$stage/.worker-runtime" ]]
+  cp -a -- "$app/.worker-runtime" "$stage/.worker-runtime"
+fi
 # Preserve archive paths set by the current service process, including values
 # supplied by an existing launch wrapper. Only these read-only settings are carried.
 archive_settings=(
@@ -301,10 +313,16 @@ apply_if_missing() {
   apply_if_missing "SELECT to_regclass('mrms_invoice.reviews') IS NOT NULL" invoice-reviews
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-authentication-hardening.sql
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-office-compatibility.sql
+  sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-01-promotion-extraction.sql
+  cat migrations/manual/2026-12-09-mrms-promotion-control.sql
   cat <<'SQL'
 GRANT SELECT, INSERT, UPDATE ON public.adm_orders, public.adm_shop_assortments,
   public.adm_shop_catalogs, public.promotion_bulk_data TO :"app_role";
 GRANT SELECT ON public.nebula_promotion_runs, public.nebula_promotion_deals TO :"app_role";
+GRANT SELECT, INSERT, UPDATE ON public.promotion_extraction_runs, public.promotion_extraction_stores,
+  public.promotion_extraction_checks, public.promotion_extraction_observations TO :"app_role";
+GRANT USAGE ON SEQUENCE public.promotion_extraction_runs_id_seq, public.promotion_extraction_checks_id_seq,
+  public.promotion_extraction_observations_id_seq TO :"app_role";
 SELECT format('GRANT SELECT ON TABLE %s TO %I', relation, :'app_role')
 FROM (
   SELECT to_regclass('public.nebula_promotion_checks') AS relation

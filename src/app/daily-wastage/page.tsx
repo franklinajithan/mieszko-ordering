@@ -24,7 +24,7 @@ export default async function DailyWastagePage({
       <section className="max-w-4xl space-y-4">
         <ReportDate key={date} date={date} />
         {archive.state === "ready" && (
-          <WastageActions key={date} date={date} files={files} manual={manualWastageEnabled()} />
+          <WastageActions key={date} date={date} files={files} manual={await manualWastageEnabled()} />
         )}
         {query.date !== undefined && !selected.success && (
           <p role="alert" className="text-sm text-red-800">Invalid report date. Showing yesterday’s files.</p>

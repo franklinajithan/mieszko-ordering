@@ -1,5 +1,7 @@
 import "server-only";
 
+import { mrmsReportPathsAllowed } from "@/lib/mrms-automation";
+
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
 import { access, open, readdir, readFile, realpath } from "node:fs/promises";
@@ -95,6 +97,12 @@ export async function openWeeklyWastageZip(week: string) {
   }
 }
 
+export async function weeklyWastageExecutionEnabled() {
+  const root = reportsRoot();
+  const worker = process.env.WEEKLY_WASTAGE_WORKER_DIRECTORY || process.cwd();
+  return Boolean(root && await mrmsReportPathsAllowed(worker, root));
+}
+
 export async function redownloadWeeklyWastage(week: string) {
   if (!date.safeParse(week).success || new Date(week).getUTCDay() !== 1 || addDaysIso(week, 6) >= todayIso()) {
     return "invalid";
@@ -112,6 +120,7 @@ export async function redownloadWeeklyWastage(week: string) {
   try {
     app = process.env.WEEKLY_WASTAGE_WORKER_DIRECTORY || await realpath(".");
     if (!path.isAbsolute(app)) return "runtime_missing";
+    if (!await mrmsReportPathsAllowed(app, root)) return "archive_readonly";
   } catch {
     return "runtime_missing";
   }

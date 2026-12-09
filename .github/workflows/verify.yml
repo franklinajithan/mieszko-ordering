@@ -34,6 +34,10 @@ jobs:
         env:
           MRMS_TEST_ENFORCE: '1'
           MRMS_TEST_HTTPS: '1'
+      - run: npm run test:system -- mrms-automation
+        env:
+          MRMS_TEST_ENFORCE: '1'
+          MRMS_TEST_AUTOMATION: '1'
   dependency-audit:
     runs-on: ubuntu-latest
     permissions:

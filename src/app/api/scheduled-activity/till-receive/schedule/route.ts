@@ -1,6 +1,9 @@
-import { guardApi, disabledOfficeAction } from "@/lib/auth/access";
+import { guardApi } from "@/lib/auth/access";
+import { randomUUID } from "node:crypto";
+import { tillReceiveDirectory, tillReceiveSelection } from "@/services/till-receive.service";
+import { z } from "zod";
 import { NextResponse } from "next/server";
-import { readFile } from "node:fs/promises";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -25,4 +28,27 @@ async function load() {
 async function handleGET() { return NextResponse.json(await load()); }
 
 export const GET = guardApi(async (_request: Request) => handleGET());
-export const PUT = guardApi(disabledOfficeAction);
+const input = z.object({
+  frequency: z.enum(["1h", "2h", "12h", "nightly"]),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+  stores: tillReceiveSelection,
+  paused: z.boolean(),
+});
+
+export const PUT = guardApi(async request => {
+  const parsed = input.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Choose a valid time and at least one store." }, { status: 400 });
+  const directory = await tillReceiveDirectory();
+  if (!directory) return NextResponse.json({ error: "Schedule storage is unavailable." }, { status: 503 });
+  const schedule = { ...parsed.data, updatedAt: new Date().toISOString() };
+  const temporary = path.join(directory, `.schedule-${randomUUID()}.tmp`);
+  try {
+    await writeFile(temporary, JSON.stringify(schedule), { flag: "wx", mode: 0o600 });
+    await rename(temporary, path.join(directory, "schedule.json"));
+    return NextResponse.json(schedule);
+  } catch {
+    return NextResponse.json({ error: "Could not save the schedule." }, { status: 503 });
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+});

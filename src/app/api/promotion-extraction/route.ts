@@ -1,4 +1,7 @@
 import { guardApi } from "@/lib/auth/access";
+import path from "node:path";
+import { z } from "zod";
+import { launchAutomationWorker, mrmsAutomationEnabled } from "@/lib/mrms-automation";
 import ExcelJS from 'exceljs';
 import { sql } from 'drizzle-orm';
 import { db } from '@/db';
@@ -35,6 +38,7 @@ async function handleGet(request: Request) {
           WHERE ${run ? sql`id=${run}::bigint` : sql`true`} ORDER BY id DESC LIMIT ${params.get('latest') === '1' ? 1 : 20}
         )
         SELECT r.id::text,r.retry_of::text,r.worker_limit,r.trigger_type,r.state,r.started_at,r.finished_at,r.heartbeat_at,
+          COALESCE((to_jsonb(r)->>'stop_requested')::boolean,false) AS stop_requested,
           (SELECT jsonb_agg(to_jsonb(progress) ORDER BY progress.position) FROM (
             SELECT s.shop,s.position,s.state,s.started_at,s.heartbeat_at,s.planned,s.checked,s.observed,s.failed,s.unverified,s.deals,
               last_check.item_code,last_check.barcode,last_check.product_name,last_check.error
@@ -47,7 +51,7 @@ async function handleGet(request: Request) {
           ) progress) AS stores
         FROM recent r ORDER BY r.id DESC
       `);
-      return Response.json({ rows: runs });
+      return Response.json({ rows: runs, automationEnabled: mrmsAutomationEnabled("promotion-worker") });
     }
     if (view === 'checks') {
       if (!run) return Response.json({ error: 'Choose an extraction run' }, { status: 400 });
@@ -227,3 +231,41 @@ function compare(row: Record<string, unknown>) {
 }
 
 export const GET = guardApi(handleGet);
+
+const extractionShops = z.array(z.enum(["Hounslow", "Streatham", "Gravesend", "Watford", "East Ham", "Hayes", "Perivale"]))
+  .min(1).max(7).refine(stores => new Set(stores).size === stores.length);
+const workerCount = z.number().int().min(1).max(7);
+const extractionCommand = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start"), shops: extractionShops, workers: workerCount }),
+  z.object({ action: z.literal("resume"), workers: workerCount }),
+  z.object({ action: z.literal("retry"), shops: extractionShops, workers: workerCount, run: z.string().regex(/^\d{1,18}$/) }),
+  z.object({ action: z.literal("stop"), run: z.string().regex(/^\d{1,18}$/) }),
+]);
+
+export const POST = guardApi(async request => {
+  const parsed = extractionCommand.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: "Choose a supported extraction action." }, { status: 400 });
+  const data = parsed.data;
+  if (data.action === "stop") {
+    const [row] = await db.execute(sql`
+      UPDATE promotion_extraction_runs SET stop_requested=true
+      WHERE id=${data.run}::bigint AND state='running' RETURNING id
+    `);
+    return row
+      ? Response.json({ stopping: true }, { status: 202 })
+      : Response.json({ error: "The selected run has already finished." }, { status: 409 });
+  }
+
+  const config = process.env.PROMOTION_EXTRACTION_CONFIG;
+  if (!config || !path.isAbsolute(config) || process.env.PROMOTION_EXTRACTION_ENABLED !== "1") {
+    return Response.json({ error: "The MRMS promotion worker configuration is unavailable." }, { status: 503 });
+  }
+  const args = ["-m", "automation.promotion_extraction.worker", "--mrms-web", "--workers", String(data.workers)];
+  if (data.action === "resume") args.push("--resume");
+  if (data.action === "retry") args.push("--retry-run", data.run);
+  if (data.action !== "resume") args.push(...data.shops.flatMap(shop => ["--store", shop]));
+  const status = await launchAutomationWorker(path.join(process.cwd(), ".worker-runtime/venv/bin/python"), args, { timeout: 45_000 });
+  if (status === "ready") return Response.json({ started: true }, { status: 202 });
+  if (status === "busy") return Response.json({ error: "An extraction is active or has a checkpoint to resume." }, { status: 409 });
+  return Response.json({ error: "The MRMS promotion worker did not start. Check the selected run and worker configuration." }, { status: 503 });
+});

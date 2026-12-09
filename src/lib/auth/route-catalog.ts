@@ -58,24 +58,24 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/promotion-bulk-data": { module: "promotion_posters", methods: { GET: "view", POST: "import" } },
   "/api/reports/downloader/[id]": { module: "report_downloader", methods: { GET: "view" } },
   "/api/reports/downloader/[id]/zip": { module: "report_downloader", methods: { GET: "export" } },
-  "/api/reports/downloader": { module: "report_downloader", methods: { GET: "view", POST: "disabled" } },
+  "/api/reports/downloader": { module: "report_downloader", methods: { GET: "view", POST: "report-worker" } },
   "/api/sales-report/[date]": { module: "sales", methods: { GET: "export" } },
   "/api/sales-report": { module: "sales", methods: { GET: "view" } },
-  "/api/sales-report/run": { module: "sales", methods: { GET: "view", POST: "disabled" } },
-  "/api/scheduled-activity/till-receive/manual": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
-  "/api/scheduled-activity/till-receive": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
-  "/api/scheduled-activity/till-receive/schedule": { module: "scheduling", methods: { GET: "view", PUT: "disabled" } },
+  "/api/sales-report/run": { module: "sales", methods: { GET: "view", POST: "sales-report-worker" } },
+  "/api/scheduled-activity/till-receive/manual": { module: "scheduling", methods: { GET: "view", POST: "till-receive-worker" } },
+  "/api/scheduled-activity/till-receive": { module: "scheduling", methods: { GET: "view", POST: "till-receive-worker" } },
+  "/api/scheduled-activity/till-receive/schedule": { module: "scheduling", methods: { GET: "view", PUT: "till-receive-worker" } },
   "/api/administration/audit": { module: "administration", methods: { GET: "export" } },
-  "/api/automation/coverage": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
-  "/api/automation/imports": { module: "scheduling", methods: { GET: "view", POST: "disabled" } },
-  "/api/automation/stores/[id]": { module: "scheduling", methods: { PUT: "disabled" } },
+  "/api/automation/coverage": { module: "scheduling", methods: { GET: "view", POST: "import-worker" } },
+  "/api/automation/imports": { module: "scheduling", methods: { GET: "view", POST: "import-worker" } },
+  "/api/automation/stores/[id]": { module: "scheduling", methods: { PUT: "import-worker" } },
   "/api/automation/stores": { module: "scheduling", methods: { GET: "view" } },
   "/api/daily-wastage/[date]/[storeId]": { module: "daily_wastage", methods: { GET: "view" } },
-  "/api/daily-wastage/[date]/run": { module: "daily_wastage", methods: { GET: "view", POST: "disabled" } },
-  "/api/data-operations/book-stock": { module: "office_operations", methods: { POST: "disabled" } },
+  "/api/daily-wastage/[date]/run": { module: "daily_wastage", methods: { GET: "view", POST: "report-worker" } },
+  "/api/data-operations/book-stock": { module: "office_operations", methods: { POST: "import-worker" } },
   "/api/data-operations/diagnostics": { module: "office_operations", methods: { GET: "view" } },
-  "/api/data-operations/recover": { module: "office_operations", methods: { POST: "disabled" } },
-  "/api/data-operations/retry": { module: "office_operations", methods: { POST: "disabled" } },
+  "/api/data-operations/recover": { module: "office_operations", methods: { POST: "import-worker" } },
+  "/api/data-operations/retry": { module: "office_operations", methods: { POST: "import-worker" } },
   "/api/data-operations/status": { module: "office_operations", methods: { GET: "view" } },
   "/api/data-quality/export": { module: "data_quality", methods: { GET: "export" } },
   "/api/data-quality": { module: "data_quality", methods: { GET: "view" } },
@@ -86,7 +86,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/departments/mappings/apply": { module: "departments", methods: { POST: "create" } },
   "/api/departments/mappings": { module: "departments", methods: { GET: "view", POST: "create", DELETE: "delete" } },
   "/api/departments": { module: "departments", methods: { POST: "create", GET: "view" } },
-  "/api/download-queue": { module: "downloads", methods: { GET: "view", POST: "disabled" } },
+  "/api/download-queue": { module: "downloads", methods: { GET: "view", POST: "import-worker" } },
   "/api/imports/book-stock/parse": { module: "book_stock", methods: { POST: "import" } },
   "/api/imports/book-stock": { module: "book_stock", methods: { GET: "view", DELETE: "import", POST: "import" } },
   "/api/imports/daily-sales/parse": { module: "daily_sales", methods: { POST: "import" } },
@@ -135,15 +135,15 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/products": { module: "catalogue", methods: { POST: "create", GET: "view" } },
   "/api/promotion-brands": { module: "brands", methods: { GET: "view", POST: "create" } },
   "/api/promotion-dashboard": { module: "promotions", methods: { GET: "view" } },
-  "/api/promotion-extraction": { module: "active_promotions", methods: { GET: "view" } },
+  "/api/promotion-extraction": { module: "active_promotions", methods: { GET: "view", POST: "promotion-worker" } },
   "/api/promotion-images": { module: "product_images", methods: { GET: "view", POST: "create" } },
   "/api/promotion-posters": { module: "promotion_posters", methods: { GET: "view", POST: "create" } },
   "/api/promotion-register/finalise": { module: "promotion_register", methods: { POST: "approve" } },
   "/api/promotion-register": { module: "promotion_register", methods: { GET: "view" } },
-  "/api/reports/item-sales-enquiry/[id]": { module: "item_sales_enquiry", methods: { GET: "view", POST: "disabled" } },
+  "/api/reports/item-sales-enquiry/[id]": { module: "item_sales_enquiry", methods: { GET: "view", POST: "report-worker" } },
   "/api/reports/item-sales-enquiry/archive/[date]": { module: "item_sales_enquiry", methods: { GET: "export" } },
   "/api/reports/item-sales-enquiry/files/[store]/[date]": { module: "item_sales_enquiry", methods: { GET: "export" } },
-  "/api/reports/item-sales-enquiry": { module: "item_sales_enquiry", methods: { GET: "view", POST: "disabled" } },
+  "/api/reports/item-sales-enquiry": { module: "item_sales_enquiry", methods: { GET: "view", POST: "report-worker" } },
   "/api/store-products": { module: "stores", methods: { POST: "create" } },
   "/api/stores/[id]/book-stock/latest": { module: "stores", methods: { GET: "view" } },
   "/api/stores/[id]": { module: "stores", methods: { PATCH: "edit" } },
@@ -155,7 +155,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/unmatched-products/preview/export": { module: "data_quality", methods: { GET: "export" } },
   "/api/unmatched-products/preview": { module: "data_quality", methods: { POST: "create" } },
   "/api/unmatched-products": { module: "data_quality", methods: { GET: "view", POST: "create" } },
-  "/api/weekly-wastage/[week]/redownload": { module: "weekly_wastage", methods: { POST: "disabled" } },
+  "/api/weekly-wastage/[week]/redownload": { module: "weekly_wastage", methods: { POST: "report-worker" } },
   "/api/weekly-wastage/[week]/zip": { module: "weekly_wastage", methods: { GET: "export" } },
 };
 
@@ -168,10 +168,12 @@ const detailPages: Record<string, string> = {
 };
 
 function compile<Route>(routes: Record<string, Route>) {
-  return Object.entries(routes).map(([pattern, rule]) => ({
-    pattern: new RegExp("^" + pattern.replace(/\[[a-zA-Z]+\]/g, "[^/]+") + "$"),
-    rule,
-  }));
+  return Object.entries(routes)
+    .sort(([left], [right]) => left.split("[").length - right.split("[").length)
+    .map(([pattern, rule]) => ({
+      pattern: new RegExp("^" + pattern.replace(/\[[a-zA-Z]+\]/g, "[^/]+") + "$"),
+      rule,
+    }));
 }
 
 const pagePatterns = compile(detailPages);

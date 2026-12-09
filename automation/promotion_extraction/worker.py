@@ -6,7 +6,7 @@ import signal
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 
 import psycopg
 from playwright.sync_api import sync_playwright
@@ -177,6 +177,21 @@ def scan_all(run, config, *, shops=SHOPS, worker_limit=MAX_WORKERS, stop=None, t
             job.result()
 
 
+
+def watch_stop(run, stop, done):
+    while not done.wait(2):
+        try:
+            with connect() as connection:
+                row = connection.execute(
+                    "SELECT stop_requested FROM promotion_extraction_runs WHERE id=%s", (run,)
+                ).fetchone()
+                if not row or row[0]:
+                    stop.set()
+                    return
+        except psycopg.Error:
+            # Workers also persist their checkpoints. Avoid stopping on one transient polling error.
+            continue
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scheduled", action="store_true")
@@ -184,7 +199,12 @@ def main():
     parser.add_argument("--store", choices=SHOPS, action="append", help="Repeat to select stores for a new run")
     parser.add_argument("--workers", choices=range(1, len(SHOPS) + 1), type=int, default=MAX_WORKERS)
     parser.add_argument("--search-timeout", type=int, default=20)
+    parser.add_argument("--mrms-web", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--resume", action="store_true")
     args = parser.parse_args()
+    mrms = os.environ.get("MRMS_AUTH_ENFORCE") == "1"
+    if (args.mrms_web or args.resume) and not mrms:
+        parser.error("MRMS mode requires the isolated deployment")
     if not 5 <= args.search_timeout <= 120:
         parser.error("Search timeout must be between 5 and 120 seconds")
     if args.scheduled and args.retry_run:
@@ -203,16 +223,37 @@ def main():
         signal.signal(signum, lambda *_: stop.set())
     shops = tuple(shop for shop in SHOPS if not args.store or shop in args.store)
     with connect() as db:
+        if mrms and db.execute("SELECT current_database()").fetchone()[0] != "mieszko_mrms_v2":
+            parser.error("MRMS promotion worker requires the isolated database")
         if not db.execute("SELECT pg_try_advisory_lock(%s)", (WORKER_LOCK,)).fetchone()[0]:
-            print("Promotion extraction already running")
+            print("busy" if args.mrms_web else "Promotion extraction already running", flush=True)
             return
+        if mrms:
+            current = db.execute(
+                "SELECT id, stop_requested FROM promotion_extraction_runs WHERE state='running'"
+            ).fetchone()
+            if args.resume and not current:
+                return
+            if current and ((current[1] or args.mrms_web) and not args.resume):
+                print("busy" if args.mrms_web else "Extraction is paused", flush=True)
+                return
+            if current and args.resume:
+                db.execute("UPDATE promotion_extraction_runs SET stop_requested=false WHERE id=%s", (current[0],))
         run = open_run(db, config, args.scheduled, args.retry_run, shops=shops, worker_limit=args.workers)
         if run is None:
             return
+        if args.mrms_web:
+            print("ready", flush=True)
         run_shops = tuple(row[0] for row in db.execute(
             "SELECT shop FROM promotion_extraction_stores WHERE run_id=%s ORDER BY position", (run,),
         ))
-        scan_all(run, config, shops=run_shops, worker_limit=args.workers, stop=stop, timeout=args.search_timeout)
+        done = Event()
+        if mrms:
+            Thread(target=watch_stop, args=(run, stop, done), daemon=True).start()
+        try:
+            scan_all(run, config, shops=run_shops, worker_limit=args.workers, stop=stop, timeout=args.search_timeout)
+        finally:
+            done.set()
         if stop.is_set():
             print("Promotion extraction stopped; pending checks are available to resume")
             return

@@ -24,13 +24,17 @@ describe("MRMS route access inventory", () => {
     }
   });
 
-  it("denies automation commands and requires export permission on download routes", () => {
+  it("classifies worker commands and requires export permission on download routes", () => {
     const search = new URLSearchParams();
     for (const path of [
       "/api/automation/imports", "/api/download-queue", "/api/data-operations/book-stock",
+    ]) expect(apiRule(path, "POST", search)?.action, path).toBe("import-worker");
+    for (const path of [
       "/api/daily-wastage/2026-12-03/run", "/api/weekly-wastage/2026-11-30/redownload",
-      "/api/reports/item-sales-enquiry", "/api/unknown",
-    ]) expect(apiRule(path, "POST", search), path).toBeNull();
+      "/api/reports/item-sales-enquiry", "/api/reports/downloader",
+    ]) expect(apiRule(path, "POST", search)?.action, path).toBe("report-worker");
+    expect(apiRule("/api/active-promotions/retry", "POST", search)).toBeNull();
+    expect(apiRule("/api/unknown", "POST", search)).toBeNull();
     expect(apiRule("/api/reports/item-sales-enquiry/files/Hayes/2026-12-03", "HEAD", search)).toEqual({
       module: "item_sales_enquiry", action: "export",
     });

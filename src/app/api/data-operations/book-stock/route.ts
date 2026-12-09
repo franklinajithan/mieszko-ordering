@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { isSameOriginSubmission } from "@/lib/api/same-origin";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -17,6 +19,17 @@ export const POST = route(async (request) => {
   }
   const parsed = await parseJson(request, schema);
   if (!parsed.ok) return parsed.response;
+  if (process.env.MRMS_AUTH_ENFORCE === "1") {
+    const config = await readFile(path.join(process.cwd(), "automation/config.local.json"), "utf8")
+      .then(JSON.parse).catch(() => null);
+    const feed = config?.store_defaults?.feeds?.book_stock;
+    if (feed?.includes_negative_stock !== true || !Array.isArray(feed.command) || !feed.command.length) {
+      return NextResponse.json({
+        success: false,
+        error: "MRMS needs a verified Book Stock downloader that includes negative stock.",
+      }, { status: 503 });
+    }
+  }
   const queued = await queueBookStockRefresh(parsed.data.storeId);
   return NextResponse.json({
     success: true,

@@ -1,4 +1,6 @@
-import { guardApi, disabledOfficeAction } from "@/lib/auth/access";
+import { guardApi } from "@/lib/auth/access";
+import { startTillReceive, tillReceiveSelection } from "@/services/till-receive.service";
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { readFile } from "node:fs/promises";
 import os from "node:os";
@@ -22,4 +24,16 @@ async function handleGET() {
 }
 
 export const GET = guardApi(async (_request: Request) => handleGET());
-export const POST = guardApi(disabledOfficeAction);
+const input = z.discriminatedUnion("mode", [
+  z.object({ stores: tillReceiveSelection, mode: z.literal("preview") }),
+  z.object({ stores: tillReceiveSelection, mode: z.literal("execute"), confirmation: z.literal("RECEIVE") }),
+]);
+
+export const POST = guardApi(async request => {
+  const parsed = input.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Select stores and confirm Till Receive." }, { status: 400 });
+  const result = await startTillReceive(parsed.data.stores, parsed.data.mode === "preview");
+  if (result === "ready") return NextResponse.json({ started: true }, { status: 202 });
+  if (result === "busy") return NextResponse.json({ error: "Till Receive is already running." }, { status: 409 });
+  return NextResponse.json({ error: "The Till Receive worker is unavailable." }, { status: 503 });
+});

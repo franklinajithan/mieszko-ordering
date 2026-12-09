@@ -148,7 +148,7 @@ export function ReportDownloader({ today, yesterday }: { today: string; yesterda
             <p className="text-sm text-slate-600">{stores.length} selected stores · {ranges.length} date ranges</p>
           </div>
         </form>
-        {enabled === false && <p className="text-sm text-amber-800">Starting and retrying downloads are disabled in MRMS. Completed archives are available in Recent runs.</p>}
+        {enabled === false && <p className="text-sm text-amber-800">The report worker is unavailable. Completed archives are available in Recent runs.</p>}
         {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
       </section>
       <section className="grid gap-4 rounded-xl border bg-white p-5">
