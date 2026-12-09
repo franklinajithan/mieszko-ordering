@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { mrmsReportPathsAllowed } from "@/lib/mrms-automation";
 import { dailyWastageArchiveRoot, listDailyWastage } from "./daily-wastage.service";
 
 const runSchema = z.object({
@@ -20,9 +21,12 @@ const runSchema = z.object({
 
 export type DailyWastageRun = z.infer<typeof runSchema>;
 
-export function manualWastageEnabled() {
+export async function manualWastageEnabled() {
   const worker = process.env.DAILY_WASTAGE_WORKER_DIRECTORY;
-  return Boolean(worker && path.isAbsolute(worker));
+  if (!worker || !path.isAbsolute(worker)) return false;
+  if (process.env.MRMS_AUTH_ENFORCE !== "1") return true;
+  const archive = await dailyWastageArchiveRoot();
+  return Boolean(archive && await mrmsReportPathsAllowed(worker, archive));
 }
 
 export async function getDailyWastageRun(date: string) {
@@ -45,7 +49,7 @@ export async function getDailyWastageRun(date: string) {
 export async function startDailyWastageRun(date: string) {
   const worker = process.env.DAILY_WASTAGE_WORKER_DIRECTORY;
   const archive = await dailyWastageArchiveRoot();
-  if (!worker || !path.isAbsolute(worker) || !archive) return false;
+  if (!worker || !path.isAbsolute(worker) || !archive || !await mrmsReportPathsAllowed(worker, archive)) return false;
   const reports = await listDailyWastage(date);
   if (reports.state !== "ready") return false;
   const finalStores = reports.stores.filter(store => store.final).map(store => String(store.storeId));

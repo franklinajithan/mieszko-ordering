@@ -21,6 +21,12 @@ def runtime_environment(app_dir, inherited):
         env.update(values)
     if not env.get('DATABASE_URL') or not env.get('MIESZKO_CRM_LOGIN_CODE'):
         raise ValueError('Set DATABASE_URL and MIESZKO_CRM_LOGIN_CODE in the protected local environment')
+    if env.get('MRMS_AUTH_ENFORCE') == '1':
+        import psycopg
+        with psycopg.connect(env['DATABASE_URL'], connect_timeout=10,
+                             options='-c default_transaction_read_only=on') as connection:
+            if connection.execute('SELECT current_database()').fetchone()[0] != 'mieszko_mrms_v2':
+                raise ValueError('MRMS workers require the isolated mieszko_mrms_v2 database')
     env['PATH'] = str(app / '.worker-runtime/node/bin') + os.pathsep + env.get('PATH', '')
     env['TZ'] = 'Europe/London'
     env['PYTHONUNBUFFERED'] = '1'

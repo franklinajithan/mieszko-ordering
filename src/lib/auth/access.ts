@@ -8,6 +8,7 @@ import { browserAuthConfig, browserNetwork } from "./browser-config";
 import { digestSessionToken } from "./credentials";
 import { apiRule, scopedModules } from "./route-catalog";
 import { readSession } from "./session";
+import { mrmsAutomationEnabled } from "@/lib/mrms-automation";
 
 export function mrmsAuthEnforced() {
   return process.env.MRMS_AUTH_ENFORCE === "1";
@@ -70,7 +71,19 @@ export async function authorizeApi(request: Request) {
         const digest = digestSessionToken(token);
         if (digest && await canAccessScoped(digest, rule.module, rule.action)) return null;
       } else if (account.can_manage_users) {
-        return null;
+        if (rule.action === "report-worker" || rule.action === "sales-report-worker") {
+          if (mrmsAutomationEnabled(rule.action)) return null;
+        } else if (rule.action === "import-worker" || rule.action === "till-receive-worker" || rule.action === "promotion-worker") {
+          if (mrmsAutomationEnabled(rule.action)) {
+            const [target] = await getDb().execute<{ isolated: boolean }>(sql`
+              SELECT current_database() = 'mieszko_mrms_v2' AS isolated
+            `);
+            if (target?.isolated) return null;
+            return failure(503);
+          }
+        } else {
+          return null;
+        }
       }
     }
     await auditAccessDenied(account.id, request, config);

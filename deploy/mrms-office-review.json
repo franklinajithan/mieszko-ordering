@@ -10,7 +10,7 @@
     },
     "scripts/initialize-mrms-admin.ts": {
       "installed_sha256": "562433e6d904dd0c61451b088a204364e04459e8fe481fe9b8c7df08a6eabcea",
-      "release_sha256": "6537203e75d71af12bdff8f4066b2bb4c6efaafb0724631979edc182593bcab0"
+      "release_sha256": "e12efbf028a374272f5b96e269a89beac66a9d56737d3f523376ef82b5b17282"
     },
     "src/app/account/page.tsx": {
       "installed_sha256": "28b437a981fed177de6f2ac1a6fb0f0732f0d3cfaa261c83d4bf145f67b9cf51",
@@ -26,7 +26,7 @@
     },
     "src/app/active-promotions/workspace.tsx": {
       "installed_sha256": "01c8b6eb003cf46b3b34cf86bd5146d5274a210c8096bb796db4cfc0d4aa3925",
-      "release_sha256": "83948d6cb4aa062ba415dd38014d5f4b3e4b930f65a01bdc16964cf9f5c373a8"
+      "release_sha256": "6bb18f5b4719678f74cd84f17c0ab0fa0b4ca0db74f1e902d782e17e61ba91a8"
     },
     "src/app/adm-order/adm-order-form.tsx": {
       "installed_sha256": "f30120ea17b14cb7f3c31b1e8f68feb30f9399822ac62939c621b62be1f6992b",
@@ -46,11 +46,11 @@
     },
     "src/app/api/active-promotions/progress/route.ts": {
       "installed_sha256": "09fb2071034ac605894f5d438127bb16c75072d8d7ff30c9c3f2211a03f09aad",
-      "release_sha256": "7e54f3589b13de4160022856b74b1959e44b63992d4db5e0207834daf4385a22"
+      "release_sha256": "05d74f5b59b5f7ae83248928c700a102395db8dd94b63f8f183a884407d57bc5"
     },
     "src/app/api/active-promotions/retry/route.ts": {
       "installed_sha256": "db249bb0f3238d97bcdcdccceb882dda2e4d1944e92591b1b293969dab222951",
-      "release_sha256": "641b82aa3567c013a347a30f17d379bb6f8ca5512fe5420825a76ad48afe67d6"
+      "release_sha256": "d9d959eafd4a2a6acbabbe1764274056b9e6307a90a547b3eea7d20098286eaa"
     },
     "src/app/api/active-promotions/route.ts": {
       "installed_sha256": "48c2b6496f3bdaa5c45a599210d0a7cff3372fe4ba5949e24cb1e0fcbd300382",
@@ -75,6 +75,10 @@
     "src/app/api/daily-wastage/[date]/run/route.ts": {
       "installed_sha256": "546d1d697814a2ab978368817840a6504c46a9b175dae1e9d3f4f13e6618502e",
       "release_sha256": "3c913aad1fc47b60c7005b6f984ed16d047c8e89e187aa58c589408934ba7cba"
+    },
+    "src/app/api/data-operations/book-stock/route.ts": {
+      "installed_sha256": "515d30126b82e3310b1cb92d4c21f9b248300a51ef9565d98ac2b23b501c080e",
+      "release_sha256": "9d39d8282eda27add203390dd1d13e8304cf21ad909ba3e37abccd9e1f16a47b"
     },
     "src/app/api/data-operations/status/route.ts": {
       "installed_sha256": "fb885541c3f35bfd7033367efdda2aa9748298f5bedb5e8480fb4f07b8d53456",
@@ -122,7 +126,7 @@
     },
     "src/app/api/promotion-extraction/route.ts": {
       "installed_sha256": "ee5faf6cb4cd8ae241bdc92f1cb826341d1958cd0c9c9304f567864abca594ea",
-      "release_sha256": "b710059da6155afc2497c3d0e30a2c40ef4213036e9ba8134c05c59523710266"
+      "release_sha256": "29669c69ef0bdcd0fa36a65390a295352db547502525208b3311cd465be8b664"
     },
     "src/app/api/promotion-images/route.ts": {
       "installed_sha256": "5cd1c769bc757c0fa5abf122a58fc92c2db2edb60dc4ecff4ce92349c5315425",
@@ -150,7 +154,7 @@
     },
     "src/app/api/reports/downloader/route.ts": {
       "installed_sha256": "5d192d709d0ad661828007f146673c01011ed625dd3033635ece5093a066f8aa",
-      "release_sha256": "35c6bda4a6f796815573ac041d5c8c98c85c826d3bf33e0f29df4c7283470ccf"
+      "release_sha256": "bed980fecc5c1b19c2850e1236bd4f9f9390985157334b666a6d65c02943bdd9"
     },
     "src/app/api/reports/item-sales-enquiry/[id]/route.ts": {
       "installed_sha256": "5de7108b78d71a06ee2d64dcaa54771b1af557c37986868f777dc661cd999bc3",
@@ -166,7 +170,7 @@
     },
     "src/app/api/reports/item-sales-enquiry/route.ts": {
       "installed_sha256": "8d6c661bfc51274a02ba3f7befbe48c5d584a48e4d9908737b2d2b5731d8c162",
-      "release_sha256": "246475ea6e69b56b17058f13ac1a01b593ae15af1ff33249ca21310fb446d5de"
+      "release_sha256": "46871422de768d335985be7a5010fa7e4d3ac51d63cc22e4a66781a252cc9a92"
     },
     "src/app/api/sales-report/[date]/route.ts": {
       "installed_sha256": "f0b2cef0eec3b65974fd0c151516fa34ed5dfb7ddf08ebc4c65ad82f9566a006",
@@ -178,19 +182,19 @@
     },
     "src/app/api/sales-report/run/route.ts": {
       "installed_sha256": "f27ab9a5010597d54e8ad3f8332b538bff82c284409bfcdb895041a586401a90",
-      "release_sha256": "dbf04ea4fa4a0fc8af45281928c28a53ff79efcd70f73267daa9b40c7c0cbcfa"
+      "release_sha256": "8370db8ab7fc0d0eff8589642e791a45e15cff7c32f3f1b4cb7f2986847b8a8c"
     },
     "src/app/api/scheduled-activity/till-receive/manual/route.ts": {
       "installed_sha256": "d5f335635edcba98f138c6b4429f60bfbc73ea97cbd8651ac1277cf0b8715a9e",
-      "release_sha256": "3edceb77d51b5726bcb5e99fc4dd260275b603e6b2e890721ef24fbde8d41a6a"
+      "release_sha256": "a8b83da5aa81d38ec3711f4ea16a05890b66aec4436aa12072dc12e0f2ddc9ec"
     },
     "src/app/api/scheduled-activity/till-receive/route.ts": {
       "installed_sha256": "b515c11a2e19cdbd6dba4dd9e7826a0696195872e081f1a5e4e9e87708006045",
-      "release_sha256": "6e85e3e6e5c54fec1047efb0ab78af4a2e87aeed5d80305b4d53deb4fe98d219"
+      "release_sha256": "e0564ec34fcf3a22312981638223a3d9bd3c643ed1dc99a3d65166cd25465ebb"
     },
     "src/app/api/scheduled-activity/till-receive/schedule/route.ts": {
       "installed_sha256": "1ec68424dc581e49c6918babd527889fb054f6e067d52ee73509c424b9824d74",
-      "release_sha256": "4fd679a0d9c5de34c1b68f71faba9bc5011b36d5f63aa4358fe27671d34e0ab9"
+      "release_sha256": "7b0d657b44aee649954941d754f33ce2771857beed02c2c7d7d0b61e4e7c1b7a"
     },
     "src/app/api/weekly-wastage/[week]/redownload/route.ts": {
       "installed_sha256": "7ae68597ac98dad2df5c1e01f5d964a02027593588b11e2889a5c4f98a7ae79f",
@@ -199,6 +203,14 @@
     "src/app/api/weekly-wastage/[week]/zip/route.ts": {
       "installed_sha256": "e93fc393a3967d54eacbea35c582c3087601a60d9114fc09a77131569ab52e88",
       "release_sha256": "3f853f98821c36c37ded484f558b28ec9459410e11d2b5be3e71f072f584c40b"
+    },
+    "src/app/automation/page.tsx": {
+      "installed_sha256": "fab1c57a7c11b87c718e290cebec37439236d432c239810e919ff24dc1b76dab",
+      "release_sha256": "83ebdfd79943cdf012d4eca6bf9293f1d7dee09473efe7e4156a24ca2944d628"
+    },
+    "src/app/daily-wastage/page.tsx": {
+      "installed_sha256": "8f4efd196f2b4040ce489a0a2ab6345ccfe40132a066d50f1fe179fb88e2bf24",
+      "release_sha256": "d49cab98c6deb992a31b17888316e7568c391ca259c02518bffdc0aa6ac1dca4"
     },
     "src/app/layout.tsx": {
       "installed_sha256": "751d1d2a48c1ed77b5e9d28f3e0f25284f2730a3c97b2964a979e4a491997d74",
@@ -222,15 +234,19 @@
     },
     "src/app/reports/downloader/report-downloader.tsx": {
       "installed_sha256": "71edbbad39f4431ef4c1591adbbfc49f77df260ae24217b437dd26872d8df5bb",
-      "release_sha256": "2cf66e0a561f1fc7b2c6481bff5a256712419e0ba6766c5f07cdae881f311a45"
+      "release_sha256": "2113a280ece75a11fb07154531fae34520c583e92e511a4a7f521292334607d9"
     },
     "src/app/sales-report/page.tsx": {
       "installed_sha256": "1f823c865f657fd69cdea70537e0d5a06ecb88cee7c688d740ced4ed225a995a",
-      "release_sha256": "90f5f3b15987713134907376ff1a869bc2446d7f8af471159e671c5626dce576"
+      "release_sha256": "0b73fce0c182bf1c0f1e6c104a3f2e88712ef368c118b522062949da5b7bc105"
     },
     "src/app/scheduled-activity/page.tsx": {
       "installed_sha256": "c2fa8cd85225222934f4803a22f5e3587e9ced9decfccd4f8c675e9040380685",
       "release_sha256": "c2fa8cd85225222934f4803a22f5e3587e9ced9decfccd4f8c675e9040380685"
+    },
+    "src/app/weekly-wastage/page.tsx": {
+      "installed_sha256": "ec618beee092d45ee34c630b8bc07ec13db90de5b4860c61456764e05474a672",
+      "release_sha256": "4525b98ae56ddc654ecd26b9dd953a9154bb23bbc22e9b954411b4dc0b47e395"
     },
     "src/components/layout/app-shell.tsx": {
       "installed_sha256": "eedadfbbce1ab6e7b4e8ffb6040efdcf2066196470407e46caca4dcb4a7ea68c",
@@ -238,7 +254,7 @@
     },
     "src/components/layout/navigation.ts": {
       "installed_sha256": "ed055fc288fc59e3b3101839873a039b4c47acade272ce6465a6ae8e49fdb2e8",
-      "release_sha256": "60fa5ac2ff4e726329aebc526cd437ec85912237dfc1d1f95f144ba01b5b45c3"
+      "release_sha256": "b14fc542311f3be524b125e6c1fa8403437d49d53de105a2aad4faee3e8ef5a4"
     },
     "src/components/layout/sidebar-nav.tsx": {
       "installed_sha256": "b95471fa58fd4f8156054ca0f5c876392abbba801b794ea75101b2d93f4c87f8",
@@ -248,17 +264,21 @@
       "installed_sha256": "c50512deca1b6a186ec94a6652d87fd4fdc52a6ad689181463dd4edee1a980ae",
       "release_sha256": "0477eb40e7be7e12274bd05a8cad109bf28335f8c61d1df596c00870e79b1310"
     },
+    "src/components/operations/crm-automation.tsx": {
+      "installed_sha256": "0ac7b8da6fdd4e994468c229aceddddab8510ba6eb7a35babf432442efd8ba08",
+      "release_sha256": "23b5a7328d2a21580b0a95f06dc7c1663f37e69702e32cc30398d1ee364b4d54"
+    },
     "src/components/promotions/failed-checks.tsx": {
       "installed_sha256": "717d107a2e2250e291e667d85ca94878f3a815e89a92c303e7e5522d00f095c2",
-      "release_sha256": "b79a0879d5a8f885b6e3399e81a835ee7100266747bbd467ee8112ff0df017c5"
+      "release_sha256": "0d4dc6c848bf25a0d35cb9058a6582f558be2e310c041bf4004041e7d22fb40b"
     },
     "src/components/promotions/live-progress.tsx": {
       "installed_sha256": "ed11839cd713cfefecfc9f8a4bd6015d90825ad924434b8e90649f0e7c1592bb",
-      "release_sha256": "f5c2eb3274df653b03e4e7874eae544d12f1a38228ae038e02bcd07fb1881f5b"
+      "release_sha256": "c4045c6119e50af043040d249ea71b08c10ef390a91397f3dc005764cac3e75b"
     },
     "src/components/scheduled-activity/till-receive-panel.tsx": {
       "installed_sha256": "979ce44e3ccec5144f9f0852f7b0293935bc738d1a4f293da92855ee32527d36",
-      "release_sha256": "189a309f73951d925d67a85c2745f5bcc65f4b6d897fec03dc215278135c04b5"
+      "release_sha256": "5e9ba95d5b11a2f1da44d3054e4c07e2ac1e03d8de373859024ecebc958121ce"
     },
     "src/db/schema.ts": {
       "installed_sha256": "1377236905104ba263799884e298cdaa4f7d7a16bb3e8ad1849b6b48304b59c8",
@@ -304,9 +324,17 @@
       "installed_sha256": "41ba4ef191cc75c5707bff27f8222ea545add83a6e92969100ce54a90eab2453",
       "release_sha256": "40c1239eb960da2f4ded25f82c5655bc8e2ed364c04241c0026d36f9286aec7a"
     },
+    "src/services/daily-wastage-run.service.ts": {
+      "installed_sha256": "2d5cccb0717a42301f8158b14ce24cdf4171888c0ee7f493c31387dd9e0aa98d",
+      "release_sha256": "7dede3629087f55b88ba7f189493e1ecc6dc053092ee0cfa4df0be0983bac58d"
+    },
     "src/services/import-persistence.test.ts": {
       "installed_sha256": "2e0f4fc10a20aaa397d651c8665eefdd03887cf33366cd4f089af360b82fb5f2",
       "release_sha256": "8f5ac4e2e770044203c7d46b7a1011324fed062dec9b0841658c974dfb27cded"
+    },
+    "src/services/item-sales-enquiry.service.ts": {
+      "installed_sha256": "9ca7aef580d19b05c7d31caef4eaee5b2b4c9da7626f6b40198b71ddd96fdede",
+      "release_sha256": "31b84c3d384e5745b5d99badfdddeed9a7ebe9b8f42f70d1300dd1be0f1adc7b"
     },
     "src/services/office-report-worker.ts": {
       "installed_sha256": "ff7e2810e63695d47d97a5571a28c7a9df87fcf99d5d6b02157d1f0fff1741c4",
@@ -314,7 +342,11 @@
     },
     "src/services/report-downloader.service.ts": {
       "installed_sha256": "f96e2c0304cb8f9202774f465f6371d71998d25fc6cbc207c9a04f4066df054d",
-      "release_sha256": "4c8b63b419224548ef2a15d9a3a062f2054484996a51831a044e14449aa0c5d8"
+      "release_sha256": "1adb5462c4a1ce0e531032f2336f046fff3d138948913d794f2ba64b1060597d"
+    },
+    "src/services/weekly-wastage.service.ts": {
+      "installed_sha256": "d6cb10b946afcc5fc4d4b4e0e6ca9b103637533ce105fdf3e98db2361d700d9e",
+      "release_sha256": "4a54b3a13cc23fe86de81189ca3fac08d124190e978eebb84233f20c67fb9f2d"
     }
   }
 }

@@ -10,7 +10,7 @@ type Store = {
   shop: string; state: string; planned: number; checked: number; observed: number; failed: number;
   unverified: number; deals: number; barcode?: string; started_at?: string; item_code?: string; product_name?: string; heartbeat_at?: string; error?: string;
 };
-type Run = { id: string; retry_of?: string; worker_limit: number; state: string; trigger_type: string; started_at: string; finished_at?: string; heartbeat_at: string; stores: Store[] };
+type Run = { id: string; stop_requested?: boolean; retry_of?: string; worker_limit: number; state: string; trigger_type: string; started_at: string; finished_at?: string; heartbeat_at: string; stores: Store[] };
 type Deal = { offer: string; activation: string };
 type Promotion = {
   id?: string; shop?: string; item_code: string; barcode?: string; product_name?: string; name?: string; offer?: string;
@@ -23,7 +23,7 @@ type Mode = 'active' | 'verification' | 'runs';
 const titles = { active: 'Active Promotions', verification: 'Promotion Verification', runs: 'Extraction History' };
 
 function useReport<T>(query: string, interval = 0) {
-  const [result, setResult] = useState<{ query: string; rows: T[]; hasNext?: boolean; error?: string; receivedAt: number }>();
+  const [result, setResult] = useState<{ query: string; rows: T[]; hasNext?: boolean; error?: string; receivedAt: number; automationEnabled?: boolean }>();
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
@@ -32,7 +32,7 @@ function useReport<T>(query: string, interval = 0) {
         const response = await fetch('/api/promotion-extraction?' + query, { signal: controller.signal, cache: 'no-store' });
         const data = await response.json();
         if (!response.ok) throw Error(data.error);
-        setResult({ query, rows: data.rows, hasNext: data.hasNext, receivedAt: Date.now() });
+        setResult({ query, rows: data.rows, hasNext: data.hasNext, receivedAt: Date.now(), automationEnabled: data.automationEnabled });
       } catch (error) {
         if (!controller.signal.aborted) setResult({ query, rows: [], error: error instanceof Error ? error.message : 'Request failed', receivedAt: Date.now() });
       } finally {
@@ -50,6 +50,10 @@ function Progress({ history }: { history: boolean }) {
   const [selected, setSelected] = useState('');
   const [checkShop, setCheckShop] = useState('');
   const [page,setPage] = useState(1);
+  const [selectedShops, setSelectedShops] = useState(shops);
+  const [workers, setWorkers] = useState(4);
+  const [submitting, setSubmitting] = useState(false);
+  const [message, setMessage] = useState("");
   const runs = result?.rows ?? [];
   const run = runs.find(r => r.id === selected) ?? runs[0];
   const snapshotTime = result?.receivedAt ?? 0;
@@ -66,8 +70,48 @@ function Progress({ history }: { history: boolean }) {
   const failed = stores.reduce((sum, store) => sum + store.failed, 0);
   const unverified = stores.reduce((sum, store) => sum + store.unverified, 0);
   const deals = stores.reduce((sum, store) => sum + store.deals, 0);
+  async function command(action: "start" | "resume" | "stop" | "retry") {
+    setSubmitting(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/promotion-extraction", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, run: run?.id, shops: selectedShops, workers }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || "Unable to change extraction.");
+      setMessage(action === "stop" ? "Stop requested. Current checks can finish before the run pauses." : "Extraction started. Progress will update here.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to change extraction.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
   return <section className="space-y-3 rounded-xl border bg-white p-4">
     <h2 className="font-semibold">{history ? 'Extraction runs' : 'Live extraction progress'}</h2>
+    {result?.automationEnabled && <div className="space-y-3 rounded border p-3">
+      <fieldset className="flex flex-wrap gap-3" disabled={submitting}>
+        <legend className="mb-2 text-sm font-medium">Stores for new runs and retries</legend>
+        {shops.map(shop => <label key={shop} className="flex items-center gap-1 text-sm">
+          <input type="checkbox" checked={selectedShops.includes(shop)} onChange={event => setSelectedShops(
+            event.target.checked ? [...selectedShops, shop] : selectedShops.filter(name => name !== shop))} />{shop}
+        </label>)}
+      </fieldset>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2 text-sm">Workers
+          <select className={control} value={workers} onChange={event => setWorkers(Number(event.target.value))}>
+            {shops.map((shop, index) => <option key={shop} value={index + 1}>{index + 1}</option>)}
+          </select>
+        </label>
+        <button className={control} disabled={submitting || !selectedShops.length || run?.state === "running"} onClick={() => void command("start")}>Run now</button>
+        <button className={control} disabled={submitting || run?.state !== "running" || run.stop_requested} onClick={() => void command("stop")}>Stop after current checks</button>
+        <button className={control} disabled={submitting || run?.state !== "running"} onClick={() => void command("resume")}>Resume</button>
+        <button className={control} disabled={submitting || !run || run.state === "running" || !selectedShops.length || !failed && !unverified}
+          onClick={() => void command("retry")}>Retry failed and unverified checks</button>
+      </div>
+      {message && <p className="text-sm" role="status">{message}</p>}
+    </div>}
+
     {history && runs.length>0 && <label className="flex items-center gap-2">Run<select className={control} value={run?.id} onChange={e=>{setSelected(e.target.value);setPage(1);}}>
       {runs.map(r=><option key={r.id} value={r.id}>#{r.id} · {r.trigger_type}{r.retry_of?' retry of #'+r.retry_of:''} · {r.state} · {dateTime(r.started_at)}</option>)}
     </select></label>}

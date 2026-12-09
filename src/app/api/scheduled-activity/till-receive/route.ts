@@ -1,4 +1,6 @@
-import { guardApi, disabledOfficeAction } from "@/lib/auth/access";
+import { guardApi } from "@/lib/auth/access";
+import { startTillReceive, tillReceiveDirectory, tillReceiveStores } from "@/services/till-receive.service";
+import { z } from "zod";
 import { NextResponse } from "next/server";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -27,8 +29,22 @@ async function history(): Promise<Entry[]> {
 }
 async function handleGET() {
   const scheduler = await schedulerStatus();
-  return NextResponse.json({ stores, history: (await history()).slice(0, 40).map(({ at, store, mode, status }) => ({ at, store, mode, status })), executionEnabled:scheduler.enabled, timerActive:scheduler.timerActive });
+  return NextResponse.json({ stores, history: (await history()).slice(0, 40).map(({ at, store, mode, status }) => ({ at, store, mode, status })), executionEnabled:scheduler.enabled, timerActive:scheduler.timerActive,
+    manualEnabled:Boolean(await tillReceiveDirectory()),
+    receiveEnabled:process.env.TILL_RECEIVE_EXECUTION_ENABLED === "1" });
 }
 
 export const GET = guardApi(async (_request: Request) => handleGET());
-export const POST = guardApi(disabledOfficeAction);
+const storeAction = z.discriminatedUnion("mode", [
+  z.object({ store: tillReceiveStores, mode: z.literal("preview") }),
+  z.object({ store: tillReceiveStores, mode: z.literal("execute"), confirmation: z.literal("RECEIVE") }),
+]);
+
+export const POST = guardApi(async request => {
+  const parsed = storeAction.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Select a store and confirm Till Receive." }, { status: 400 });
+  const result = await startTillReceive([parsed.data.store], parsed.data.mode === "preview");
+  if (result === "ready") return NextResponse.json({ started: true }, { status: 202 });
+  if (result === "busy") return NextResponse.json({ error: "Till Receive is already running." }, { status: 409 });
+  return NextResponse.json({ error: "The Till Receive worker is unavailable." }, { status: 503 });
+});

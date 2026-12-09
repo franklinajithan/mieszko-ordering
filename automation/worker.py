@@ -233,8 +233,10 @@ def claim(conn, config=None):
     # Advisory locking during imports serializes writes for a store/source.
     with conn.transaction():
         if config and config.get('store_settings_source') == 'database':
-            # This Nebula profile supports the three movement reports only.
-            # Leave manual Book Stock requests for a configured stock downloader.
+            sources = enabled_movement_sources(config)
+            stock = config.get('store_defaults', {}).get('feeds', {}).get('book_stock', {})
+            if stock.get('includes_negative_stock') is True and stock.get('command'):
+                sources.append('book_stock')
             return conn.execute('''UPDATE data_import_runs SET status='downloading', started_at=now()
                 WHERE id=(SELECT r.id FROM data_import_runs r
                   JOIN stores s ON s.id=r.store_id
@@ -244,7 +246,7 @@ def claim(conn, config=None):
                     AND (%s::int IS NULL OR r.store_id=%s)
                   ORDER BY r.source_start_date ASC NULLS LAST,r.id ASC FOR UPDATE OF r SKIP LOCKED LIMIT 1)
                 RETURNING id,store_id,source_type,source_start_date,source_end_date''',
-                (enabled_movement_sources(config), config.get('only_store_id'), config.get('only_store_id'))).fetchone()
+                (sources, config.get('only_store_id'), config.get('only_store_id'))).fetchone()
         return conn.execute('''UPDATE data_import_runs SET status='downloading', started_at=now()
             WHERE id=(SELECT id FROM data_import_runs WHERE status='queued'
                 ORDER BY source_start_date ASC NULLS LAST,id ASC FOR UPDATE SKIP LOCKED LIMIT 1)

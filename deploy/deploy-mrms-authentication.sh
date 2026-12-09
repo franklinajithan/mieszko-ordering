@@ -83,7 +83,7 @@ rollback() {
       printf 'Restored MRMS application and service configuration. Additive database changes were retained.\n' >&2
     fi
   fi
-  rm -f "$backup/db-url" "$backup/archive-env"
+  rm -f "$backup/db-url" "$backup/archive-env" "$backup/nginx-authorization" "$backup/mrms-nginx-users"
   if [[ -d "$stage" ]]; then mv "$stage" "$backup/staged-release"; fi
   exit "$status"
 }
@@ -179,6 +179,30 @@ python3 "$stage/deploy/check-mrms-compatibility.py" "$app" "$stage"
 python3 "$stage/deploy/check-mrms-compatibility.py" probes > "$backup/office-route-probes"
 sudo cat -- "$config_path" | python3 "$stage/deploy/prepare-mrms-nginx.py" > "$backup/nginx-cutover.conf"
 
+change_phase "Verify existing Nginx credentials before building"
+nginx_paths=$(sudo cat -- "$config_path" | python3 -c '
+import pathlib, re, sys
+config = "\n".join(line.split("#", 1)[0] for line in sys.stdin)
+certs = re.findall(r"\bssl_certificate\s+([^;]+);", config)
+if len(certs) != 1:
+    raise SystemExit("Expected one ssl_certificate in the MRMS Nginx site.")
+def absolute(value):
+    path = pathlib.Path(value.strip().strip(chr(34)).strip(chr(39)))
+    return path if path.is_absolute() else pathlib.Path("/etc/nginx") / path
+print(absolute(certs[0]))
+users = re.findall(r"\bauth_basic_user_file\s+([^;]+);", config)
+if len(users) == 1 and "$" not in users[0]:
+    print(absolute(users[0]))
+')
+mapfile -t nginx_files <<< "$nginx_paths"
+sudo openssl x509 -in "${nginx_files[0]}" -outform der > "$backup/mrms-leaf.der"
+if [[ -n "${nginx_files[1]:-}" ]] && sudo test -f "${nginx_files[1]}"; then
+  sudo cut -d: -f1 -- "${nginx_files[1]}" > "$backup/mrms-nginx-users"
+fi
+python3 "$stage/deploy/verify-mrms-https.py" preflight "$origin" "$backup/mrms-leaf.der" \
+  "$backup/nginx-authorization" "$backup/mrms-nginx-users"
+
+
 change_phase "Install dependencies and run TypeScript, automated tests and production build"
 cd "$stage"
 npm ci --include=dev --no-audit --no-fund
@@ -197,6 +221,18 @@ for filename in .env .env.local .env.production .env.production.local; do
     install -m 0600 -- "$app/$filename" "$stage/$filename"
   fi
 done
+# Separate MRMS automation uses an app-local profile and Python environment.
+# Preserve them across releases without consuming production worker files.
+for filename in automation/config.local.json automation/env.local.json; do
+  if [[ -e "$app/$filename" || -L "$app/$filename" ]]; then
+    [[ -f "$app/$filename" && ! -L "$app/$filename" && ! -e "$stage/$filename" ]]
+    install -m 0600 -- "$app/$filename" "$stage/$filename"
+  fi
+done
+if [[ -e "$app/.worker-runtime" || -L "$app/.worker-runtime" ]]; then
+  [[ -d "$app/.worker-runtime" && ! -L "$app/.worker-runtime" && ! -e "$stage/.worker-runtime" ]]
+  cp -a -- "$app/.worker-runtime" "$stage/.worker-runtime"
+fi
 # Preserve archive paths set by the current service process, including values
 # supplied by an existing launch wrapper. Only these read-only settings are carried.
 archive_settings=(
@@ -301,10 +337,16 @@ apply_if_missing() {
   apply_if_missing "SELECT to_regclass('mrms_invoice.reviews') IS NOT NULL" invoice-reviews
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-authentication-hardening.sql
   sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-03-mrms-office-compatibility.sql
+  sed '/^BEGIN;$/d; /^COMMIT;$/d' migrations/manual/2026-12-01-promotion-extraction.sql
+  cat migrations/manual/2026-12-09-mrms-promotion-control.sql migrations/manual/2026-12-09-mrms-schedules.sql
   cat <<'SQL'
 GRANT SELECT, INSERT, UPDATE ON public.adm_orders, public.adm_shop_assortments,
   public.adm_shop_catalogs, public.promotion_bulk_data TO :"app_role";
 GRANT SELECT ON public.nebula_promotion_runs, public.nebula_promotion_deals TO :"app_role";
+GRANT SELECT, INSERT, UPDATE ON public.promotion_extraction_runs, public.promotion_extraction_stores,
+  public.promotion_extraction_checks, public.promotion_extraction_observations TO :"app_role";
+GRANT USAGE ON SEQUENCE public.promotion_extraction_runs_id_seq, public.promotion_extraction_checks_id_seq,
+  public.promotion_extraction_observations_id_seq TO :"app_role";
 SELECT format('GRANT SELECT ON TABLE %s TO %I', relation, :'app_role')
 FROM (
   SELECT to_regclass('public.nebula_promotion_checks') AS relation
@@ -312,6 +354,10 @@ FROM (
 ) tables
 WHERE relation IS NOT NULL
 \gexec
+GRANT SELECT, UPDATE ON public.mrms_schedules TO :"app_role";
+GRANT SELECT, INSERT, UPDATE ON public.mrms_schedule_runs TO :"app_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mrms_scheduler_status TO :"app_role";
+GRANT USAGE ON SEQUENCE public.mrms_schedule_runs_id_seq TO :"app_role";
 GRANT USAGE ON SCHEMA mrms_identity, mrms_delivery, mrms_invoice TO :"app_role";
 GRANT SELECT, INSERT, UPDATE ON mrms_identity.users, mrms_identity.sessions,
   mrms_identity.password_reset_requests, mrms_identity.navigation_preferences TO :"app_role";
@@ -470,33 +516,8 @@ sudo cp "$backup/nginx-cutover.conf" "$config_path"
 sudo nginx -t
 sudo systemctl reload nginx
 check_basic_challenge
-python3 - "$origin" <<'PY_HTTPS'
-import base64
-import getpass
-import http.client
-import ssl
-import sys
-from urllib.parse import urlsplit
-
-origin = urlsplit(sys.argv[1])
-print('Verify the existing Nginx Basic Authentication. Username: ', end='', file=sys.stderr, flush=True)
-with open('/dev/tty', encoding='utf-8') as terminal:
-    user = terminal.readline().strip()
-password = getpass.getpass('Nginx Basic Authentication password: ')
-credentials = base64.b64encode(f'{user}:{password}'.encode()).decode()
-del password
-connection = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=10,
-                                        context=ssl._create_unverified_context())
-for path, expected in (('/login', 200), ('/api/products', 401)):
-    connection.request('GET', path, headers={'Authorization': 'Basic ' + credentials})
-    response = connection.getresponse()
-    body = response.read()
-    if response.status != expected or (path == '/login' and b'MRMS 2.0' not in body):
-        raise SystemExit(f'HTTPS check for {path}: expected MRMS HTTP {expected}, received {response.status}.')
-    if path == '/api/products' and not b'Sign-in required.' in body:
-        raise SystemExit('HTTPS protected API did not return the application session challenge.')
-connection.close()
-PY_HTTPS
+python3 "$app/deploy/verify-mrms-https.py" cutover "$origin" "$backup/mrms-leaf.der" \
+  "$backup/nginx-authorization" "$backup/mrms-nginx-users"
 
 change_phase "Verify original website and promotion extraction"
 [[ "$(curl -ksS --max-time 8 -o /dev/null -w '%{http_code}' https://192.168.128.139:8443/)" == "$original_http" ]]

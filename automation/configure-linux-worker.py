@@ -25,7 +25,7 @@ def build_config(app_dir, verified=False):
     }
 
 
-def systemd_examples(app_dir, user):
+def systemd_examples(app_dir, user, *, mrms=False):
     if not re.fullmatch(r'[a-z_][a-z0-9_-]*', user):
         raise ValueError('Invalid Linux account name')
     app = str(Path(app_dir).resolve())
@@ -68,6 +68,16 @@ Unit=mieszko-movement-enqueue.service
 [Install]
 WantedBy=timers.target
 '''
+    if mrms:
+        base = base.replace("Environment=TZ=Europe/London\n", "Environment=TZ=Europe/London\nEnvironment=MRMS_AUTH_ENFORCE=1\n")
+        nightly = nightly.replace("Environment=TZ=Europe/London\n", "Environment=TZ=Europe/London\nEnvironment=MRMS_AUTH_ENFORCE=1\n")
+        return {
+            'mieszko-mrms-import-worker.service': base,
+            'mieszko-mrms-movement-enqueue.service': nightly,
+            'mieszko-mrms-movement-enqueue.timer': timer.replace(
+                'Unit=mieszko-movement-enqueue.service', 'Unit=mieszko-mrms-movement-enqueue.service'
+            ),
+        }
     return {'mieszko-import-worker.service': base,
             'mieszko-movement-enqueue.service': nightly,
             'mieszko-movement-enqueue.timer': timer}

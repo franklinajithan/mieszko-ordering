@@ -2,7 +2,7 @@ import { guardApi } from "@/lib/auth/access";
 import { z } from "zod";
 import { isSameOriginSubmission } from "@/lib/api/same-origin";
 import { report6Date, report6Days, report6Id, report6Key, report6Store, report6Stores } from "@/lib/item-sales-enquiry";
-import { getReport6Job, launchReport6, report6Config, report6Headers, report6History } from "@/services/item-sales-enquiry.service";
+import { getReport6Job, launchReport6, report6ExecutionEnabled, report6Headers, report6History } from "@/services/item-sales-enquiry.service";
 import { addDaysIso, todayIso } from "@/utils/order-sheet-form";
 
 export const runtime = "nodejs";
@@ -19,7 +19,7 @@ function error(message: string, status: number) {
 
 async function handleGet() {
   try {
-    return Response.json({ enabled: Boolean(report6Config()), history: await report6History() }, { headers: report6Headers });
+    return Response.json({ enabled: await report6ExecutionEnabled(), history: await report6History() }, { headers: report6Headers });
   } catch {
     return error("Report 6 history is unavailable.", 503);
   }

@@ -1,0 +1,15 @@
+[Unit]
+Description=MRMS promotion extraction
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=backend
+WorkingDirectory=/home/backend/mieszko-mrms-v2
+EnvironmentFile=/etc/mieszko-mrms-auth/promotion-worker.env
+Environment=MRMS_AUTH_ENFORCE=1
+ExecStart=/home/backend/mieszko-mrms-v2/.worker-runtime/venv/bin/python -m automation.promotion_extraction.worker --scheduled
+TimeoutStartSec=infinity
+UMask=0077
+NoNewPrivileges=true

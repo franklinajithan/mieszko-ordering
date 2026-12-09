@@ -73,6 +73,8 @@ test('reports seven-store checkpoints, observed offers, exports, verification, c
   expect(book.getWorksheet('Hounslow')?.getCell('B2').value).toBe('00000456');
 
   await page.goto('/active-promotions');
+  await expect(page.getByRole('heading', { name: 'Live Extraction Progress' })).toBeVisible();
+  await page.getByRole('button', { name: 'Promotion observations and Excel export' }).click();
   await expect(page.getByText('Test Deal')).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Perivale progress' })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Overall extraction progress' })).toHaveAttribute('value', '1');

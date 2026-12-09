@@ -126,9 +126,10 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: "Scheduling and Automation",
+    title: "CRM & Automation",
     items: [
-      item("/automation", "CRM Downloads", FileSpreadsheet),
+      item("/automation/control", "Automation Control Centre", LayoutDashboard),
+      item("/automation", "Store CRM & Downloads", Store),
       item("/scheduled-activity", "Till Receive Activity", CalendarDays),
     ],
   },

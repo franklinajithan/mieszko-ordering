@@ -1,0 +1,19 @@
+[Unit]
+Description=MRMS automation control centre scheduler
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=backend
+WorkingDirectory=/home/backend/mieszko-mrms-v2
+EnvironmentFile=/etc/mieszko-mrms-auth/scheduler.env
+ExecStart=/home/backend/mieszko-mrms-v2/.worker-runtime/venv/bin/python -m automation.mrms_scheduler
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=120
+UMask=0077
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

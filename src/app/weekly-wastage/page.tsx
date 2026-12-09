@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Download, Settings2 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
-import { getWeeklyWastageRuns, type WeeklyWastageRun } from "@/services/weekly-wastage.service";
+import { getWeeklyWastageRuns, weeklyWastageExecutionEnabled, type WeeklyWastageRun } from "@/services/weekly-wastage.service";
 import { RedownloadWeek } from "./redownload";
 import { RefreshWastageStatus } from "./refresh";
 
@@ -22,7 +22,7 @@ function Status({ value }: { value: keyof typeof labels }) {
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${badge[value]}`}>{labels[value]}</span>;
 }
 
-function Run({ run }: { run: WeeklyWastageRun }) {
+function Run({ run, canRedownload }: { run: WeeklyWastageRun; canRedownload: boolean }) {
   const stores = Object.entries(run.stores);
   const done = stores.filter(([, store]) => store.state === "complete").length;
   const failed = stores.filter(([, store]) => store.state === "failed").map(([name]) => name);
@@ -40,7 +40,7 @@ function Run({ run }: { run: WeeklyWastageRun }) {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <Status value={stale ? "interrupted" : run.state} />
-          <RedownloadWeek week={run.start} running={run.state === "running" && !stale} />
+          {canRedownload && <RedownloadWeek week={run.start} running={run.state === "running" && !stale} />}
           {run.hasZip && (
             <a
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-800"
@@ -75,7 +75,7 @@ function Run({ run }: { run: WeeklyWastageRun }) {
 }
 
 export default async function WeeklyWastagePage() {
-  const { state, runs } = await getWeeklyWastageRuns();
+  const [{ state, runs }, canRedownload] = await Promise.all([getWeeklyWastageRuns(), weeklyWastageExecutionEnabled()]);
   return (
     <AppShell title="Weekly Wastage" description="Monday at 8:00 am UK time · Reports cover the previous Monday to Sunday">
       <section className="max-w-6xl space-y-4">
@@ -85,7 +85,7 @@ export default async function WeeklyWastagePage() {
           </Link>
           {state !== "disabled" && <RefreshWastageStatus />}
         </div>
-        {runs.map(run => <Run key={run.start} run={run} />)}
+        {runs.map(run => <Run key={run.start} run={run} canRedownload={canRedownload} />)}
         {runs.length === 0 && (
           <p className="rounded-xl border border-zinc-200 bg-white p-5 text-sm text-zinc-600">
             {state === "disabled" ? "The reports directory has not been connected to Ordering."

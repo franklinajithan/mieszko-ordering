@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ArrowUpRight, Search } from "lucide-react";
 import {ReportCoverage} from "./report-coverage";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ async function requestJson(url: string, options?: RequestInit) {
 
 export function CrmAutomation() {
   const [stores, setStores] = useState<CrmStore[]>([]);
+  const [storeSearch, setStoreSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -114,24 +116,38 @@ export function CrmAutomation() {
     return () => { controller.abort(); clearInterval(timer); };
   }, [progressQuery, queueing, progressVersion]);
   const currentProgress = progress?.query === progressQuery ? progress.data : null;
+  const search = storeSearch.trim().toLowerCase();
+  const shownStores = stores.filter(store => `${store.name} ${store.code}`.toLowerCase().includes(search));
+  const activeStores = stores.filter(store => store.is_active && store.erp_type === "msp");
   return <div className="space-y-6">
-    <p>Download yesterday automatically, or choose completed dates to fill gaps. Each store, date and feed has a separate job. Book Stock remains manual.</p>
-    <p className="flex flex-wrap gap-4"><Link className="text-blue-700 underline" href="/downloads">Open Download Queue — pause, cancel and re-download</Link><Link className="text-blue-700 underline" href="/operations">Open import monitoring</Link></p>
+    <div className="flex flex-wrap items-center gap-3">
+      <Link className="inline-flex items-center gap-1 rounded-lg border bg-white px-3 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50" href="/downloads">Download Queue <ArrowUpRight size={14} aria-hidden="true" /></Link>
+      <Link className="inline-flex items-center gap-1 rounded-lg border bg-white px-3 py-2 text-sm font-medium text-zinc-800 hover:bg-zinc-50" href="/operations">Import monitoring <ArrowUpRight size={14} aria-hidden="true" /></Link>
+    </div>
     {loading && <p role="status">Loading store CRM settings…</p>}
     {error && <p role="alert" className="rounded border border-red-300 bg-red-50 p-3 text-red-800">{error}</p>}
     {message && <p role="status" className="rounded border border-green-300 bg-green-50 p-3">{message}</p>}
     {!loading && stores.length > 0 && <>
       <section className="space-y-3" aria-label="Store CRM settings">
-        <h2 className="text-xl font-semibold">Store CRM addresses</h2>
-        <p className="text-sm text-zinc-600">Save a new URL here when a store address changes. Login codes stay in the server environment. The nightly checkbox controls eligibility; a verified server scheduler must also be running.</p>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-semibold">Store CRM addresses</h2>
+            <p className="mt-1 text-sm text-zinc-600">{activeStores.length} active Nebula stores. Save each store to apply address or nightly eligibility changes.</p>
+          </div>
+          <label className="relative block">
+            <span className="sr-only">Find a store</span>
+            <Search aria-hidden="true" size={16} className="pointer-events-none absolute left-3 top-2.5 text-zinc-500" />
+            <Input type="search" className="w-64 max-w-full pl-9" placeholder="Find a store" value={storeSearch} onChange={event => setStoreSearch(event.target.value)} />
+          </label>
+        </div>
         <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full text-left text-sm">
           <thead className="bg-zinc-50"><tr><th className="p-3">Store</th><th className="p-3">CRM URL</th><th className="p-3">Nightly queue</th><th className="p-3">Save</th></tr></thead>
-          <tbody>{stores.map(store => <tr key={store.id} className="border-t">
-            <td className="p-3">{store.name} ({store.code}){!store.is_active && <span> — inactive</span>}</td>
+          <tbody>{shownStores.map(store => <tr key={store.id} className="border-t hover:bg-zinc-50/70">
+            <td className="p-3"><span className="block font-semibold text-zinc-900">{store.name}</span><span className="text-xs text-zinc-600">{store.code}{!store.is_active && " · Inactive"}</span></td>
             <td className="min-w-80 p-3"><Input aria-label={`${store.name} CRM URL`} type="url" placeholder="http://store-address:port/" value={store.crm_url ?? ""} onChange={e => change(store.id, { crm_url: e.target.value })} /></td>
-            <td className="p-3"><label className="flex gap-2"><input type="checkbox" aria-label={`${store.name} nightly imports`} checked={store.nightly_enabled} disabled={(!store.is_active || store.erp_type !== 'msp') && !store.nightly_enabled} onChange={e => change(store.id, { nightly_enabled: e.target.checked })} />Include</label></td>
+            <td className="p-3"><label className="flex gap-2"><input type="checkbox" aria-label={`${store.name} nightly imports`} checked={store.nightly_enabled} disabled={(!store.is_active || store.erp_type !== 'msp') && !store.nightly_enabled} onChange={e => change(store.id, { nightly_enabled: e.target.checked })} />{store.nightly_enabled ? "On" : "Off"}</label></td>
             <td className="p-3"><Button onClick={() => save(store)} disabled={saving !== null || !store.crm_url?.trim()} aria-label={`Save ${store.name} CRM settings`}>{saving === store.id ? "Saving…" : "Save"}</Button></td>
-          </tr>)}</tbody></table></div>
+          </tr>)}{!shownStores.length && <tr><td colSpan={4} className="p-5 text-sm text-zinc-600">No stores match your search.</td></tr>}</tbody></table></div>
       </section>
       <section aria-label="Queue daily reports" className="space-y-4 rounded-xl border bg-white p-4">
         <h2 className="text-xl font-semibold">Download and import a date range</h2>

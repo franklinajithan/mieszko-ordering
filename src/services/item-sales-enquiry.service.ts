@@ -1,11 +1,11 @@
 import "server-only";
 
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
 import { open, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
+import { launchAutomationWorker, mrmsReportPathsAllowed } from "@/lib/mrms-automation";
 import {
   report6Filename, report6Id, type Report6Job, type Report6Key, type Report6Summary,
 } from "@/lib/item-sales-enquiry";
@@ -80,45 +80,35 @@ export async function report6History(): Promise<Report6Summary[]> {
   return history.sort((a, b) => b.startedAt - a.startedAt);
 }
 
+export async function report6ExecutionEnabled() {
+  const config = report6Config();
+  return Boolean(config && await mrmsReportPathsAllowed(config.worker, config.archive));
+}
+
 export async function launchReport6(reports: Report6Key[], force: boolean) {
   const config = report6Config();
-  if (!config) return { status: "unavailable" as const };
+  if (!config || !await mrmsReportPathsAllowed(config.worker, config.archive)) return { status: "unavailable" as const };
   const dates = reports.map(row => row.date).sort();
   const id = randomUUID();
   const payload = { id, start: dates[0], end: dates.at(-1), force,
     reports: reports.map(row => ({ ...row, state: "waiting", message: "" })) };
 
-  return new Promise<{ status: "ready" | "busy" | "unavailable"; id: string }>(resolve => {
-    const child = spawn(path.join(config.worker, ".worker-runtime/venv/bin/python"), [
-      path.join(process.cwd(), "automation/item_sales_enquiry.py"),
-      "--worker-directory", config.worker, "--archive", config.archive,
-    ], { detached: true, stdio: ["pipe", "pipe", "ignore"] });
-    function finish(status: "ready" | "busy" | "unavailable") {
-      clearTimeout(timer);
-      child.stdout.destroy();
-      child.unref();
-      resolve({ status, id });
-    }
-    const timer = setTimeout(() => {
-      child.kill();
-      finish("unavailable");
-    }, 10_000);
-    child.once("error", () => finish("unavailable"));
-    child.once("close", () => finish("unavailable"));
-    child.stdin.on("error", () => {}); // The child can exit before reading stdin.
-    let output = "";
-    child.stdout.on("data", chunk => {
-      output += String(chunk);
-      if (output.includes("\n")) {
-        const line = output.split("\n", 1)[0];
-        finish(line === "ready" || line === "busy" ? line : "unavailable");
-      }
-    });
-    child.stdin.end(JSON.stringify(payload));
-  });
+  return { ...await launchOfficeReport(config, "item_sales_enquiry.py", payload), id };
+}
+
+export function launchOfficeReport(
+  config: { worker: string; archive: string },
+  script: "item_sales_enquiry.py" | "report_downloader.py",
+  payload: unknown,
+) {
+  return launchAutomationWorker(path.join(config.worker, ".worker-runtime/venv/bin/python"), [
+    path.join(process.cwd(), "automation", script),
+    "--worker-directory", config.worker, "--archive", config.archive,
+  ], { input: JSON.stringify(payload) }).then(status => ({ status }));
 }
 
 export async function cancelReport6(id: string) {
+  if (!await report6ExecutionEnabled()) return false;
   const root = await archiveRoot();
   if (!root) return false;
   const job = await readJob(root, id);
