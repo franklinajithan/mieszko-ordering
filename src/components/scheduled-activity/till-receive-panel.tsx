@@ -27,7 +27,12 @@ export function TillReceivePanel() {
     const next={frequency:config.frequency,time:config.time,stores:config.stores,paused:config.paused};
     setSchedule(next);setHistory(activity.history||[]);setEnabled(Boolean(activity.executionEnabled));
   }
-  useEffect(()=>{void refresh().catch(e=>setError(String(e))).finally(()=>setLoading(false));},[]);
+  useEffect(() => {
+    function loadSchedule() {
+      void refresh().catch(error => setError(String(error))).finally(() => setLoading(false));
+    }
+    loadSchedule();
+  }, []);
 
   useEffect(()=>{
     const poll=async()=>{

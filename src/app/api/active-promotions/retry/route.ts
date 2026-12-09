@@ -5,18 +5,12 @@ import { sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
-function rowsOf(result: any): any[] {
-  return Array.isArray(result)
-    ? result
-    : result.rows ?? [];
-}
-
 async function handleGET() {
   try {
     const [table] = await db.execute<{ available: boolean }>(sql`
       SELECT to_regclass('public.nebula_promotion_retry_queue') IS NOT NULL AS available
     `);
-    const rows = table.available ? rowsOf(await db.execute(sql`
+    const rows = table.available ? await db.execute<{ status: string; count: number }>(sql`
       SELECT status, COUNT(*)::int AS count
       FROM nebula_promotion_retry_queue
       WHERE run_id = (
@@ -26,7 +20,7 @@ async function handleGET() {
         LIMIT 1
       )
       GROUP BY status
-    `)) : [];
+    `) : [];
 
     const counts: Record<string, number> = {};
 
@@ -55,5 +49,5 @@ async function handleGET() {
 }
 
 
-export const GET = guardApi(async (_request: Request) => handleGET());
+export const GET = guardApi(handleGET);
 export const POST = guardApi(disabledOfficeAction);

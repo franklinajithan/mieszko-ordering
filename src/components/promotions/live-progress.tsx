@@ -31,14 +31,35 @@ function duration(seconds: number) {
   return `${h}h ${m}m ${s}s`;
 }
 
-function dateTime(value: any) {
+function dateTime(value: string | null | undefined) {
   return value
     ? new Date(value).toLocaleString('en-GB')
     : '-';
 }
 
 export default function LivePromotionProgress() {
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<{
+    run: {
+      id: string;
+      status: string;
+      started_at: string | null;
+      finished_at: string | null;
+    } | null;
+    shops: Array<{
+      store: string;
+      checked: number;
+      failed: number;
+      deals: number;
+      last_check: string | null;
+      latest: {
+        product_name: string | null;
+        item_code: string;
+        barcode: string | null;
+      } | null;
+    }>;
+    refreshedAt?: string;
+  } | null>(null);
+  const [sampledAt, setSampledAt] = useState(0);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState(true);
 
@@ -71,6 +92,7 @@ export default function LivePromotionProgress() {
           setError('Unable to refresh live progress');
         }
       } finally {
+        if (mounted) setSampledAt(Date.now());
         busy = false;
       }
     }
@@ -92,7 +114,7 @@ export default function LivePromotionProgress() {
 
   const shops = STORES.map(name => {
     const record = data?.shops?.find(
-      (s: any) => s.store === name
+      shop => shop.store === name
     );
 
     const checked = Number(record?.checked || 0);
@@ -109,7 +131,7 @@ export default function LivePromotionProgress() {
       : 0;
 
     const recent = last > 0 &&
-      Date.now() - last < 120000;
+      sampledAt - last < 120000;
 
     let status = 'Waiting';
 
@@ -160,7 +182,7 @@ export default function LivePromotionProgress() {
   const elapsed = run?.started_at
     ? Math.max(0, (
         new Date(
-          run.finished_at || Date.now()
+          run.finished_at || sampledAt
         ).getTime() -
         new Date(run.started_at).getTime()
       ) / 1000)
@@ -402,7 +424,7 @@ export default function LivePromotionProgress() {
 
 
       <FailedPromotionChecks
-        runId={run?.id}
+        key={run?.id}
         shops={shops}
         running={running}
       />

@@ -8,19 +8,22 @@ type Shop = {
 };
 
 type Props = {
-  runId?: string;
   shops: Shop[];
   running: boolean;
 };
 
 export default function FailedPromotionChecks({
-  runId,
   shops,
   running
 }: Props) {
 
   const [selected, setSelected] = useState<string[]>([]);
-  const [status, setStatus] = useState<any>(null);
+  const [status, setStatus] = useState<{
+    queued: number;
+    running: number;
+    completed: number;
+    failed: number;
+  } | null>(null);
 
   const failedShops = shops.filter(
     shop => shop.failed > 0
@@ -43,10 +46,6 @@ export default function FailedPromotionChecks({
   const pending =
     Number(status?.queued || 0) +
     Number(status?.running || 0);
-
-  useEffect(() => {
-    setSelected([]);
-  }, [runId]);
 
   useEffect(() => {
 

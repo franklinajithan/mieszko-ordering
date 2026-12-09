@@ -13,9 +13,19 @@ export default function SalesReportPage(){
  const refresh=useCallback(async()=>{try{
   const [a,r]=await Promise.all([fetch("/api/sales-report",{cache:"no-store"}),fetch("/api/sales-report/run",{cache:"no-store"})]);
   if(!a.ok||!r.ok)throw new Error("Unable to load report status");
-  setArchives((await a.json()).archives||[]);setRun(await r.json());
- }catch(e){setError(String(e))}finally{setLoading(false)}},[]);
- useEffect(()=>{void refresh();const timer=setInterval(()=>void refresh(),5000);return()=>clearInterval(timer)},[refresh]);
+  const [archiveData, runData] = await Promise.all([a.json(), r.json()]);
+  setArchives(archiveData.archives || []);
+  setRun(runData);
+  setError("");
+ }catch(e){setError(String(e))}},[]);
+ useEffect(() => {
+  function poll() {
+   void refresh().finally(() => setLoading(false));
+  }
+  poll();
+  const timer = setInterval(poll, 5000);
+  return () => clearInterval(timer);
+ }, [refresh]);
  const latest=archives.find(a=>a.date===date);
  return <AppShell title="Sales Report" description="Daily Nebula sales reports · Select date · Download ZIP">
  <div className="space-y-5">

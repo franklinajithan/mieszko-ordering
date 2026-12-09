@@ -5,20 +5,19 @@ import { sql } from 'drizzle-orm';
 
 export const dynamic = 'force-dynamic';
 
-function rowsOf(result: any): any[] {
-  return Array.isArray(result) ? result : result.rows ?? [];
-}
-
 async function handleGET() {
   try {
-    const runs = rowsOf(await db.execute(sql`
+    const [run] = await db.execute<{
+      id: string;
+      status: string;
+      started_at: string | null;
+      finished_at: string | null;
+    }>(sql`
       SELECT id, status, started_at, finished_at
       FROM nebula_promotion_runs
       ORDER BY started_at DESC
       LIMIT 1
-    `));
-
-    const run = runs[0];
+    `);
 
     if (!run) {
       return NextResponse.json({
@@ -32,7 +31,15 @@ async function handleGET() {
     `);
     if (!table.available) return NextResponse.json({ run, shops: [] });
 
-    const progress = rowsOf(await db.execute(sql`
+    const progress = await db.execute<{
+      store: string;
+      checked: number;
+      successful: number;
+      failed: number;
+      deals: number;
+      first_check: string | null;
+      last_check: string | null;
+    }>(sql`
       SELECT
         store,
         COUNT(*)::int AS checked,
@@ -48,9 +55,16 @@ async function handleGET() {
       FROM nebula_promotion_checks
       WHERE run_id = ${run.id}
       GROUP BY store
-    `));
+    `);
 
-    const latest = rowsOf(await db.execute(sql`
+    const latest = await db.execute<{
+      store: string;
+      item_code: string;
+      barcode: string | null;
+      checked_at: string | null;
+      status: string;
+      product_name: string | null;
+    }>(sql`
 
       WITH latest_checks AS MATERIALIZED (
         SELECT DISTINCT ON (c.store)
@@ -79,7 +93,7 @@ async function handleGET() {
       FROM latest_checks c
       ORDER BY c.store
 
-    `));
+    `);
 
     const shops = progress.map(p => ({
       ...p,
@@ -106,4 +120,4 @@ async function handleGET() {
   }
 }
 
-export const GET = guardApi(async (_request: Request) => handleGET());
+export const GET = guardApi(handleGET);
