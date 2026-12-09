@@ -83,7 +83,7 @@ rollback() {
       printf 'Restored MRMS application and service configuration. Additive database changes were retained.\n' >&2
     fi
   fi
-  rm -f "$backup/db-url" "$backup/archive-env"
+  rm -f "$backup/db-url" "$backup/archive-env" "$backup/nginx-authorization" "$backup/mrms-nginx-users"
   if [[ -d "$stage" ]]; then mv "$stage" "$backup/staged-release"; fi
   exit "$status"
 }
@@ -178,6 +178,30 @@ rm -rf -- "$stage/.git"
 python3 "$stage/deploy/check-mrms-compatibility.py" "$app" "$stage"
 python3 "$stage/deploy/check-mrms-compatibility.py" probes > "$backup/office-route-probes"
 sudo cat -- "$config_path" | python3 "$stage/deploy/prepare-mrms-nginx.py" > "$backup/nginx-cutover.conf"
+
+change_phase "Verify existing Nginx credentials before building"
+nginx_paths=$(sudo cat -- "$config_path" | python3 -c '
+import pathlib, re, sys
+config = "\n".join(line.split("#", 1)[0] for line in sys.stdin)
+certs = re.findall(r"\bssl_certificate\s+([^;]+);", config)
+if len(certs) != 1:
+    raise SystemExit("Expected one ssl_certificate in the MRMS Nginx site.")
+def absolute(value):
+    path = pathlib.Path(value.strip().strip(chr(34)).strip(chr(39)))
+    return path if path.is_absolute() else pathlib.Path("/etc/nginx") / path
+print(absolute(certs[0]))
+users = re.findall(r"\bauth_basic_user_file\s+([^;]+);", config)
+if len(users) == 1 and "$" not in users[0]:
+    print(absolute(users[0]))
+')
+mapfile -t nginx_files <<< "$nginx_paths"
+sudo openssl x509 -in "${nginx_files[0]}" -outform der > "$backup/mrms-leaf.der"
+if [[ -n "${nginx_files[1]:-}" ]] && sudo test -f "${nginx_files[1]}"; then
+  sudo cut -d: -f1 -- "${nginx_files[1]}" > "$backup/mrms-nginx-users"
+fi
+python3 "$stage/deploy/verify-mrms-https.py" preflight "$origin" "$backup/mrms-leaf.der" \
+  "$backup/nginx-authorization" "$backup/mrms-nginx-users"
+
 
 change_phase "Install dependencies and run TypeScript, automated tests and production build"
 cd "$stage"
@@ -492,33 +516,8 @@ sudo cp "$backup/nginx-cutover.conf" "$config_path"
 sudo nginx -t
 sudo systemctl reload nginx
 check_basic_challenge
-python3 - "$origin" <<'PY_HTTPS'
-import base64
-import getpass
-import http.client
-import ssl
-import sys
-from urllib.parse import urlsplit
-
-origin = urlsplit(sys.argv[1])
-print('Verify the existing Nginx Basic Authentication. Username: ', end='', file=sys.stderr, flush=True)
-with open('/dev/tty', encoding='utf-8') as terminal:
-    user = terminal.readline().strip()
-password = getpass.getpass('Nginx Basic Authentication password: ')
-credentials = base64.b64encode(f'{user}:{password}'.encode()).decode()
-del password
-connection = http.client.HTTPSConnection(origin.hostname, origin.port, timeout=10,
-                                        context=ssl._create_unverified_context())
-for path, expected in (('/login', 200), ('/api/products', 401)):
-    connection.request('GET', path, headers={'Authorization': 'Basic ' + credentials})
-    response = connection.getresponse()
-    body = response.read()
-    if response.status != expected or (path == '/login' and b'MRMS 2.0' not in body):
-        raise SystemExit(f'HTTPS check for {path}: expected MRMS HTTP {expected}, received {response.status}.')
-    if path == '/api/products' and not b'Sign-in required.' in body:
-        raise SystemExit('HTTPS protected API did not return the application session challenge.')
-connection.close()
-PY_HTTPS
+python3 "$app/deploy/verify-mrms-https.py" cutover "$origin" "$backup/mrms-leaf.der" \
+  "$backup/nginx-authorization" "$backup/mrms-nginx-users"
 
 change_phase "Verify original website and promotion extraction"
 [[ "$(curl -ksS --max-time 8 -o /dev/null -w '%{http_code}' https://192.168.128.139:8443/)" == "$original_http" ]]
