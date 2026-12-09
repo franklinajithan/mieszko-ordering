@@ -76,6 +76,10 @@
       "installed_sha256": "546d1d697814a2ab978368817840a6504c46a9b175dae1e9d3f4f13e6618502e",
       "release_sha256": "3c913aad1fc47b60c7005b6f984ed16d047c8e89e187aa58c589408934ba7cba"
     },
+    "src/app/api/data-operations/book-stock/route.ts": {
+      "installed_sha256": "515d30126b82e3310b1cb92d4c21f9b248300a51ef9565d98ac2b23b501c080e",
+      "release_sha256": "9d39d8282eda27add203390dd1d13e8304cf21ad909ba3e37abccd9e1f16a47b"
+    },
     "src/app/api/data-operations/status/route.ts": {
       "installed_sha256": "fb885541c3f35bfd7033367efdda2aa9748298f5bedb5e8480fb4f07b8d53456",
       "release_sha256": "69e87c397950e0328f8907fb28aa5c6ce37b13b9ce9716f9ab15df9627013c24"
@@ -200,6 +204,14 @@
       "installed_sha256": "e93fc393a3967d54eacbea35c582c3087601a60d9114fc09a77131569ab52e88",
       "release_sha256": "3f853f98821c36c37ded484f558b28ec9459410e11d2b5be3e71f072f584c40b"
     },
+    "src/app/automation/page.tsx": {
+      "installed_sha256": "fab1c57a7c11b87c718e290cebec37439236d432c239810e919ff24dc1b76dab",
+      "release_sha256": "83ebdfd79943cdf012d4eca6bf9293f1d7dee09473efe7e4156a24ca2944d628"
+    },
+    "src/app/daily-wastage/page.tsx": {
+      "installed_sha256": "8f4efd196f2b4040ce489a0a2ab6345ccfe40132a066d50f1fe179fb88e2bf24",
+      "release_sha256": "d49cab98c6deb992a31b17888316e7568c391ca259c02518bffdc0aa6ac1dca4"
+    },
     "src/app/layout.tsx": {
       "installed_sha256": "751d1d2a48c1ed77b5e9d28f3e0f25284f2730a3c97b2964a979e4a491997d74",
       "release_sha256": "2fcbef6085309da27a891f6752436fd93bcd3e15113cf6f5131dbff299fd01a8"
@@ -232,6 +244,10 @@
       "installed_sha256": "c2fa8cd85225222934f4803a22f5e3587e9ced9decfccd4f8c675e9040380685",
       "release_sha256": "c2fa8cd85225222934f4803a22f5e3587e9ced9decfccd4f8c675e9040380685"
     },
+    "src/app/weekly-wastage/page.tsx": {
+      "installed_sha256": "ec618beee092d45ee34c630b8bc07ec13db90de5b4860c61456764e05474a672",
+      "release_sha256": "4525b98ae56ddc654ecd26b9dd953a9154bb23bbc22e9b954411b4dc0b47e395"
+    },
     "src/components/layout/app-shell.tsx": {
       "installed_sha256": "eedadfbbce1ab6e7b4e8ffb6040efdcf2066196470407e46caca4dcb4a7ea68c",
       "release_sha256": "602009d3b9abcfa57ee761262e3fc2da00f5fad91542cbbf909da4cd2cc12a44"
@@ -247,6 +263,10 @@
     "src/components/layout/sidebar.tsx": {
       "installed_sha256": "c50512deca1b6a186ec94a6652d87fd4fdc52a6ad689181463dd4edee1a980ae",
       "release_sha256": "0477eb40e7be7e12274bd05a8cad109bf28335f8c61d1df596c00870e79b1310"
+    },
+    "src/components/operations/crm-automation.tsx": {
+      "installed_sha256": "0ac7b8da6fdd4e994468c229aceddddab8510ba6eb7a35babf432442efd8ba08",
+      "release_sha256": "23b5a7328d2a21580b0a95f06dc7c1663f37e69702e32cc30398d1ee364b4d54"
     },
     "src/components/promotions/failed-checks.tsx": {
       "installed_sha256": "717d107a2e2250e291e667d85ca94878f3a815e89a92c303e7e5522d00f095c2",
@@ -304,9 +324,17 @@
       "installed_sha256": "41ba4ef191cc75c5707bff27f8222ea545add83a6e92969100ce54a90eab2453",
       "release_sha256": "40c1239eb960da2f4ded25f82c5655bc8e2ed364c04241c0026d36f9286aec7a"
     },
+    "src/services/daily-wastage-run.service.ts": {
+      "installed_sha256": "2d5cccb0717a42301f8158b14ce24cdf4171888c0ee7f493c31387dd9e0aa98d",
+      "release_sha256": "7dede3629087f55b88ba7f189493e1ecc6dc053092ee0cfa4df0be0983bac58d"
+    },
     "src/services/import-persistence.test.ts": {
       "installed_sha256": "2e0f4fc10a20aaa397d651c8665eefdd03887cf33366cd4f089af360b82fb5f2",
       "release_sha256": "8f5ac4e2e770044203c7d46b7a1011324fed062dec9b0841658c974dfb27cded"
+    },
+    "src/services/item-sales-enquiry.service.ts": {
+      "installed_sha256": "9ca7aef580d19b05c7d31caef4eaee5b2b4c9da7626f6b40198b71ddd96fdede",
+      "release_sha256": "31b84c3d384e5745b5d99badfdddeed9a7ebe9b8f42f70d1300dd1be0f1adc7b"
     },
     "src/services/office-report-worker.ts": {
       "installed_sha256": "ff7e2810e63695d47d97a5571a28c7a9df87fcf99d5d6b02157d1f0fff1741c4",
@@ -315,6 +343,10 @@
     "src/services/report-downloader.service.ts": {
       "installed_sha256": "f96e2c0304cb8f9202774f465f6371d71998d25fc6cbc207c9a04f4066df054d",
       "release_sha256": "1adb5462c4a1ce0e531032f2336f046fff3d138948913d794f2ba64b1060597d"
+    },
+    "src/services/weekly-wastage.service.ts": {
+      "installed_sha256": "d6cb10b946afcc5fc4d4b4e0e6ca9b103637533ce105fdf3e98db2361d700d9e",
+      "release_sha256": "4a54b3a13cc23fe86de81189ca3fac08d124190e978eebb84233f20c67fb9f2d"
     }
   }
 }
