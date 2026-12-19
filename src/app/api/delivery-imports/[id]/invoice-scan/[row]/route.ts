@@ -8,6 +8,7 @@ import { readSession } from "@/lib/auth/session";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 import { readWorkbookForm } from "@/lib/http/workbook-form";
 import { finishDeliveryScan, originalScanFile, providerReady, saveDeliveryScan, scanEnabled, scanMaxBytes } from "@/lib/invoices/delivery-scans";
+import { documentKinds, type DocumentKind } from "@/lib/invoices/delivery-document-kinds";
 import { scanMime } from "@/lib/invoices/scan-extraction";
 
 export const runtime = "nodejs";
@@ -34,6 +35,9 @@ async function post(request: Request, { params }: { params: Promise<{ id: string
   uploads++;
   try {
     const form = await readWorkbookForm(request, scanMaxBytes + 16384, "Upload a file under 4 MB.");
+    const kindFields=form.getAll("documentKind"), requestedKind=kindFields[0]??"invoice";
+    if(kindFields.length>1||typeof requestedKind!=="string"||!Object.hasOwn(documentKinds,requestedKind)) return back("error","kind");
+    const kind=requestedKind as DocumentKind;
     const files = form.getAll("invoice");
     const file = files[0];
     if (files.length !== 1 || !(file instanceof File) || !file.size || file.size > scanMaxBytes) return back("error", "file");
@@ -41,8 +45,8 @@ async function post(request: Request, { params }: { params: Promise<{ id: string
     const mime = scanMime(bytes);
     if (!mime) return back("error", "file");
     const name = file.name.split(/[\\/]/).at(-1)?.replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, 180) || "invoice";
-    const start = providerReady();
-    const saved = await saveDeliveryScan(digest, id, Number(row), { name, mime, bytes }, start);
+    const start = kind === "invoice" && providerReady();
+    const saved = await saveDeliveryScan(digest, id, Number(row), { name, mime, bytes, kind }, start);
     if (!saved.allowed) return new Response(null, { status: 403, headers });
     if (!saved.id) return back("error", "duplicate");
     if (start) await finishDeliveryScan(saved.id, bytes, mime);

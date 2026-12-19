@@ -7,11 +7,14 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { deliveryScanDetails, providerReady, scanEnabled, scanReceiptEvidence } from "@/lib/invoices/delivery-scans";
 
+import { documentKinds } from "@/lib/invoices/delivery-document-kinds";
+import { receivingIssuesEnabled } from "@/lib/invoices/receiving-issues";
 import { matchDraftToReceipt } from "@/lib/invoices/draft-receipt-match";
 
 const errors: Record<string, string> = {
-  duplicate: "This exact file is already attached to a delivery at this store. No second draft was created.",
+  duplicate: "This exact file is already attached to a delivery at this store. No duplicate attachment was created.",
   file: "Choose one PDF, JPG or PNG file under 4 MB.",
+  kind: "Choose an available document type.",
   busy: "Other uploads are in progress. Please try again.",
   unavailable: "The upload could not be completed. Check the list before retrying.",
 };
@@ -36,7 +39,8 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
   const selected = typeof query.scan === "string" ? userId(query.scan) : null;
   const details = await deliveryScanDetails(digest, id, Number(row), selected);
   if (!details) notFound();
-  const { target, scans } = details;
+  const { target, scans, registered } = details;
+  const originalPath = `/api/delivery-imports/${id}/invoice-scan/${row}?original=`;
   const reviewed = scans.find(s => String(s.id) === selected);
   const extracted = reviewed?.extracted;
   const compared = extracted ? matchDraftToReceipt(extracted.lines, await scanReceiptEvidence(digest,id,Number(row)), query.basis === "confirmed") : null;
@@ -44,24 +48,41 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
 
   return <main className="mx-auto max-w-6xl px-4 py-8">
     <Link className="underline" href={"/deliveries/" + id}>Back to delivery</Link>
-    <h1 className="mt-2 text-2xl font-semibold">Delivery invoice scans</h1>
+    <h1 className="mt-2 text-2xl font-semibold">Delivery documents</h1>
     <p className="mt-2">{target.store} · Delivery {target.delivery_ref} · Supplier {target.supplier_ref} · {target.day}</p>
     {guided && <p role="alert" className="mt-4 text-red-800">{guided}</p>}
     {target.can_upload && <form className="my-5 grid max-w-xl gap-3 rounded border p-4" method="post" encType="multipart/form-data"
       action={"/api/delivery-imports/" + id + "/invoice-scan/" + row}>
-      <label htmlFor="invoice-file" className="font-medium">Add invoice PDF or photo</label>
+      <label htmlFor="document-kind" className="font-medium">Document type</label>
+      <select id="document-kind" name="documentKind" className="rounded border p-2">
+        {Object.entries(documentKinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select>
+      <label htmlFor="invoice-file" className="font-medium">Add PDF, JPG or PNG (up to 4 MB)</label>
       <input name="invoice" id="invoice-file" type="file" required accept=".pdf,.jpg,.jpeg,.png" />
       <p className="text-sm text-slate-600">{providerReady()
-        ? "The file will be sent to the configured OpenAI service for extraction. Nothing is booked automatically."
+        ? "Only a supplier invoice is sent to the configured extraction service. Supporting documents stay in MRMS. Nothing is booked automatically."
         : "Automatic scanning is disabled. The original file is saved to this delivery without sending it anywhere."}</p>
-      <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">{providerReady() ? "Upload and scan" : "Save invoice draft"}</button>
+      <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Attach document</button>
     </form>}
-    <h2 className="mt-5 text-lg font-semibold">Invoice drafts</h2>
-    {scans.length ? <ul className="my-2 space-y-2">{scans.map(s => <li key={s.id}>
-      <Link className="break-all underline" href={"?scan=" + s.id}>{s.file_name}</Link> · {statuses[s.status] ?? s.status}
-    </li>)}</ul> : <p>No invoice drafts attached to this delivery.</p>}
-    {scans.length >= 51 && <p className="text-sm">Showing the most recent drafts plus the selected draft.</p>}
-    {reviewed && <section className="mt-6" aria-labelledby="unverified-invoice">
+    <h2 className="mt-5 text-lg font-semibold">Attached originals</h2>
+    {scans.length ? <ul className="my-2 space-y-2">{scans.map(s=><li key={s.id} className="rounded border p-3">
+      <p className="break-all font-medium">{s.file_name}</p>
+      <p>{documentKinds[s.document_kind]} · {s.document_kind==="invoice"?(statuses[s.status]??s.status):"Saved · not scanned"}</p>
+      <div className="mt-1 flex flex-wrap gap-3">
+        {s.document_kind==="invoice"&&<Link className="underline" href={"?scan="+s.id}>Review invoice draft</Link>}
+        {target.can_export&&<a className="underline" href={originalPath+s.id} aria-label={"Download original "+s.file_name}>Download original</a>}
+      </div>
+    </li>)}</ul>:<p>No documents attached to this delivery.</p>}
+    {scans.length>=51&&<p className="text-sm">Showing recent attachments and the selected draft.</p>}
+    <h2 className="mt-5 text-lg font-semibold">Registered invoice evidence</h2>
+    <p className="text-sm">Only exact invoice references on this delivery workbook are shown. This is not proof of booking, settlement or a claim.</p>
+    {registered.length ? <ul className="my-2 space-y-2">{registered.slice(0,50).map(i=><li key={i.id} className="flex flex-wrap gap-3">
+      <Link className="underline" href={"/invoices/"+i.id}>Invoice {i.invoice_ref}</Link>
+      {target.can_export&&<a className="underline" href={`/api/invoices/${i.id}/original`}>Download {i.file_name}</a>}
+      {receivingIssuesEnabled()&&<Link className="underline" href={`/invoices/${i.id}/receiving-issues`}>Receiving evidence</Link>}
+    </li>)}</ul>:<p>No exact registered invoice references on this workbook.</p>}
+    {registered.length>50&&<p className="text-sm">Showing the 50 latest matching invoices.</p>}
+    {reviewed?.document_kind === "invoice" && <section className="mt-6" aria-labelledby="unverified-invoice">
       <h2 id="unverified-invoice" className="text-lg font-semibold">Scan review: {reviewed.file_name}</h2>
       <p>{statuses[reviewed.status] ?? reviewed.status}. No invoice has been booked or sent.</p>
       {target.can_export && <a className="underline" href={`/api/delivery-imports/${id}/invoice-scan/${row}?original=${reviewed.id}`}>Download original invoice</a>}

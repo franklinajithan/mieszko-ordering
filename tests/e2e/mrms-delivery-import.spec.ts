@@ -275,6 +275,23 @@ test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross
   expect(original.status()).toBe(200);
   expect(original.headers()["content-disposition"]).toContain("attachment");
   expect(await original.body()).toEqual(multipartPdf.invoice.buffer);
+  expect((await request.get(endpoint+"?original="+new URL(location).searchParams.get("scan"),{
+    headers:{cookie:`mrms-local-session=${foreign}`},
+  })).status()).toBe(404);
+  const supportPdf={invoice:{...multipartPdf.invoice,name:"fixture-credit-note.pdf",
+    buffer:Buffer.from("%PDF-1.4\n% Synthetic supporting evidence")},documentKind:"credit_note"};
+  const support=await request.post(endpoint,{maxRedirects:0,headers:{origin,cookie:`mrms-local-session=${office}`},multipart:supportPdf});
+  expect(support.status()).toBe(303);
+  const supportId=new URL(support.headers().location).searchParams.get("scan");
+  const [stored]=await sql`SELECT document_kind,status,extracted FROM mrms_invoice.delivery_scans WHERE id=${supportId}`;
+  expect(stored).toEqual({document_kind:"credit_note",status:"unscanned",extracted:null});
+  const documents=await request.get(location,{headers:{cookie:`mrms-local-session=${office}`}});
+  const documentsHtml=await documents.text();
+  expect(documentsHtml).toContain("Delivery documents");
+  expect(documentsHtml).toContain("fixture-credit-note.pdf");
+  const supportOriginal=await request.get(endpoint+"?original="+supportId,{headers:{cookie:`mrms-local-session=${office}`}});
+  expect(await supportOriginal.body()).toEqual(supportPdf.invoice.buffer);
+
   const repeat = await submit(office);
   expect(repeat.headers().location).toContain("error=duplicate");
   const blocked = await submit(foreign);
@@ -282,7 +299,7 @@ test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross
   const deniedReview = await request.get(location, { headers: { cookie: `mrms-local-session=${foreign}` } });
   expect(deniedReview.status()).toBe(404);
   const [draft] = await sql`SELECT count(*)::int AS count FROM mrms_invoice.delivery_scans WHERE import_id=${entry.import_id}`;
-  expect(draft.count).toBe(1);
+  expect(draft.count).toBe(2);
   const [posted] = await sql`SELECT count(*)::int AS count FROM mrms_invoice.invoices WHERE invoice_ref='fixture-scan'`;
   expect(posted.count).toBe(0);
   const draftId=new URL(location).searchParams.get("scan");

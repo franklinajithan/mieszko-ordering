@@ -12,9 +12,11 @@ actual=$(git -C "$checkout" rev-parse --verify HEAD)
   { printf 'Tracked checkout files have local modifications; stop and review.\n' >&2; exit 1; }
 for path in package-lock.json \
   migrations/manual/2026-12-19-mrms-invoice-scans.sql \
+  migrations/manual/2026-12-19-mrms-delivery-document-kinds.sql \
   migrations/manual/2026-12-19-mrms-order-invoice-evidence.sql \
   migrations/manual/2026-12-19-mrms-order-workbooks.sql \
   migrations/manual/2026-12-19-mrms-payment-book-imports.sql \
+  migrations/manual/2026-12-19-mrms-payment-book-reviews.sql \
   migrations/manual/2026-12-19-mrms-receiving-issues.sql \
   migrations/manual/2026-12-19-mrms-claim-drafts.sql \
   migrations/manual/2026-12-19-mrms-settlement-review.sql \

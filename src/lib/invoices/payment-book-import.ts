@@ -9,7 +9,8 @@ export const paymentBookImportsEnabled = () => bookkeepingQueueEnabled() && proc
 
 function allowed(digest: string) {
   return sql`SELECT s.id, s.name, s.code,
-    mrms_identity.store_session_allows(${digest},'invoice','create',s.id) AS can_import
+    mrms_identity.store_session_allows(${digest},'invoice','create',s.id) AS can_import,
+    mrms_identity.store_session_allows(${digest},'invoice','approve',s.id) AS can_review
     FROM public.stores s
     WHERE mrms_identity.store_session_allows(${digest},'invoice','view',s.id)
       AND mrms_identity.store_session_allows(${digest},'delivery','view',s.id)`;
@@ -42,17 +43,19 @@ export async function savePaymentBook(digest: string, input: {
 }
 
 type LinkedReceipt = { reference: string; import_id: string; matches:string[] };
+export type WorkingCopyPreview = {version:number;refs:string[];booking:string|null;claim:string|null;note:string;reviewer:string;at:string};
 type MatchedRow = PaymentBookRow & {
+  review:WorkingCopyPreview|null;
   references:string[]; invoices:{reference:string;invoice_id:string|null}[];
   exact:LinkedReceipt[]; candidates:LinkedReceipt[]; repeated_references:string[];
 };
 export async function paymentBookPreview(digest: string, id: string) {
-  const [detail] = await getDb().execute<{name:string;store:string;rows:MatchedRow[]}>(sql`
+  const [detail] = await getDb().execute<{name:string;store:string;can_review:boolean;rows:MatchedRow[]}>(sql`
     WITH stores AS (${allowed(digest)}), chosen AS MATERIALIZED (
-      SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows FROM stores s
+      SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows, s.can_review FROM stores s
       JOIN mrms_invoice.payment_book_imports p ON p.store_id = s.id WHERE p.id = ${id}
     ), source_rows AS (
-      SELECT q.*,p.store_id,
+      SELECT q.*,p.store_id,p.id AS import_id,
         CASE WHEN q."references" IS NOT NULL THEN q."references" WHEN q.reference IS NOT NULL THEN jsonb_build_array(q.reference)
           ELSE '[]'::jsonb END AS refs_read
       FROM chosen p CROSS JOIN LATERAL jsonb_to_recordset(p.rows)
@@ -63,8 +66,15 @@ export async function paymentBookPreview(digest: string, id: string) {
       GROUP BY q.supplier,x.ref
     ), compared AS (
       SELECT q.row,q.supplier,q.day,q.reference,q.refs_read AS "references",q.gross,q.reported_status,
-        links.invoices,links.repeated_references,r.exact,r.candidates
+        links.invoices,links.repeated_references,r.exact,r.candidates,review.summary AS review
       FROM source_rows q
+      LEFT JOIN LATERAL (
+        SELECT jsonb_build_object('version',x.version,'refs',x.office_invoice_refs,'booking',x.draft_booking_gbp::text,
+          'claim',x.draft_claim_gbp::text,'note',x.note,'reviewer',u.display_name,'at',
+          to_char(x.reviewed_at AT TIME ZONE 'Europe/London','YYYY-MM-DD HH24:MI')) AS summary
+        FROM mrms_invoice.payment_book_row_reviews x JOIN mrms_identity.users u ON u.id=x.reviewed_by
+        WHERE x.import_id=q.import_id AND x.source_row=q.row ORDER BY x.version DESC LIMIT 1
+      ) review ON TRUE
       CROSS JOIN LATERAL (
         SELECT COALESCE(jsonb_agg(jsonb_build_object('reference',v.ref,'invoice_id',inv.id::text) ORDER BY v.n),'[]'::jsonb) AS invoices,
           COALESCE(jsonb_agg(v.ref ORDER BY v.n) FILTER(WHERE c.uses>1),'[]'::jsonb) AS repeated_references
@@ -92,7 +102,7 @@ export async function paymentBookPreview(digest: string, id: string) {
           ORDER BY reference),'[]'::jsonb) AS candidates FROM flags
       ) r
     )
-    SELECT p.name, p.store, COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.row) FROM compared x),'[]'::jsonb) AS rows FROM chosen p
+    SELECT p.name, p.store, p.can_review, COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.row) FROM compared x),'[]'::jsonb) AS rows FROM chosen p
   `);
   return detail;
 }

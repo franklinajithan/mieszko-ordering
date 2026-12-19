@@ -10,10 +10,12 @@ export function AppShell({
   children,
   title,
   description,
+  contentAs: Content = "main",
 }: {
   children: React.ReactNode;
   title?: string;
   description?: string;
+  contentAs?: "main" | "div";
 }) {
   return (
     <div className="flex min-h-screen bg-[var(--surface)]">
@@ -45,7 +47,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
+        <Content className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</Content>
       </div>
     </div>
   );

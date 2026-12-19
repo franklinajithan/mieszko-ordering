@@ -12,9 +12,11 @@ await db.exec(await readFile('migrations/manual/2026-12-03-mrms-purchase-history
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-delivery-quality.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-invoices.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-invoice-scans.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-19-mrms-delivery-document-kinds.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-order-invoice-evidence.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-order-workbooks.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-imports.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-reviews.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-receiving-issues.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-claim-drafts.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-settlement-review.sql','utf8'));

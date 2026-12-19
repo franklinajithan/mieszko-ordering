@@ -97,7 +97,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
   const search = compact ? "" : query.trim().toLowerCase();
   const opened = selection?.pathname === pathname ? selection.group : activeGroup;
   const groups = navGroups.map(group => ({ ...group, items: group.items.filter(item =>
-    navigation ? navigation.profile.links.includes(item.href) : !/^\/(account|deliveries|invoices|delivery-quality|purchase-history)(\/|$)/.test(item.href),
+    navigation ? navigation.profile.links.includes(item.href) : !/^\/(account|deliveries|invoices|delivery-quality|purchase-history|bookkeeping)(\/|$)/.test(item.href),
   ) }));
   const visibleGroups = groups.map(group => ({
     ...group,

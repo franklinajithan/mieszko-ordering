@@ -1,4 +1,5 @@
 import "server-only";
+import type { DocumentKind } from "./delivery-document-kinds";
 import type { ReceiptEvidenceLine } from "./draft-receipt-match";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -10,7 +11,7 @@ export const scanMaxBytes = 4 * 1024 * 1024;
 export const scanEnabled = () => invoicesEnabled() && process.env.MRMS_INVOICE_SCAN_ENABLED === "1";
 export const providerReady = () => process.env.MRMS_INVOICE_SCAN_ALLOW_EXTERNAL === "1" && !!process.env.OPENAI_API_KEY;
 type Target = { store_id: number; store: string; delivery_ref: string; supplier_ref: string; day: string; can_upload: boolean; can_export: boolean };
-type Scan = { id: string; file_name: string; status: string; extracted: ExtractedInvoice | null; existing_invoice: string | null };
+type Scan = { id: string; document_kind: DocumentKind; file_name: string; status: string; extracted: ExtractedInvoice | null; existing_invoice: string | null };
 
 function targetCte(digest: string, id: string, row: number) {
   return sql`
@@ -33,7 +34,7 @@ export async function deliveryScanDetails(digest: string, id: string, row: numbe
   if (!target) return null;
   const scans = await getDb().execute<Scan>(sql`
     WITH target AS (${targetCte(digest, id, row)})
-    SELECT x.id, x.file_name, x.status, CASE WHEN x.id = ${scanId}::bigint THEN x.extracted END AS extracted,
+    SELECT x.id, x.file_name, x.status, x.document_kind, CASE WHEN x.id = ${scanId}::bigint THEN x.extracted END AS extracted,
       i.id AS existing_invoice
     FROM target t
     JOIN mrms_invoice.delivery_scans x ON x.store_id = t.store_id
@@ -43,19 +44,29 @@ export async function deliveryScanDetails(digest: string, id: string, row: numbe
       AND i.supplier_ref = t.supplier_ref AND i.invoice_ref = x.extracted->>'invoiceNumber'
     ORDER BY (x.id = ${scanId}::bigint) DESC NULLS LAST, x.id DESC LIMIT 51
   `);
-  return { target, scans };
+  const registered = await getDb().execute<{id:string; invoice_ref:string; file_name:string}>(sql`
+    WITH target AS (${targetCte(digest, id, row)})
+    SELECT i.id::text, i.invoice_ref, i.file_name
+    FROM target t JOIN mrms_invoice.invoices i ON i.store_id=t.store_id AND i.supplier_ref=t.supplier_ref
+    WHERE EXISTS (
+      SELECT 1 FROM mrms_delivery.observations o WHERE o.import_id=${id}
+        AND (o.delivery_ref,o.supplier_ref,o.business_date)=(t.delivery_ref,t.supplier_ref,t.business_date)
+        AND o.normalised_values->>'invoiceNumber'=i.invoice_ref
+    ) ORDER BY i.id DESC LIMIT 51
+  `);
+  return { target, scans, registered };
 }
 
 export async function saveDeliveryScan(digest: string, id: string, row: number, file: {
-  bytes: Buffer; mime: ScanMime; name: string;
+  bytes: Buffer; mime: ScanMime; name: string; kind: DocumentKind;
 }, startScan: boolean) {
   const hash = createHash("sha256").update(file.bytes).digest("hex");
   const [result] = await getDb().execute<{ allowed: boolean; id: string | null }>(sql`
     WITH target AS (${targetCte(digest, id, row)}), added AS (
       INSERT INTO mrms_invoice.delivery_scans
-        (store_id, import_id, source_row, uploaded_by, file_name, file_sha256, mime_type, original_file, status)
-      SELECT t.store_id, ${id}, ${row}, s.user_id, ${file.name}, ${hash}, ${file.mime}, ${file.bytes},
-        ${startScan ? "scanning" : "unscanned"}
+        (store_id, import_id, source_row, uploaded_by, file_name, file_sha256, mime_type, original_file, document_kind, status)
+      SELECT t.store_id, ${id}, ${row}, s.user_id, ${file.name}, ${hash}, ${file.mime}, ${file.bytes}, ${file.kind},
+        ${startScan && file.kind === "invoice" ? "scanning" : "unscanned"}
       FROM target t CROSS JOIN mrms_identity.sessions s WHERE t.can_upload AND s.token_digest = ${digest}
       ON CONFLICT (store_id, file_sha256) DO NOTHING RETURNING id
     )
@@ -81,7 +92,7 @@ export async function finishDeliveryScan(id: string, bytes: Buffer, mime: ScanMi
   await getDb().execute(sql`
     UPDATE mrms_invoice.delivery_scans
     SET status = ${extracted ? "review" : "failed"}, extracted = ${extracted ? JSON.stringify(extracted) : null}::jsonb
-    WHERE id = ${id} AND status = 'scanning'
+    WHERE id = ${id} AND status = 'scanning' AND document_kind = 'invoice'
   `);
 }
 

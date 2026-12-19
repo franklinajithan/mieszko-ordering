@@ -38,7 +38,7 @@ export default async function DeliveryImportPage({ params, searchParams }: {
         <div className="mt-5 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead><tr className="border-b">
-              {["Source row", "Delivery", "Business date", "Supplier", "Product", "Barcode", "Delivered", ...(showScans ? ["Invoice"] : [])].map(label =>
+              {["Source row", "Delivery", "Business date", "Supplier", "Product", "Barcode", "Delivered", ...(showScans ? ["Documents"] : [])].map(label =>
                 <th className="p-2" key={label}>{label}</th>)}
             </tr></thead>
             <tbody>{rows.map(row => <tr key={row.row} className="border-b">
@@ -47,7 +47,7 @@ export default async function DeliveryImportPage({ params, searchParams }: {
               <td className="p-2">{row.product ?? row.code ?? "—"}</td>
               <td className="p-2">{row.barcode ?? "—"}</td><td className="p-2">{row.quantity}</td>
               {showScans && <td className="p-2"><Link className="underline"
-                href={`/deliveries/${id}/invoice-scan/${row.row}`}>Invoice drafts</Link></td>}
+                href={`/deliveries/${id}/invoice-scan/${row.row}`}>Documents</Link></td>}
             </tr>)}</tbody>
           </table>
         </div>}

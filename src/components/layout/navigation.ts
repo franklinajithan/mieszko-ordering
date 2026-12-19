@@ -38,6 +38,14 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
+    title: "Bookkeeping",
+    items: [
+      item("/bookkeeping", "Bookkeeping inbox", BookOpen),
+      item("/invoices", "Supplier invoices", FileSpreadsheet),
+      item("/bookkeeping/payment-book", "Payment Book import", FileSpreadsheet),
+    ],
+  },
+  {
     title: "Order Management",
     items: [
       item("/order-sheet", "Order Sheet", FileSpreadsheet),
@@ -66,10 +74,6 @@ export const navGroups: NavGroup[] = [
       item("/purchase-history", "Purchase history", FileSpreadsheet),
       item("/delivery-quality", "Delivery data quality", AlertTriangle),
     ],
-  },
-  {
-    title: "Invoice Management",
-    items: [item("/invoices", "Supplier invoices", FileSpreadsheet)],
   },
   {
     title: "Sales Management",

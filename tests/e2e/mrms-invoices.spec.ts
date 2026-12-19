@@ -317,6 +317,23 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   expect(html).toContain("Multiple exact receipts");
   expect(html).toContain("Some invoice references have no exact receipt");
   expect(html).toContain("/invoices/"+second.id);
+  const copyId = new URL(link).searchParams.get("import");
+  const reviewPath=`/api/bookkeeping/payment-book/${copyId}/review`;
+  const draft=(token:string,version:string,note:string,row="3")=>request.post(reviewPath,{
+    headers:headers(token),multipart:{row,version,note,invoiceRef:"00043",booking:"175.00",claim:"5.00",confirm:"yes"}
+  });
+  expect([403,404]).toContain((await draft(foreign.token,"0","Not mine")).status());
+  expect((await draft(office.token,"0","No matching row","501")).status()).toBe(404);
+  const reviewed=await draft(office.token,"0","Invoice originals checked");
+  expect(reviewed.status()).toBe(201);
+  expect(await reviewed.json()).toEqual({saved:true,changed:true,sourceChanged:false});
+  expect((await draft(office.token,"0","Old browser")).status()).toBe(409);
+  expect((await draft(office.token,"1","Invoice originals checked")).status()).toBe(200);
+  expect((await draft(office.token,"1","Updated office note")).status()).toBe(201);
+  const reviewedPage=await request.get(link,{headers:headers(office.token)});
+  expect(await reviewedPage.text()).toContain("Updated office note");
+  const [revisions]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.payment_book_row_reviews WHERE import_id=${copyId}`;
+  expect(revisions.n).toBe(2);
   const parsedRows = await sql`SELECT rows FROM mrms_invoice.payment_book_imports WHERE store_id=1 ORDER BY id DESC LIMIT 1`;
   expect(parsedRows[0].rows[0]).toMatchObject({gross:"180.00",references:["00041","00043","00044"]});
   expect(parsedRows[0].rows.filter((row:{gross:string})=>row.gross==="180.00")).toHaveLength(1);

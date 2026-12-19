@@ -3,6 +3,8 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { navGroups } from "@/components/layout/navigation";
 import { deliveryImportsEnabled, deliveryNavigation } from "@/lib/deliveries/imports";
+import { bookkeepingQueueEnabled, bookkeepingStores } from "@/lib/invoices/bookkeeping-queue";
+import { paymentBookImportsEnabled } from "@/lib/invoices/payment-book-import";
 import { canViewInvoices, invoicesEnabled } from "@/lib/invoices/register";
 import { digestSessionToken } from "./credentials";
 import { accountDetails, readSession } from "./session";
@@ -26,12 +28,17 @@ export async function navigationProfile(token: string): Promise<NavigationProfil
   if (!details) return null;
   const access = deliveryImportsEnabled() ? await deliveryNavigation(digest) : null;
   const invoice = invoicesEnabled() && await canViewInvoices(digest);
+  const bookkeeping = invoice && bookkeepingQueueEnabled() && (await bookkeepingStores(digest)).length > 0;
   const links = account.can_manage_users ? navGroups.flatMap(group => group.items.map(item => item.href))
-    .filter(href => !["/setup", "/deliveries", "/purchase-history", "/delivery-quality", "/invoices"].includes(href)) : [];
+    .filter(href => !["/setup", "/deliveries", "/purchase-history", "/delivery-quality", "/invoices", "/bookkeeping", "/bookkeeping/payment-book"].includes(href)) : [];
   if (access?.delivery) links.push("/deliveries");
   if (access?.purchase) links.push("/purchase-history");
   if (access?.quality) links.push("/delivery-quality");
   if (invoice) links.push("/invoices");
+  if (bookkeeping) {
+    links.push("/bookkeeping");
+    if (paymentBookImportsEnabled()) links.push("/bookkeeping/payment-book");
+  }
   if (account.can_manage_users) links.push("/account/users", "/account/roles", "/account/audit", "/account/security");
   links.push("/account");
 
