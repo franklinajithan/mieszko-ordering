@@ -35,11 +35,12 @@ async function fixtureSession(username: string, store: number, role: string) {
   return credential.token;
 }
 
-async function workbook(store: string, delivery = "00012", supplier = "0004", day = "2026-11-30") {
+async function workbook(store: string, delivery = "00012", supplier = "0004", day = "2026-11-30",
+  barcode = "0000000123", code = "00073", unitCost = "1.235600") {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Fixture");
   sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
-  sheet.addRow([delivery, day, store, supplier, "3.2500", "0000000123", "000321", "00073", "1.235600", "12"]);
+  sheet.addRow([delivery, day, store, supplier, "3.2500", barcode, "000321", code, unitCost, "12"]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
@@ -139,6 +140,43 @@ test("persists authorised deliveries once and protects other stores and original
   await expect(mappings.getByRole("cell", { name: "0005", exact: true })).toBeVisible();
   await expect(mappings.getByRole("row").filter({ hasText: "0005" }).getByRole("cell", { name: "2026-12-01" })).toHaveCount(2);
   await expect(mappings.getByRole("cell", { name: "000321", exact: true })).toHaveCount(2);
+});
+
+test("reports the latest barcode and matching supplier delivery costs", async ({ request }) => {
+  const importer = await fixtureSession("supplier.report.office.fixture", 1, "office_manager");
+  const otherStore = await fixtureSession("supplier.report.other.fixture", 2, "office_manager");
+  const reportPath = "/purchase-history/supplier-report?item=000321";
+  const changes = [
+    await workbook("Hounslow", "00015", "0004", "2026-12-02", "0000000456", "00081", "1.4000"),
+    await workbook("Hounslow", "00016", "0005", "2026-12-03", "0000000456", "00082", "1.3500"),
+    await workbook("Hounslow", "00017", "0004", "2026-12-04", "0000000456", "00081", "1.5000"),
+    await workbook("Hounslow", "00018", "0006", "2026-12-01", "0000000123", "00083", "1.0000"),
+  ];
+  for (const change of changes) {
+    const result = await request.post("/api/delivery-imports", {
+      headers: { origin, cookie: `mrms-local-session=${importer}` },
+      multipart: multipart(change, 1),
+    });
+    expect(result.ok()).toBe(true);
+  }
+
+  const report = await request.get(reportPath, { headers: { cookie: `mrms-local-session=${importer}` } });
+  expect(report.status()).toBe(200);
+  const html = await report.text();
+  const table = html.match(/<table[^>]+aria-label="Latest barcode supplier costs"[\s\S]*?<\/table>/)?.[0];
+  expect(table).toBeTruthy();
+  const dataRows = table!.split("<tr").slice(2);
+  expect(dataRows).toHaveLength(2);
+  expect(dataRows.every(row => row.includes(">0000000456<"))).toBe(true);
+  expect(dataRows.find(row => row.includes(">00081<"))).toContain(">1.5000<");
+  expect(dataRows.find(row => row.includes(">00082<"))).toContain(">1.3500<");
+  expect(table).not.toContain(">0000000123<");
+
+  const otherReport = await request.get(reportPath, { headers: { cookie: `mrms-local-session=${otherStore}` } });
+  expect(await otherReport.text()).toContain("No matching barcode-bearing deliveries were found.");
+  const deniedReport = await request.get(reportPath + "&store=1", { headers: { cookie: `mrms-local-session=${otherStore}` } });
+  expect(deniedReport.status()).toBe(404);
+
 });
 
 test("flags delivery anomalies and records authorised review decisions once", async ({ page, request }) => {
