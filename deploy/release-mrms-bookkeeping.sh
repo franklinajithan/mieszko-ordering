@@ -41,6 +41,7 @@ if [[ "$(git -C "$checkout" cat-file -t "$release:migrations/manual/2026-12-19-m
 fi
 [[ "$(git -C "$checkout" cat-file -t "$release:migrations/manual/2026-12-19-mrms-payment-book-reviews.sql" 2>/dev/null || true)" != blob ]] ||
   migrations+=(2026-12-19-mrms-payment-book-reviews.sql)
+migrations+=(2026-12-19-mrms-payment-book-handoffs.sql)
 # Never silently omit a new bookkeeping migration from an approved release.
 known=$(printf '%s\n' "${migrations[@]}" | sort)
 seen=$(git -C "$checkout" ls-tree --name-only "$release" migrations/manual/ |

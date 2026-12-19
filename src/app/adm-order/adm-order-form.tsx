@@ -2,6 +2,8 @@
 
 import { CalendarDays, Search, Settings2, Store } from "lucide-react";
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type CSSProperties } from "react";
+import {admDefaultDeliveryDate} from "@/lib/adm/calendar";
+import {todayIso} from "@/utils/order-sheet-form";
 import type { getAdmOrder } from "@/lib/adm/ordering";
 
 type Order = Awaited<ReturnType<typeof getAdmOrder>>;
@@ -29,9 +31,18 @@ function moveQuantityFocus(event: KeyboardEvent<HTMLDivElement>) {
   inputs[inputs.indexOf(input) + offset]?.focus();
 }
 
-export function AdmOrderForm({ shops, initialDate, catalogRevision = 0 }: { shops: Shop[]; initialDate: string; catalogRevision?: number }) {
+export function AdmOrderForm({ shops, initialDate, initialLondonDay, catalogRevision = 0 }: { shops: Shop[]; initialDate: string; initialLondonDay:string; catalogRevision?: number }) {
   const [shopId, setShopId] = useState(shops[0]?.id ?? 0);
-  const [date, setDate] = useState(initialDate);
+  const [londonDay,setLondonDay]=useState(initialLondonDay);
+  const [chosenDate,setChosenDate]=useState<string|null>(null);
+  useEffect(()=>{
+    const tick=()=>setLondonDay(todayIso());
+    tick();
+    const timer=window.setInterval(tick,30_000);
+    window.addEventListener("focus",tick);
+    return ()=>{window.clearInterval(timer);window.removeEventListener("focus",tick);};
+  },[]);
+  const date=chosenDate??(londonDay===initialLondonDay?initialDate:admDefaultDeliveryDate(londonDay));
   const shop = shops.find((item) => item.id === shopId);
   if (!shop) return <p>No active Nebula shops are configured.</p>;
 
@@ -46,15 +57,15 @@ export function AdmOrderForm({ shops, initialDate, catalogRevision = 0 }: { shop
         </label>
         <label className="grid gap-1 text-sm">
           <span className="flex items-center gap-2 font-medium text-zinc-700"><CalendarDays size={15} aria-hidden /> Delivery date</span>
-          <input className={control} type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          <input className={control} type="date" value={date} onChange={(event) => setChosenDate(event.target.value)} />
         </label>
       </div>
-      {date && <ShopOrder key={`${shopId}/${date}`} shop={shop} date={date} catalogRevision={catalogRevision} />}
+      {date && <ShopOrder key={`${shopId}/${date}`} shop={shop} date={date} catalogRevision={catalogRevision} londonDay={londonDay} keepDate={()=>setChosenDate(date)} />}
     </>
   );
 }
 
-function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; catalogRevision: number }) {
+function ShopOrder({ shop, date, catalogRevision, londonDay, keepDate }: { shop: Shop; date: string; catalogRevision: number;londonDay:string;keepDate:()=>void }) {
   const [search, setSearch] = useState("");
   const [order, setOrder] = useState<Order | null>(null);
   const [stock, setStock] = useState<Record<string, string>>({});
@@ -80,7 +91,11 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
       })
       .catch((error) => { if (!controller.signal.aborted) setError(error.message); });
     return () => controller.abort();
-  }, [shop.id, date, revision, catalogRevision]);
+  }, [shop.id, date, revision, catalogRevision, londonDay]);
+  useEffect(()=>{
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")refresh(value=>value+1);},120_000);
+    return ()=>window.clearInterval(timer);
+  },[]);
 
   async function save(method: "POST" | "PUT", body: object) {
     setSaving(true);
@@ -127,6 +142,8 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
   const comparisonDates = new Set(order?.comparisonDates);
   const salesDates = [...new Set([...(order?.dates ?? []), ...comparisonDates])].sort();
   const missingSalesDates = new Set([...(order?.missingSalesDates ?? []), ...(order?.missingComparisonDates ?? [])]);
+  const labels={verified:"Verified complete report",observed:"Rows present; full report not verified",partial:"Partial report",missing:"No Daily Sales import",awaiting_close:"Not yet due"} as const;
+  const provisionalDays=salesDates.filter(day=>["partial","observed"].includes(order?.salesCoverage[day]??""));
   const gridStyle = {
     "--adm-grid-columns": `minmax(14rem,1fr) 7rem repeat(${salesDates.length},3.5rem) 7rem 6rem ${comparisonPeriod ? "6rem " : ""}7rem 7rem`,
     minWidth: `${48 + salesDates.length * 3.5 + (comparisonPeriod ? 6 : 0)}rem`,
@@ -145,14 +162,20 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
               <h2 className="text-lg font-semibold tracking-tight text-zinc-900">{shop.name} order</h2>
               <p className="mt-1 text-sm text-zinc-600">
                 {order.items.length} products · Daily Sales {shortDate(order.dates[0])}–{shortDate(order.dates[9])}
-                {" · "}{order.dates.length - order.missingSalesDates.length}/{order.dates.length} days available
+                {" · "}{order.dates.filter(day=>order.salesCoverage[day]==="verified").length}/{order.dates.length} days verified
+              </p>
+              <p className="mt-1 text-sm text-zinc-600">
+                {order.latestVerifiedImport&&<>Latest verified import: {new Date(order.latestVerifiedImport).toLocaleString("en-GB",{timeZone:"Europe/London"})} · </>}Checked {new Date(order.checkedAt).toLocaleTimeString("en-GB",{timeZone:"Europe/London"})}
               </p>
               <p className="mt-1 text-sm text-zinc-600">
                 Submitted for {fullDate(date)}{order.submittedShops.length ? ` · ${order.submittedShops.join(", ")}` : " · No shops yet"}
               </p>
             </div>
-            <button type="button" className={`${control} inline-flex items-center gap-2 font-medium hover:bg-zinc-50`} disabled={saving}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={control} onClick={()=>{setError("");refresh(value=>value+1);}} disabled={saving}>Refresh sales</button>
+              <button type="button" className={`${control} inline-flex items-center gap-2 font-medium hover:bg-zinc-50`} disabled={saving}
               onClick={() => {
+                if(!settings)keepDate();
                 setAddedProducts([]);
                 setNewName("");
                 setNewCode("");
@@ -161,7 +184,8 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
               }}>
               <Settings2 size={16} aria-hidden />
               {settings ? "Close shop products" : "Manage shop products"}
-            </button>
+              </button>
+            </div>
           </div>
           {settings ? (
             <form className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5" onSubmit={(event) => {
@@ -243,7 +267,7 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
                         <div role="columnheader" className={`${gridCell} sticky left-0 z-10 bg-zinc-100`}>Product</div>
                         <div role="columnheader" className={gridCell}>Item Code</div>
                         {salesDates.map((day) => (
-                          <div role="columnheader" key={day} title={missingSalesDates.has(day) ? "No Daily Sales import" : undefined}
+                          <div role="columnheader" key={day} title={labels[order.salesCoverage[day]]} aria-label={`${shortDate(day)}: ${labels[order.salesCoverage[day]]}`}
                             className={`${gridCell} justify-end ${comparisonDates.has(day) ? "bg-teal-100" : ""} ${missingSalesDates.has(day) ? "text-zinc-400" : ""}`}>
                             {shortDate(day)}
                           </div>
@@ -299,14 +323,14 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
                               <input className={`${control} w-full text-right`} type="number" inputMode="decimal"
                                 min={0} max={999999} step="0.001" disabled={saving} data-order-qty="stock"
                                 aria-label={`Physical stock for ${item.name}`} value={stock[item.name] ?? ""}
-                                onChange={(event) => setStock({ ...stock, [item.name]: event.target.value })} />}
+                                onChange={(event) => {keepDate();setStock({ ...stock, [item.name]: event.target.value });}} />}
                           </div>
                           <div role="gridcell" className={`${gridCell} justify-end bg-emerald-50/70 text-right tabular-nums`}>
                             {order.current ? order.current.quantities[item.name] ?? "—" :
                               <input className={`${control} w-full text-right`} type="number" inputMode="decimal"
                                 min={0} max={999999} step="0.001" disabled={saving} data-order-qty="order"
                                 aria-label={`Order quantity for ${item.name}`} value={entries[item.name] ?? ""}
-                                onChange={(event) => setEntries({ ...entries, [item.name]: event.target.value })} />}
+                                onChange={(event) => {keepDate();setEntries({ ...entries, [item.name]: event.target.value });}} />}
                           </div>
                         </div>
                       ))}
@@ -324,9 +348,10 @@ function ShopOrder({ shop, date, catalogRevision }: { shop: Shop; date: string; 
               )}
               {order.missingComparisonDates.length > 0 && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
-                  Comparison total unavailable until Daily Sales are imported for {order.missingComparisonDates.map(shortDate).join(", ")}.
+                  Comparison total unavailable until Daily Sales are verified complete for {order.missingComparisonDates.map(shortDate).join(", ")}.
                 </p>
               )}
+              {provisionalDays.length>0&&<p role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">Observed or partial reports: {provisionalDays.map(shortDate).join(", ")}. A dash is not a confirmed zero.</p>}
               {order.missingSalesDates.length > 0 && (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
                   Daily Sales missing for {order.missingSalesDates.map(shortDate).join(", ")}.

@@ -8,6 +8,8 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { userId } from "@/lib/auth/admin-form";
 import { paymentBookHistory, paymentBookImportsEnabled, paymentBookPreview, paymentBookStores } from "@/lib/invoices/payment-book-import";
+import {paymentBookHandoffTarget} from "@/lib/invoices/payment-book-handoff-model";
+import {PaymentBookHandoffForm} from "@/components/invoices/payment-book-handoff-form";
 import { PaymentBookReviewForm } from "@/components/invoices/payment-book-review-form";
 import { paymentBookDefaultMapping } from "@/lib/invoices/payment-book-workbook";
 
@@ -26,6 +28,10 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
   const detail = selected ? await paymentBookPreview(digest,selected) : null;
   if (query.import && !detail) notFound();
   const selectedRow=typeof query.row==="string"&&/^\d{1,3}$/.test(query.row)?detail?.rows.find(r=>r.row===Number(query.row)):undefined;
+  const handoff = selectedRow ? paymentBookHandoffTarget(selectedRow) : null;
+  const ready = selectedRow?.handoff && selectedRow.review &&
+    selectedRow.handoff.version===selectedRow.review.version && handoff?.target?.import_id===selectedRow.handoff.deliveryImportId &&
+    handoff.target.reference===selectedRow.handoff.deliveryRef;
   const makeParts=(parts:{text:string;href?:string}[]):GridCell=>({text:parts.map(p=>p.text).join("\n"),parts});
   const writable = stores.filter(x=>x.can_import);
   return <main className="mx-auto max-w-7xl px-4 py-8">
@@ -61,6 +67,7 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
             row.candidates.length?"Candidate only · review":"No same-day receipt found"}];
           if(row.exact.length&&row.references.some(ref=>!row.exact.some(r=>r.matches.includes(ref))))receipts.push({text:"Some invoice references have no exact receipt · review"});
           const working=row.review?[{text:"Draft v"+row.review.version+" · not submitted"},{text:row.review.note}]:[{text:"No internal draft"}];
+          if(row.handoff) working.push({text:"Internal handoff v"+row.handoff.version+" · no external writes"});
           return {id:String(row.row),cells:{row:{text:String(row.row)},supplier:{text:row.supplier},date:{text:row.day},reference:{text:row.references.join(", ")},
             gross:{text:row.gross??""},status:{text:row.reported_status??""},invoice:makeParts(invoices),
             receipt:makeParts([...receipts,...row.candidates.map(r=>({text:r.reference+" · "+(r.matches.length?r.matches.join(", "):"Candidate only"),href:"/deliveries/"+r.import_id}))]),
@@ -72,6 +79,28 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
         {selectedRow.review&&<p className="mt-1 text-sm">{selectedRow.review.reviewer} · {selectedRow.review.at}</p>}
         <PaymentBookReviewForm key={selectedRow.row} endpoint={`/api/bookkeeping/payment-book/${selected}/review`}
           row={selectedRow.row} references={selectedRow.references} review={selectedRow.review}/>
+        <section className="mt-5 rounded-lg border border-slate-200 p-4">
+          <h4 className="font-semibold">Office handoff preview</h4>
+          <p className="mt-1 text-sm">Live Sheet and Mieszko writes are disabled. Preparing this handoff does not book stock, move money or mark either destination saved.</p>
+          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+            <div><dt className="font-semibold">Immutable source</dt><dd>{detail.name} · {detail.store} · row {selectedRow.row}</dd></div>
+            <div><dt className="font-semibold">Payment Book destination</dt><dd>Live workbook, row and write columns not verified</dd></div>
+            <div><dt className="font-semibold">Mieszko delivery evidence</dt><dd>{handoff?.target?
+              <Link className="underline" href={"/deliveries/"+handoff.target.import_id}>{handoff.target.reference}</Link>:"Not uniquely matched"}</dd></div>
+            <div><dt className="font-semibold">Reviewed invoice references</dt><dd>{selectedRow.review?.refs.join(", ")||"—"}</dd></div>
+            <div><dt className="font-semibold">Reviewed booking (GBP)</dt><dd>{selectedRow.review?.booking??"—"}</dd></div>
+            <div><dt className="font-semibold">Reviewed claim (GBP)</dt><dd>{selectedRow.review?.claim??"—"}</dd></div>
+            <div><dt className="font-semibold">Extra quantity</dt><dd>Not part of this signed-off working copy</dd></div>
+          </dl>
+          {handoff?.reason&&<p className="mt-2 text-sm text-amber-900">{handoff.reason}</p>}
+          {selectedRow.handoff&&<p className="mt-2 text-sm">Internal handoff v{selectedRow.handoff.version} prepared by {selectedRow.handoff.reviewer} · {selectedRow.handoff.at}.
+            {!ready&&" The review or delivery changed; do not use the earlier handoff."}</p>}
+          {ready&&<p className="mt-2 text-sm">Prepared internally. Payment Book and Mieszko remain not submitted.</p>}
+          {!ready&&handoff?.target&&selectedRow.review&&
+            <PaymentBookHandoffForm key={selectedRow.review.version+":"+handoff.target.import_id+":"+handoff.target.reference}
+              endpoint={`/api/bookkeeping/payment-book/${selected}/handoff`} row={selectedRow.row} version={selectedRow.review.version}
+              deliveryImportId={handoff.target.import_id} deliveryRef={handoff.target.reference}/>}
+        </section>
       </section>}
     </section>}
   </main>;

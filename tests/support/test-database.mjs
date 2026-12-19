@@ -17,6 +17,7 @@ await db.exec(await readFile('migrations/manual/2026-12-19-mrms-order-invoice-ev
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-order-workbooks.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-imports.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-reviews.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-handoffs.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-receiving-issues.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-claim-drafts.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-claim-dispatch-evidence.sql','utf8'));

@@ -1,10 +1,11 @@
 import "server-only";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { admOrders, admShopAssortments, crmProductCodeAliases, productBarcodes, storeProducts, stores } from "@/db/schema";
 import { dailySalesRepository } from "@/repositories/daily-sales";
 import { Decimal } from "@/utils/decimal";
-import { addDaysIso, todayIso } from "@/utils/order-sheet-form";
+import { todayIso } from "@/utils/order-sheet-form";
+import {admSalesCalendar,admSalesDayState,admSalesQuantity} from "./calendar";
 import type { AdmCatalogItem } from "./types";
 
 export async function getAdmAssortment(storeId: number, catalog: AdmCatalogItem[]) {
@@ -23,11 +24,7 @@ export async function getAdmOrder(
   workbookOrderDate: string | null,
 ) {
   const today = todayIso();
-  const salesEnd = deliveryDate < today ? deliveryDate : today;
-  const dates = Array.from({ length: 10 }, (_, index) => addDaysIso(salesEnd, index - 10));
-  const weekday = new Date(`${deliveryDate}T00:00:00Z`).getUTCDay();
-  const comparisonDays = weekday === 0 ? 3 : weekday === 3 ? 4 : 0;
-  const comparisonDates = Array.from({ length: comparisonDays }, (_, index) => addDaysIso(deliveryDate, index - 14));
+  const {dates,comparisonDates}=admSalesCalendar(deliveryDate,today);
   const queryDates = [...dates, ...comparisonDates.filter((date) => date < today)].sort();
   const startDate = queryDates[0];
   const endDate = queryDates[queryDates.length - 1];
@@ -81,6 +78,22 @@ export async function getAdmOrder(
     `${storeProductId}/${salesDate}`, soldQty,
   ]));
   const availableDays = new Set(daySummaries.map(({ salesDate }) => salesDate));
+  const [verified,partial]=await Promise.all([
+    db.execute<{day:string;imported:string|null}>(sql`SELECT source_start_date::text AS day,to_char(max(imported_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"') AS imported FROM data_import_runs
+      WHERE store_id=${storeId} AND source_type='normal_sales' AND status='success'
+        AND source_start_date=source_end_date AND source_start_date BETWEEN ${startDate}::date AND ${endDate}::date
+        AND (details->>'partial_import') IS DISTINCT FROM 'true' AND (details->>'has_unmatched_products') IS DISTINCT FROM 'true'
+        AND COALESCE(rejected_row_count,0)=0
+      GROUP BY source_start_date`),
+    db.execute<{day:string}>(sql`SELECT report_date::text AS day FROM crm_partial_publications
+      WHERE store_id=${storeId} AND source_type='normal_sales' AND report_date BETWEEN ${startDate}::date AND ${endDate}::date`),
+  ]);
+  const verifiedDays=new Set(verified.map(r=>r.day)),partialDays=new Set(partial.map(r=>r.day));
+  const salesCoverage=Object.fromEntries([...new Set([...dates,...comparisonDates])].map(day=>[
+    day,admSalesDayState(day,today,availableDays.has(day),verifiedDays.has(day),partialDays.has(day)),
+  ]));
+  const latestVerifiedImport=verified.flatMap(r=>r.imported&&salesCoverage[r.day]==="verified"?[r.imported]:[]).sort().at(-1)??null;
+
 
   const previous = previousRows.map(({ deliveryDate, quantities }) => ({
     date: deliveryDate,
@@ -105,21 +118,21 @@ export async function getAdmOrder(
   previous.sort((a, b) => b.date.localeCompare(a.date));
   const history = previous.slice(0, 2);
   return {
-    dates, comparisonDates, assortment,
-    missingComparisonDates: comparisonDates.filter((date) => !availableDays.has(date)),
+    dates, comparisonDates, assortment, salesCoverage, latestVerifiedImport, checkedAt:new Date().toISOString(),
+    missingComparisonDates: comparisonDates.filter(date=>salesCoverage[date]!=="verified"),
     catalog: catalog.map(({ name, code }) => ({ name, code })),
     submittedShops: submittedShops.map(({ name }) => name),
     previousDates: history.map(({ date }) => date),
-    missingSalesDates: dates.filter((date) => !availableDays.has(date)),
+    missingSalesDates: dates.filter(date=>salesCoverage[date]==="missing"),
     current: current ? { quantities: current.quantities, physicalStock: current.physicalStock, submittedAt: current.submittedAt.toISOString() } : null,
     items: items.map(({ name, code, id, salesUnit }) => {
-      const comparisonSales = comparisonDates.map((date) => byItemAndDay.get(`${id}/${date}`) ?? null);
-      const recorded = comparisonSales.filter((qty): qty is string => qty !== null);
-      const comparisonTotal = recorded.length && comparisonDates.every((date) => availableDays.has(date))
-        ? Decimal.sum(...recorded).toString() : null;
+      const quantityOn=(date:string)=>admSalesQuantity(byItemAndDay.get(`${id}/${date}`),id!==undefined,salesCoverage[date]);
+      const comparisonSales=comparisonDates.map(quantityOn);
+      const comparisonTotal=comparisonSales.length&&comparisonSales.every((qty):qty is string=>qty!==null)&&
+        comparisonDates.every(date=>salesCoverage[date]==="verified")?Decimal.sum(...comparisonSales).toString():null;
       return {
         name, code, salesUnit, comparisonSales, comparisonTotal,
-        sales: dates.map((date) => byItemAndDay.get(`${id}/${date}`) ?? null),
+        sales: dates.map(quantityOn),
         previousQuantities: history.map(({ quantities }) => quantities[name] ?? null),
       };
     }),

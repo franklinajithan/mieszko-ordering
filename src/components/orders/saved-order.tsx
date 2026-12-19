@@ -1,5 +1,6 @@
 "use client";
 import { previewOrderItem } from "@/utils/order-item-edit";
+import {WholeCaseReviewPanel} from "./whole-case-review-panel";
 import { SupplierOrderPanel } from "./supplier-order-panel";
 import { useState } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
@@ -8,14 +9,18 @@ import { saveOrderSheetDraft } from '@/lib/api/order-sheet';
 import { exportOrder } from '@/lib/api/orders';
 import type { OrderSheetResult } from '@/types/orderSheet';
 
-export function SavedOrder({ result, includeRtc, includeWastage, comment: initialComment }: { result: OrderSheetResult; includeRtc: boolean; includeWastage: boolean; comment: string }) {
+const fingerprint=(items:OrderSheetResult["items"])=>JSON.stringify(items.map(i=>[i.orderItemId,i.orderQty,i.selected]));
+
+export function SavedOrder({ result, includeRtc, includeWastage, wholeCaseReview, comment: initialComment }: { result: OrderSheetResult; includeRtc: boolean; includeWastage: boolean; wholeCaseReview:boolean; comment: string }) {
   const [items, setItems] = useState(result.items);
   const [comment, setComment] = useState(initialComment);
   const [busy, setBusy] = useState(false);
+  const [savedItems,setSavedItems]=useState(()=>fingerprint(result.items));
   const [message, setMessage] = useState('');
   async function persistDraft() {
     const saved = await saveOrderSheetDraft({orderId:result.orderId,comment,items:items.map(item => ({orderItemId:item.orderItemId,orderQty:item.orderQty,selected:item.selected}))});
     if (!saved.success) throw new Error(saved.error);
+    setSavedItems(fingerprint(items));
   }
   async function save(andExport = false) {
     setBusy(true); setMessage('');
@@ -38,6 +43,7 @@ export function SavedOrder({ result, includeRtc, includeWastage, comment: initia
       <label className="block">Order notes<textarea disabled={busy} value={comment} onChange={event=>setComment(event.target.value)} className="mt-1 block w-full rounded border p-2" /></label>
       <div className="flex gap-3"><button disabled={busy} onClick={()=>void save()} className="rounded border px-4 py-2">Save changes</button><button disabled={busy} onClick={()=>void save(true)} className="rounded bg-emerald-700 px-4 py-2 text-white">Save and export</button></div>
       {message ? <p role="status">{message}</p> : null}
+      {wholeCaseReview&&<WholeCaseReviewPanel orderId={result.orderId} dirty={savedItems!==fingerprint(items)}/>}
       <SupplierOrderPanel orderId={result.orderId} beforeGenerate={persistDraft} revision={JSON.stringify(items.map(item=>[item.orderItemId,item.orderQty,item.selected]))} />
       <fieldset className="min-w-0" disabled={busy}>
         <OrderSheetResultsPanel result={result} items={items} includeRtc={includeRtc} includeWastage={includeWastage} showStoreColumn

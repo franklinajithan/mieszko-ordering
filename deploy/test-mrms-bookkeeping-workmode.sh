@@ -22,11 +22,11 @@ if [[ ! -x node_modules/.bin/playwright ]] || ! sha256sum --status --check node_
   npm ci --no-audit --no-fund
   sha256sum package-lock.json > node_modules/.mrms-workmode-lock
 fi
-npm run test -- src/lib/invoices src/components/layout/navigation.test.ts src/components/order-sheet/seasonal-planning.test.ts src/components/grid/workbook-grid-model.test.ts
+npm run test -- src/lib/invoices src/components/layout/navigation.test.ts src/components/order-sheet/seasonal-planning.test.ts src/components/grid/workbook-grid-model.test.ts src/services/orders/whole-case-plan.test.ts src/lib/adm/calendar.test.ts src/lib/deliveries/catalogue-suggestion.test.ts
 npm run build -- --webpack
-args=(tests/e2e/mrms-invoices.spec.ts tests/e2e/mrms-delivery-import.spec.ts)
+args=(tests/e2e/mrms-invoices.spec.ts tests/e2e/mrms-delivery-import.spec.ts tests/e2e/mrms-payment-book-handoff.spec.ts tests/e2e/mrms-requirements-audit.spec.ts)
 if [[ $mode == api ]]; then
-  args+=(-g 'reports the latest barcode|attaches a PDF|compares confirmed order|prioritizes incomplete invoice|Payment Book|records separate receiving|allocates verified')
+  args+=(-g 'reports the latest barcode|attaches a PDF|compares confirmed order|prioritizes incomplete invoice|Payment Book|records separate receiving|allocates verified|internal Payment Book handoff|whole-case workbook|ADM verified zeros|historical supplier-code')
 fi
 MRMS_TEST_ENFORCE=1 ./node_modules/.bin/playwright test "${args[@]}"
 printf 'MRMS bookkeeping %s tests passed using synthetic data. No office deployment was performed.\n' "$mode"

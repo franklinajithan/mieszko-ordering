@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { AdmOrderForm } from "./adm-order-form";
 
-export function AdmWorkbookImport({ shops, initialDate }: { shops: { id: number; name: string }[]; initialDate: string }) {
+export function AdmWorkbookImport({ shops, initialDate, initialLondonDay }: { shops: { id: number; name: string }[]; initialDate: string; initialLondonDay:string }) {
   const [revision, setRevision] = useState(0);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
@@ -43,7 +43,7 @@ export function AdmWorkbookImport({ shops, initialDate }: { shops: { id: number;
 
   return (
     <div className="space-y-4">
-      <AdmOrderForm shops={shops} initialDate={initialDate} catalogRevision={revision} />
+      <AdmOrderForm shops={shops} initialDate={initialDate} initialLondonDay={initialLondonDay} catalogRevision={revision} />
       <details className="rounded-xl border border-zinc-200 bg-white p-3 text-sm">
         <summary className="cursor-pointer font-medium">Import shop lists from Excel</summary>
         <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={upload}>

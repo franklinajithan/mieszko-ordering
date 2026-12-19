@@ -5,6 +5,8 @@ import { userId } from "@/lib/auth/admin-form";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { deliveryImportsEnabled } from "@/lib/deliveries/imports";
+import {exactSupplierCodeEvidence} from "@/lib/deliveries/catalogue-evidence";
+import {catalogueSuggestion} from "@/lib/deliveries/catalogue-suggestion";
 import { qualityIssue } from "@/lib/deliveries/quality";
 import { approvalRequired, qualityRules, qualityStatuses, reviewTransitions } from "@/lib/deliveries/quality-status";
 
@@ -32,6 +34,7 @@ export default async function DeliveryQualityIssuePage({ params, searchParams }:
   const choices = issue.can_edit ? reviewTransitions[issue.status].filter(
     target => !approvalRequired(issue.status, target) || issue.can_approve,
   ) : [];
+  const suggestion=issue.rule==="missing_supplier_code"&&issue.can_view_source?catalogueSuggestion(await exactSupplierCodeEvidence(digest,id)):null;
   const reviews = issue.reviews.slice(0, 30);
 
   return (
@@ -57,6 +60,12 @@ export default async function DeliveryQualityIssuePage({ params, searchParams }:
           </div>)}
         </dl>
       </section>
+      {suggestion&&<section aria-labelledby="historical-supplier-code" className="mt-4 rounded border border-slate-300 p-4">
+        <h2 id="historical-supplier-code" className="font-semibold">Historical supplier-code evidence</h2>
+        <p className="mt-1 text-sm">Only earlier positive receipts in this store with identical supplier account, ItemCode, barcode and case size are considered. This is not an active mapping or an automatic correction.</p>
+        {suggestion.status==="candidate"?<p className="mt-2 text-sm">Review supplier code <strong>{suggestion.evidence.code}</strong>. <Link className="underline" href={"/deliveries/"+suggestion.evidence.import_id}>Earlier import {suggestion.evidence.import_id}</Link>, row {suggestion.evidence.row}, {suggestion.evidence.day}.</p>:
+          <p role="status" className="mt-2 text-sm">{suggestion.status==="conflict"?"Conflicting or reused supplier codes observed. No single correction suggested.":"No earlier exact evidence was found. Check the original supplier document; do not guess a code."}</p>}
+      </section>}
       {choices.length > 0 && <form action={`/api/delivery-quality/${id}`} method="post" className="my-5 grid gap-3">
         <input type="hidden" name="revision" value={issue.revision} />
         <label htmlFor="quality-decision" className="font-medium">Review decision</label>

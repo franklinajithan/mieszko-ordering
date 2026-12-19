@@ -46,11 +46,12 @@ type LinkedReceipt = { reference: string; import_id: string; matches:string[] };
 export type WorkingCopyPreview = {version:number;refs:string[];booking:string|null;claim:string|null;note:string;reviewer:string;at:string};
 type MatchedRow = PaymentBookRow & {
   review:WorkingCopyPreview|null;
+  handoff:{version:number;deliveryImportId:string;deliveryRef:string;reviewer:string;at:string}|null;
   references:string[]; invoices:{reference:string;invoice_id:string|null}[];
   exact:LinkedReceipt[]; candidates:LinkedReceipt[]; repeated_references:string[];
 };
-export async function paymentBookPreview(digest: string, id: string) {
-  const [detail] = await getDb().execute<{name:string;store:string;can_review:boolean;rows:MatchedRow[]}>(sql`
+export async function paymentBookPreview(digest: string, id: string, db: Pick<ReturnType<typeof getDb>,"execute"> = getDb()) {
+  const [detail] = await db.execute<{name:string;store:string;can_review:boolean;rows:MatchedRow[]}>(sql`
     WITH stores AS (${allowed(digest)}), chosen AS MATERIALIZED (
       SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows, s.can_review FROM stores s
       JOIN mrms_invoice.payment_book_imports p ON p.store_id = s.id WHERE p.id = ${id}
@@ -66,7 +67,7 @@ export async function paymentBookPreview(digest: string, id: string) {
       GROUP BY q.supplier,x.ref
     ), compared AS (
       SELECT q.row,q.supplier,q.day,q.reference,q.refs_read AS "references",q.gross,q.reported_status,
-        links.invoices,links.repeated_references,r.exact,r.candidates,review.summary AS review
+        links.invoices,links.repeated_references,r.exact,r.candidates,review.summary AS review,handoff.summary AS handoff
       FROM source_rows q
       LEFT JOIN LATERAL (
         SELECT jsonb_build_object('version',x.version,'refs',x.office_invoice_refs,'booking',x.draft_booking_gbp::text,
@@ -75,6 +76,12 @@ export async function paymentBookPreview(digest: string, id: string) {
         FROM mrms_invoice.payment_book_row_reviews x JOIN mrms_identity.users u ON u.id=x.reviewed_by
         WHERE x.import_id=q.import_id AND x.source_row=q.row ORDER BY x.version DESC LIMIT 1
       ) review ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT jsonb_build_object('version',h.version,'deliveryImportId',h.delivery_import_id::text,'deliveryRef',h.delivery_ref,
+          'reviewer',u.display_name,'at',to_char(h.prepared_at AT TIME ZONE 'Europe/London','YYYY-MM-DD HH24:MI')) AS summary
+        FROM mrms_invoice.payment_book_handoffs h JOIN mrms_identity.users u ON u.id=h.prepared_by
+        WHERE h.import_id=q.import_id AND h.source_row=q.row ORDER BY h.version DESC LIMIT 1
+      ) handoff ON TRUE
       CROSS JOIN LATERAL (
         SELECT COALESCE(jsonb_agg(jsonb_build_object('reference',v.ref,'invoice_id',inv.id::text) ORDER BY v.n),'[]'::jsonb) AS invoices,
           COALESCE(jsonb_agg(v.ref ORDER BY v.n) FILTER(WHERE c.uses>1),'[]'::jsonb) AS repeated_references
