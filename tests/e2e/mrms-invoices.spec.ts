@@ -345,7 +345,76 @@ test("records separate receiving reasons and restricts photo access",async({requ
   const download=await request.get(endpoint+"?photo="+photo.id,{headers:headers(office.token)});
   expect(await download.body()).toEqual(img);
   expect((await request.get(endpoint+"?photo="+photo.id,{headers:headers(foreign.token)})).status()).toBe(404);
+  const [issue]=await sql`SELECT id FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoice.id} AND reason='damaged'`;
+  const draft=(token:string,verified:string)=>request.post(endpoint,{headers:headers(token),
+    multipart:{action:"draft",issue:String(issue.id),supplierCode:"00042",barcode:"0012345678901",basis:"each",vatRate:"20",verified}});
+  expect((await draft(foreign.token,"yes")).status()).toBe(403);
+  expect((await draft(office.token,"no")).status()).toBe(400);
+  expect((await draft(office.token,"yes")).status()).toBe(409);
+  const confirm=(token:string,actual:string)=>request.post(endpoint,{headers:headers(token),
+    multipart:{action:"count",row:"2",basis:"each",actual,lineNet:"80.00",note:"Office confirmed physical count",verified:"yes"}});
+  expect((await confirm(foreign.token,"8")).status()).toBe(403);
+  expect((await confirm(office.token,"8.5")).status()).toBe(409);
+  expect((await confirm(office.token,"8")).status()).toBe(201);
+  expect((await confirm(office.token,"8")).status()).toBe(409);
+  const saved=await draft(office.token,"yes");
+  expect(saved.status()).toBe(201);
+  expect(await saved.json()).toEqual({saved:true,status:"draft",sent:false});
+  expect((await draft(office.token,"yes")).status()).toBe(409);
+  const after=await request.get(`/invoices/${invoice.id}/receiving-issues`,{headers:headers(office.token)});
+  expect(await after.text()).toContain("Supplier claim draft · not sent");
+  const claimText=await request.get(endpoint+"?download=claim",{headers:headers(office.token)});
+  expect(claimText.status()).toBe(200);
+  expect(await claimText.text()).toContain("supplier product 00042 / Item Code 000012");
+  expect(await claimText.text()).toContain("Evidence to attach: fixture.png");
+  expect((await request.get(endpoint+"?download=claim",{headers:headers(foreign.token)})).status()).toBe(404);
+  expect((await confirm(office.token,"9")).status()).toBe(201);
+  expect((await request.get(endpoint+"?download=claim",{headers:headers(office.token)})).status()).toBe(409);
+  const revised=await request.get(`/invoices/${invoice.id}/receiving-issues`,{headers:headers(office.token)});
+  expect(await revised.text()).toContain("The receipt count was revised after this draft.");
+  const [snapshot]=await sql`SELECT supplier_product_code,net_value::text,vat_value::text FROM mrms_invoice.claim_drafts WHERE issue_id=${issue.id}`;
+  expect(snapshot).toEqual({supplier_product_code:"00042",net_value:"16.00",vat_value:"3.20"});
+  const report=`/api/invoices/${invoice.id}/report`;
+  const otherReport=await request.get(report+"?format=xlsx",{headers:headers(foreign.token)});
+  expect([403,404]).toContain(otherReport.status());
+  const xlsx=await request.get(report+"?format=xlsx",{headers:headers(office.token)});
+  expect(xlsx.status()).toBe(200);
+  const parsed=new ExcelJS.Workbook();
+  await parsed.xlsx.load(await xlsx.body() as unknown as Parameters<typeof parsed.xlsx.load>[0]);
+  expect(parsed.getWorksheet("Comparison")?.getCell("A2").value).toBe("000012");
+  expect(parsed.getWorksheet("Quantity review")?.getCell("G2").value).toBe("Select evidence");
+  const pdf=await request.get(report+"?format=pdf",{headers:headers(office.token)});
+  expect(pdf.status()).toBe(200);
+  expect((await pdf.body()).subarray(0,5).toString()).toBe("%PDF-");
+  expect((await request.get(report+"?format=pdf&scope=exceptions",{headers:headers(office.token)})).status()).toBe(400);
   const [proof]=await sql`SELECT (SELECT count(*)::int FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoice.id}) AS issues,
     (SELECT review_version FROM mrms_invoice.invoices WHERE id=${invoice.id}) AS review_version`;
   expect(proof).toEqual({issues:2,review_version:0});
+});
+
+test("allocates verified bank payments and credit without reusing evidence",async({request})=>{
+  const office=await account("settle.office.fixture","office_manager",1);
+  const other=await account("settle.other.fixture","office_manager",2);
+  const make=async(store:number,user:number,ref:string,sha:string)=>(await sql`
+    INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+    VALUES(${store},${user},'004',${ref},'2026-12-19','settlement.xlsx',repeat(${sha},64),decode('504b','hex')) RETURNING id`)[0].id;
+  const one=await make(1,office.id,"SET-1","a"),two=await make(1,office.id,"SET-2","b"),foreign=await make(2,other.id,"SET-3","c");
+  const pay=(id:string,token:string,ref:string,sourceAmount:string,invoiceAmount:string,allocate:string,evidenceType="bank_payment")=>
+    request.post(`/api/invoices/${id}/settlement`,{headers:headers(token),multipart:{ref,sourceAmount,invoiceAmount,allocate,evidenceType,verified:"yes"}});
+  const before=await request.get(`/invoices/${one}/settlement`,{headers:headers(office.token)});
+  expect(await before.text()).toContain("A Payment Book entry does not mean paid.");
+  expect((await pay(one,other.token,"BANK A-123","75.10","50.10","40.00")).status()).toBe(403);
+  const saved=await pay(one,office.token,"BANK A-123","75.10","50.10","40.00");
+  expect(saved.status()).toBe(201);
+  expect(await saved.json()).toEqual({saved:true,moneyMoved:false});
+  expect((await pay(one,office.token,"bank a-123","75.10","50.10","1.00")).status()).toBe(409);
+  expect((await pay(foreign,other.token,"bank a-123","75.10","20.00","15.00")).status()).toBe(409);
+  expect((await pay(two,office.token,"BANK A-123","75.10","40.00","35.11")).status()).toBe(409);
+  expect((await pay(two,office.token,"BANK A-123","75.10","40.00","35.10")).status()).toBe(201);
+  expect((await pay(one,office.token,"CR-001","10.10","50.11","10.10","credit_note")).status()).toBe(409);
+  expect((await pay(one,office.token,"CR-001","10.10","50.10","10.10","credit_note")).status()).toBe(201);
+  const closed=await request.get(`/invoices/${one}/settlement`,{headers:headers(office.token)});
+  expect(await closed.text()).toContain("Open balance £<!-- -->0.00");
+  const [claim]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations a WHERE invoice_id=${one}`;
+  expect(claim.n).toBe(2);
 });

@@ -6,6 +6,9 @@ import {browserAuthConfig} from "@/lib/auth/browser-config";
 import {digestSessionToken} from "@/lib/auth/credentials";
 import {readSession} from "@/lib/auth/session";
 import {receivingIssueHeader,receivingIssueLines,receivingIssues,receivingIssuesEnabled,reasons} from "@/lib/invoices/receiving-issues";
+import {receiptConfirmations} from "@/lib/invoices/receipt-confirmations";
+import {ReceiptConfirmationForm} from "@/components/invoices/receipt-confirmation-form";
+import {ClaimDraftForm} from "@/components/invoices/claim-draft-form";
 import {ReceivingIssueForm} from "@/components/invoices/receiving-issue-form";
 
 export default async function ReceivingIssuesPage({params,searchParams}:{
@@ -23,20 +26,42 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
   const query=await searchParams;
   const page=typeof query.page==="string"&&/^\d{1,3}$/.test(query.page)?Number(query.page):0;
   const [lines,issues]=await Promise.all([invoice.can_write?receivingIssueLines(digest,id):[],receivingIssues(digest,id,page*50)]);
+  const confirmations=await receiptConfirmations(digest,id);
   const endpoint="/api/invoices/"+id+"/receiving-issues";
   return <main className="mx-auto max-w-5xl px-4 py-8">
     <Link href={"/invoices/"+id} className="underline">Back to invoice</Link>
     <h1 className="mt-2 text-2xl font-semibold">Receiving issues and evidence</h1>
     <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · Invoice {invoice.invoice_ref}</p>
     <p className="mt-2 text-sm">Record verified differences for office review. These entries are not claims, booking changes or proof of a supplier credit.</p>
+    {invoice.can_write&&<ReceiptConfirmationForm endpoint={endpoint} lines={lines}/>}
+    <h2 className="mt-5 font-semibold">Office count and weight history</h2>
+    {!confirmations.length&&<p>No confirmed counts yet. An unchecked scan is not a physical shortage.</p>}
+    <ul className="space-y-2">{confirmations.slice(0,50).map(c=><li key={c.id} className="rounded border p-2">
+      <strong>{c.item_code} · billed {c.billed} · received {c.actual} {c.basis}</strong>
+      <p>{{agrees:"Quantity agrees",free_quantity:"Extra quantity, no extra charge",uncharged_weight:"Extra weight, no separate free line",within_tolerance:"Within 100 g tolerance, no claim",shortage_review:"Shortage review, no claim amount calculated"}[c.outcome]}</p>
+      <p>Original net line value £{c.original_line_net}{c.same_invoice_value?" · proposed line value unchanged":""}</p>
+      <p>{c.note} · {c.reviewer} · {new Date(c.confirmed_at).toLocaleString("en-GB",{timeZone:"Europe/London"})}</p>
+    </li>)}</ul>
+    {confirmations.length>50&&<p>Showing the latest 50 confirmations only.</p>}
     {invoice.can_write&&<ReceivingIssueForm endpoint={endpoint} lines={lines}/>}
     <h2 className="mt-5 text-lg font-semibold">Reported issues</h2>
+    {invoice.can_export&&issues.some(i=>i.draft)&&<a className="underline" href={endpoint+"?download=claim"}>Download unsent supplier claim text</a>}
+
     {!issues.length?<p>No reported issues on this page.</p>:<ul className="my-2 space-y-3">{issues.slice(0,50).map(issue=><li key={issue.id} className="rounded border p-3">
       <strong>{issue.item_code} · {reasons[issue.reason]} · {issue.affected_qty}</strong>
       <p>{issue.notes}</p>
       {issue.reason==="short_dated"&&<p>Printed date {issue.printed_date??"unverified"} · Lot {issue.lot??"unverified"}</p>}
       <ul>{issue.photos.map(photo=><li key={photo.id}>{invoice.can_export?
         <a className="underline" href={endpoint+"?photo="+photo.id}>{photo.name}</a>:photo.name}</li>)}</ul>
+      {issue.draft ? <section aria-label="Supplier claim draft" className="mt-2 rounded bg-amber-50 p-3">
+        <p className="font-medium">Supplier claim draft · not sent</p>
+        <p className="text-sm">Version {issue.draft.version}</p>
+        <p>Supplier product code {issue.draft.supplier_product_code} · {issue.affected_qty} {issue.draft.basis} · Net £{issue.draft.net_value} · VAT £{issue.draft.vat_value} · Gross £{issue.draft.gross_value}</p>
+        {issue.draft.count_changed&&<p role="alert">The receipt count was revised after this draft. Do not use it without office review.</p>}
+        {issue.draft.barcode && <p>Barcode {issue.draft.barcode}</p>}
+        <p className="text-sm">Check the amounts against the supplier invoice before sending separately.</p>
+      </section> : null}
+      {invoice.can_write && <ClaimDraftForm key={issue.id+":"+(issue.draft?.version??0)} endpoint={endpoint} issue={issue.id} revision={Boolean(issue.draft)} />}
     </li>)}</ul>}
     <nav aria-label="Reported issue pages" className="flex gap-4">
       {page>0&&<Link href={"?page="+(page-1)}>Previous page</Link>}

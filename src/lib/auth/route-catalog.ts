@@ -107,6 +107,8 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/imports/supplier-prices": { module: "supplier_prices", methods: { GET: "view", DELETE: "import", POST: "import" } },
   "/api/imports/wastage/parse": { module: "wastage", methods: { POST: "import" } },
   "/api/imports/wastage": { module: "wastage", methods: { GET: "view", DELETE: "import", POST: "import" } },
+  "/api/invoices/[id]/report": { module: "invoice", methods: { GET: "export" } },
+  "/api/invoices/[id]/settlement": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/original": { module: "invoice", methods: { GET: "export" } },
   "/api/invoices/[id]/order-workbook": { module: "invoice", methods: { POST: "create", GET: "view" } },
   "/api/invoices/[id]/order-evidence": { module: "invoice", methods: { POST: "create" } },
@@ -176,6 +178,7 @@ const detailPages: Record<string, string> = {
   "/invoices/[id]": "invoice",
   "/invoices/[id]/receiving-issues": "invoice",
   "/invoices/[id]/order-check": "invoice",
+  "/invoices/[id]/settlement": "invoice",
 };
 
 function compile<Route>(routes: Record<string, Route>) {

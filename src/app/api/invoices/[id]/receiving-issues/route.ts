@@ -6,8 +6,9 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 import { readWorkbookForm } from "@/lib/http/workbook-form";
-import { receivingIssueHeader, receivingIssuePhoto, receivingIssuesEnabled, reasons, saveReceivingIssue, type IssueReason } from "@/lib/invoices/receiving-issues";
+import { claimTextLines, receivingIssueHeader, receivingIssuePhoto, receivingIssuesEnabled, reasons, saveReceivingClaimDraft, saveReceivingIssue, type IssueReason } from "@/lib/invoices/receiving-issues";
 import { scanMime } from "@/lib/invoices/scan-extraction";
+import { saveReceiptConfirmation } from "@/lib/invoices/receipt-confirmations";
 const headers={"Cache-Control":"private, no-store"};
 const json=(status:number,body:object)=>Response.json(body,{status,headers});
 type Params={params:Promise<{id:string}>};
@@ -25,6 +26,36 @@ export const POST=guardApi(async(request:Request,{params}:Params)=>{
   try {
     const f=await readWorkbookForm(request,6*1024*1024+16384,"Upload up to three images under 2 MB each.");
     const value=(key:string)=>{const v=f.get(key);return typeof v==="string"?v.trim():"";};
+    if(value("action")==="count"){
+      const row=value("row"),basis=value("basis"),actual=value("actual"),lineNet=value("lineNet"),note=value("note");
+      if(!/^[0-9]{1,3}$/.test(row)||Number(row)<2||Number(row)>501||
+        (basis!=="each"&&basis!=="case"&&basis!=="kg")||!/^\d{1,20}(?:\.\d{1,6})?$/.test(actual)||
+        !/^\d{1,20}(?:\.\d{1,2})?$/.test(lineNet)||!note||note.length>1000||note.includes("\0")||value("verified")!=="yes"){
+        return json(400,{error:"Verify the receipt quantity, invoice basis, exact net line total and supporting count note."});
+      }
+      const result=await saveReceiptConfirmation(auth.digest,id,{row:Number(row),basis,actual,lineNet,note});
+      if(result==="saved") return json(201,{saved:true,posted:false});
+      if(result==="forbidden") return json(403,{error:"That invoice line is not available."});
+      return json(409,{error:result==="duplicate"?"This count confirmation is already saved.":"Confirm a whole pack count, or select net kilograms."});
+    }
+    if (value("action")==="draft") {
+      if (request.headers.get("content-type")?.startsWith("multipart/form-data") !== true || f.getAll("photos").length) {
+        return json(400,{error:"Select previously saved evidence, not new files."});
+      }
+      const issue=userId(value("issue")), supplierCode=value("supplierCode"), barcode=value("barcode");
+      const basis=value("basis"), vatRate=value("vatRate");
+      if(!issue||!supplierCode||supplierCode.length>100||/\p{Cc}/u.test(supplierCode)||
+        (barcode&&!/^\d{8,14}$/.test(barcode))||(basis!=="each"&&basis!=="case")||
+        !/^\d{1,3}(?:\.\d{1,2})?$/.test(vatRate)||Number(vatRate)>100||value("verified")!=="yes") {
+        return json(400,{error:"Confirm the supplier code, quantity/price basis and invoice VAT rate."});
+      }
+      const result=await saveReceivingClaimDraft(auth.digest,id,{issue,supplierCode,barcode:barcode||null,basis,vatRate});
+      if(result==="saved") return json(201,{saved:true,status:"draft",sent:false});
+      if(result==="forbidden") return json(403,{error:"That issue is not available."});
+      return json(409,{error:result==="evidence"?"Add the required photo or printed date before preparing a draft.":
+        result==="count"?"Confirm the matching office count/basis and reconcile affected quantities first.":
+        result==="basis"?"Weighed/fractional items need separate review.":"A draft already exists for that issue."});
+    }
     const row=value("row"),reason=value("reason"),quantity=value("quantity"),notes=value("notes"),date=value("printedDate"),lot=value("lot");
     if(!/^(?:[2-9]|[1-9]\d{1,2})$/.test(row)||Number(row)>501||!Object.hasOwn(reasons,reason)||
       !/^\d{1,20}(?:\.\d{1,6})?$/.test(quantity)||!/[1-9]/.test(quantity)||!notes||notes.length>1000||
@@ -58,6 +89,35 @@ export const POST=guardApi(async(request:Request,{params}:Params)=>{
 });
 export const GET=guardApi(async(request:Request,{params}:Params)=>{
   const {id}=await params, auth=await session(id);
+  const query=new URL(request.url).searchParams;
+  if(query.get("download")==="claim"){
+    const invoice=auth&&await receivingIssueHeader(auth.digest,id);
+    if(!auth||!invoice?.can_export) return json(404,{error:"Invoice unavailable."});
+    const claims=await claimTextLines(auth.digest,id);
+    if(!claims.length||claims.length>500) return json(409,{error:"Prepare the confirmed claim lines before downloading the draft."});
+    if(claims.some(c=>c.count_changed)) return json(409,{error:"A physical count changed since a draft was saved. Review the drafts before use."});
+    const line=(value:string)=>value.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu," ").trim();
+    const plain=[
+      "UNSENT DRAFT — check the supplier recipient and attachments before sending.",
+      "Subject: Delivery claim | "+line(invoice.store)+" | Invoice "+line(invoice.invoice_ref),
+      "",
+      "Hello,",
+      "",
+      "Please review the following items against invoice "+line(invoice.invoice_ref)+" for "+line(invoice.store)+
+        " (supplier account "+line(invoice.supplier_ref)+").",
+      "",
+      ...claims.map(c=>[
+        reasons[c.reason]+": supplier product "+line(c.supplier_product_code)+" / Item Code "+line(c.item_code)+(c.barcode?" / barcode "+line(c.barcode):""),
+        c.quantity+" "+c.basis+" × £"+c.net_cost+" net; claim £"+c.net+" net + £"+c.vat+" VAT = £"+c.gross+" gross.",
+        c.files.length?"Evidence to attach: "+c.files.map(line).join(", "):"",
+      ].filter(Boolean).join("\n")),
+      "",
+      "Please confirm the next steps and any credit note reference.",
+      "Thank you.",
+    ].join("\n");
+    return new Response(plain,{headers:{...headers,"Content-Type":"text/plain; charset=utf-8","X-Content-Type-Options":"nosniff",
+      "Content-Disposition":`attachment; filename="MRMS-claim-${id}-UNSENT.txt"`}});
+  }
   const photo=userId(new URL(request.url).searchParams.get("photo"));
   const original=auth&&photo?await receivingIssuePhoto(auth.digest,id,photo):null;
   if(!original) return new Response(null,{status:404,headers});

@@ -103,7 +103,7 @@ export function invoiceEvidenceOptions(digest: string, id: string) {
   `);
 }
 
-type ReconciliationRow = {
+export type ReconciliationRow = {
   code: string; invoice_qty: string | null; invoice_cost: string | null;
   delivery_qty: string | null; delivery_min_cost: string | null; delivery_max_cost: string | null;
   quantity_status: string; reported_price_difference: boolean | null;
@@ -151,6 +151,20 @@ export async function invoiceComparison(digest: string, id: string, evidence: st
     SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
       COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY code) FROM page), '[]'::jsonb) AS rows
     FROM authorised
+  `);
+  return result;
+}
+
+export async function invoiceReportRows(digest: string, id: string, evidence: string|null, exceptions: boolean) {
+  const [result]=await getDb().execute<{unkeyed:number;rows:ReconciliationRow[]}>(sql`
+    ${comparisonCtes(digest,id,evidence)}, report AS (
+      SELECT * FROM compared
+      WHERE ${!exceptions} OR quantity_status <> 'Quantity agrees' OR reported_price_difference IS DISTINCT FROM FALSE
+      ORDER BY code LIMIT 2001
+    )
+    SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
+      COALESCE((SELECT jsonb_agg(to_jsonb(report) ORDER BY code) FROM report),'[]'::jsonb) AS rows
+    FROM authorised a WHERE mrms_identity.store_session_allows(${digest},'invoice','export',a.store_id)
   `);
   return result;
 }

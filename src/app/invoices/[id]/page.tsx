@@ -43,6 +43,7 @@ export default async function InvoiceDetail({ params, searchParams }: {
     <main className="mx-auto max-w-6xl px-4 py-8">
       <Link href="/invoices" className="text-sm font-medium text-emerald-800 underline">Supplier invoices</Link>
       <h1 className="mt-2 text-2xl font-semibold">Invoice {invoice.invoice_ref}</h1>
+      <Link className="mt-2 block underline" href={`/invoices/${id}/settlement`}>Payment and credit review</Link>
       <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · {invoice.day}</p>
       {receivingIssuesEnabled() && <Link className="mt-3 block underline" href={`/invoices/${id}/receiving-issues`}>Receiving issues and evidence</Link>}
       {query.created === "1" && <p role="status" className="mt-3">Invoice imported.</p>}
@@ -52,6 +53,10 @@ export default async function InvoiceDetail({ params, searchParams }: {
         Reconciliation requires matching quantities and complete prices on the same basis.
       </p>}
       {invoice.can_export && <a className="mt-3 inline-block text-emerald-800 underline" href={`/api/invoices/${id}/original`}>Download original invoice</a>}
+      {invoice.can_export && <nav className="mt-3 flex flex-wrap gap-4 text-sm underline" aria-label="Invoice comparison reports">
+        {(["xlsx","pdf"] as const).map(format=><a key={format} href={`/api/invoices/${id}/report?format=${format}${evidence?`&delivery=${evidence.id}`:""}`}>Full comparison {format.toUpperCase()}</a>)}
+        {evidence && (["xlsx","pdf"] as const).map(format=><a key={format} href={`/api/invoices/${id}/report?format=${format}&scope=exceptions&delivery=${evidence.id}`}>Exceptions {format.toUpperCase()}</a>)}
+      </nav>}
       <section className="my-6 rounded border border-slate-300 p-4">
         <h2 className="font-semibold">Delivery evidence</h2>
         {options.length ? <form action={`/invoices/${id}`} className="mt-3 flex flex-wrap items-end gap-3">
