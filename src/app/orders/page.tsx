@@ -3,6 +3,15 @@ import { sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { AppShell } from '@/components/layout/app-shell';
 import { isIsoDateString } from '@/utils/iso-date';
+import {WorkbookGrid,type GridColumn} from '@/components/grid/workbook-grid';
+
+const historyColumns:GridColumn[]=[
+  {key:'order',label:'Order'},{key:'stores',label:'Stores'},{key:'orderDate',label:'Order date',kind:'date'},
+  {key:'deliveryDate',label:'Delivery',kind:'date'},{key:'status',label:'Status'},{key:'lines',label:'Lines',kind:'number'},
+  {key:'units',label:'Units',kind:'number'},{key:'net',label:'Priced net (£)',kind:'number'},
+  {key:'checks',label:'Price checks',kind:'number'},{key:'action',label:'Action'},
+];
+
 export default async function OrderHistory({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
   const params=await searchParams;
   const text=(key:string)=>typeof params[key]==='string'?params[key] as string:'';
@@ -13,7 +22,7 @@ export default async function OrderHistory({searchParams}:{searchParams:Promise<
   const page=Math.max(1,Math.min(10000,Math.floor(Number(text('page'))||1)));
   const [stores,rows]=await Promise.all([
     db.execute(sql`SELECT id,name FROM stores ORDER BY name`),
-    db.execute(sql`SELECT o.id,o.order_date,o.delivery_date,o.status,o.comment,o.store_ids,
+    db.execute(sql`SELECT o.id,o.order_date::text AS order_date,o.delivery_date::text AS delivery_date,o.status,o.comment,o.store_ids,
       count(i.id)::int AS lines,coalesce(sum(i.final_order_qty),0)::text AS units,
       coalesce(sum(i.estimated_line_cost),0)::text AS net_total,
       count(i.id) FILTER (WHERE i.final_order_qty>0 AND i.price_status <> 'complete')::int AS price_checks,
@@ -35,7 +44,13 @@ export default async function OrderHistory({searchParams}:{searchParams:Promise<
         <label className="text-sm">To<input type="date" name="to" defaultValue={to} className="block rounded border p-2" /></label>
         <button className="rounded bg-blue-700 px-4 py-2 text-white">Filter</button><Link href="/orders" className="p-2 text-blue-700">Clear filters</Link><Link href="/order-sheet" className="ml-auto rounded border px-4 py-2">New order</Link>
       </form>
-      <div className="overflow-auto rounded-xl border bg-white"><table className="w-full text-left text-sm"><thead className="bg-zinc-50"><tr>{['Order','Stores','Order date','Delivery','Status','Lines / Units','Priced net value','Action'].map(label=><th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{rows.map(row=><tr className="border-t" key={Number(row.id)}><td className="p-3">#{String(row.id)}</td><td className="p-3">{(row.store_ids as number[]).map(id=>storeName.get(id)??id).join(', ')}</td><td className="p-3">{String(row.order_date)}</td><td className="p-3">{String(row.delivery_date)}</td><td className="p-3">{String(row.status)}</td><td className="p-3">{String(row.lines)} / {Number(row.units).toLocaleString('en-GB')}</td><td className="p-3">£{Number(row.net_total).toFixed(2)}{Number(row.price_checks)>0?<span className="block text-xs text-amber-700">{String(row.price_checks)} price checks</span>:null}</td><td className="p-3"><Link className="text-blue-700 underline" href={`/orders/${row.id}`}>Reopen / export</Link></td></tr>)}</tbody></table>{!rows.length?<p className="p-6 text-zinc-500">No orders match these filters.</p>:null}</div>
+      <WorkbookGrid key={pageLink(page)} title="Saved orders" columns={historyColumns} scopeLabel={`Server page ${page} · current filters`}
+        rows={rows.map(row=>({id:String(row.id),cells:{
+          order:{text:"#"+String(row.id)},stores:{text:(row.store_ids as number[]).map(id=>storeName.get(id)??id).join(", ")},
+          orderDate:{text:String(row.order_date)},deliveryDate:{text:String(row.delivery_date)},status:{text:String(row.status)},
+          lines:{text:String(row.lines)},units:{text:String(row.units)},net:{text:String(row.net_total)},checks:{text:String(row.price_checks)},
+          action:{text:"Reopen / export",href:`/orders/${row.id}`},
+        }}))}/>
       <nav aria-label="Order history pages" className="flex gap-4">{page>1?<Link href={pageLink(page-1)}>← Previous</Link>:null}<span>Page {page}</span>{Number(rows[0]?.total_orders)>page*50?<Link href={pageLink(page+1)}>Next →</Link>:null}</nav>
     </div>
   </AppShell>;

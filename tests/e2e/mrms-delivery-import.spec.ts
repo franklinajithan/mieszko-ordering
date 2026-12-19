@@ -79,7 +79,36 @@ test("persists authorised deliveries once and protects other stores and original
   });
 
   await page.getByRole("link", { name: "fixture.xlsx", exact: true }).click();
-  await expect(page.getByRole("cell", { name: "0000000123" })).toBeVisible();
+  await expect(page.getByRole("gridcell", { name: "0000000123" })).toBeVisible();
+  const grid=page.getByRole("grid",{name:"Imported receipt rows"});
+  const barcode=grid.locator("tbody").getByRole("gridcell",{name:"0000000123"});
+  await page.getByRole("button",{name:"Filters",exact:true}).click();
+  const filter=page.getByRole("textbox",{name:"Filter Barcode"});
+  await filter.fill("unmatched-barcode");
+  await expect(grid.getByText("No loaded rows match these filters.")).toBeVisible();
+  await filter.fill("0000000123");
+  await expect(barcode).toBeVisible();
+  await barcode.click();
+  await barcode.press("Shift+ArrowLeft");
+  await expect(grid.locator('[aria-selected="true"]')).toHaveCount(2);
+  const xlsxEvent=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export Excel",exact:true}).click();
+  const xlsxDownload=await xlsxEvent;
+  const stream=await xlsxDownload.createReadStream();
+  const chunks:Buffer[]=[];
+  for await(const chunk of stream)chunks.push(Buffer.from(chunk));
+  const exported=new ExcelJS.Workbook();
+  const buffer=Buffer.concat(chunks);
+  await exported.xlsx.load(buffer as unknown as Parameters<typeof exported.xlsx.load>[0]);
+  expect(exported.getWorksheet("Review")?.getCell("G2").value).toBe("0000000123");
+  expect(exported.getWorksheet("Review")?.getCell("H2").value).toBe(3.25);
+  await page.getByRole("button",{name:"Filters",exact:true}).click();
+  await page.screenshot({path:test.info().outputPath("delivery-grid.png"),fullPage:true});
+  await page.setViewportSize({width:390,height:820});
+  await expect(grid).toBeVisible();
+  expect(await grid.evaluate(el=>el.parentElement!.scrollWidth>el.parentElement!.clientWidth)).toBe(true);
+  await page.screenshot({path:test.info().outputPath("delivery-grid-mobile.png"),fullPage:true});
+  await page.setViewportSize({width:1280,height:720});
 
   const headers = { origin, cookie: `mrms-local-session=${importer}` };
   const duplicate = await request.post("/api/delivery-imports", { headers, multipart: multipart(bytes, 1), maxRedirects: 0 });
@@ -96,9 +125,9 @@ test("persists authorised deliveries once and protects other stores and original
   const url = `/api/delivery-imports/${saved.id}`;
   expect((await request.get(url, { headers })).status()).toBe(200);
   expect(await (await request.get(url, { headers })).body()).toEqual(bytes);
-  for (const token of [otherStore, deliveryOnly]) {
+  for (const [token,expected] of [[otherStore,404],[deliveryOnly,403]] as const) {
     const hidden = await request.get(url, { headers: { cookie: `mrms-local-session=${token}` } });
-    expect(hidden.status()).toBe(404);
+    expect(hidden.status()).toBe(expected);
   }
 
   const deniedDetails = await request.get(`/deliveries/${saved.id}`, { headers: { cookie: `mrms-local-session=${otherStore}` } });
@@ -109,13 +138,13 @@ test("persists authorised deliveries once and protects other stores and original
   await page.getByLabel("Identifier type").selectOption("barcode");
   await page.getByLabel("Product identifier").fill("0000000123");
   await page.getByRole("button", { name: "Search history" }).click();
-  await expect(page.getByRole("cell", { name: "1.235600", exact: true })).toBeVisible();
-  await expect(page.getByRole("cell", { name: "0004", exact: true })).toBeVisible();
+  await expect(page.getByRole("gridcell", { name: "1.235600", exact: true })).toBeVisible();
+  await expect(page.getByRole("gridcell", { name: "0004", exact: true })).toBeVisible();
   const purchaseQuery = "/purchase-history?kind=supplier&code=00073";
   const otherPurchases = await request.get(purchaseQuery, { headers: { cookie: `mrms-local-session=${otherStore}` } });
   expect(await otherPurchases.text()).toContain("No purchase observations match this identifier");
   const deliveryPurchases = await request.get(purchaseQuery, { headers: { cookie: `mrms-local-session=${deliveryOnly}` } });
-  expect(deliveryPurchases.status()).toBe(404);
+  expect(deliveryPurchases.status()).toBe(403);
   const [{ count }] = await sql`SELECT count(*)::int AS count FROM mrms_delivery.imports`;
   expect(count).toBe(1);
 
@@ -135,11 +164,11 @@ test("persists authorised deliveries once and protects other stores and original
   expect(total).toBe(2);
 
   await page.goto(purchaseQuery);
-  const mappings = page.getByRole("region", { name: "Observed supplier mappings" });
-  await expect(mappings.getByRole("cell", { name: "0004", exact: true })).toBeVisible();
-  await expect(mappings.getByRole("cell", { name: "0005", exact: true })).toBeVisible();
-  await expect(mappings.getByRole("row").filter({ hasText: "0005" }).getByRole("cell", { name: "2026-12-01" })).toHaveCount(2);
-  await expect(mappings.getByRole("cell", { name: "000321", exact: true })).toHaveCount(2);
+  const mappings = page.getByRole("grid", { name: "Observed supplier mappings" });
+  await expect(mappings.getByRole("gridcell", { name: "0004", exact: true })).toBeVisible();
+  await expect(mappings.getByRole("gridcell", { name: "0005", exact: true })).toBeVisible();
+  await expect(mappings.getByRole("row").filter({ hasText: "0005" }).getByRole("gridcell", { name: "2026-12-01" })).toHaveCount(2);
+  await expect(mappings.getByRole("gridcell", { name: "000321", exact: true })).toHaveCount(2);
 });
 
 test("reports the latest barcode and matching supplier delivery costs", async ({ request }) => {
@@ -214,9 +243,8 @@ test("flags delivery anomalies and records authorised review decisions once", as
   expect(issues.every(row => row.status === "new")).toBe(true);
   const issue = issues.find(row => row.rule === "negative_price")!;
   const url = `/delivery-quality/${issue.id}`;
-  for (const token of [operator, foreign]) {
-    expect((await request.get(url, { headers: headers(token) })).status()).toBe(404);
-  }
+  expect((await request.get(url,{headers:headers(operator)})).status()).toBe(403);
+  expect((await request.get(url,{headers:headers(foreign)})).status()).toBe(404);
   const review = (token: string, status: string, revision: number, notes: string) =>
     request.post(`/api${url}`, {
       headers: headers(token), maxRedirects: 0, form: { status, revision: String(revision), notes },

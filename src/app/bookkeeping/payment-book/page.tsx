@@ -1,4 +1,6 @@
 import Link from "next/link";
+import {WorkbookGrid} from "@/components/grid/workbook-grid";
+import type {GridCell} from "@/components/grid/workbook-grid-model";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -9,7 +11,7 @@ import { paymentBookHistory, paymentBookImportsEnabled, paymentBookPreview, paym
 import { PaymentBookReviewForm } from "@/components/invoices/payment-book-review-form";
 import { paymentBookDefaultMapping } from "@/lib/invoices/payment-book-workbook";
 
-export default async function PaymentBookPage({searchParams}: {searchParams:Promise<{import?:string;error?:string}>}) {
+export default async function PaymentBookPage({searchParams}: {searchParams:Promise<{import?:string;error?:string;row?:string}>}) {
   const config = browserAuthConfig();
   if (!config || !paymentBookImportsEnabled()) notFound();
   const token = (await cookies()).get(config.cookie)?.value;
@@ -23,6 +25,8 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
   const selected = typeof query.import === "string" ? userId(query.import) : null;
   const detail = selected ? await paymentBookPreview(digest,selected) : null;
   if (query.import && !detail) notFound();
+  const selectedRow=typeof query.row==="string"&&/^\d{1,3}$/.test(query.row)?detail?.rows.find(r=>r.row===Number(query.row)):undefined;
+  const makeParts=(parts:{text:string;href?:string}[]):GridCell=>({text:parts.map(p=>p.text).join("\n"),parts});
   const writable = stores.filter(x=>x.can_import);
   return <main className="mx-auto max-w-7xl px-4 py-8">
     <Link href="/bookkeeping" className="underline">Bookkeeping inbox</Link>
@@ -40,41 +44,35 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
       <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings. Use additionalInvoiceNumbers for up to three separately verified invoice headings. Do not map a booking or claim amount as gross.</p>
       <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Import a copy</button>
     </form>}
-    <h2 className="mt-4 text-lg font-semibold">Recent imports</h2>
-    {history.length ? <ul>{history.map(x=><li key={x.id} className="py-1"><Link className="underline" href={"?import="+x.id}>{x.name}</Link> · {x.store} · {x.count} rows · {x.at}</li>)}</ul> : <p>No Payment Book copies imported.</p>}
-    {detail && <section className="mt-6"><h2 className="text-lg font-semibold">{detail.name} · {detail.store}</h2>
-      <p className="mt-2 text-sm">An exact reference is an evidence link, not a confirmed allocation. Same-day candidates need manual confirmation; later or earlier receipts are not inferred. A value on a row covering multiple invoices is shown once, not allocated to each invoice.</p>
-      <div className="mt-4 overflow-x-auto"><table aria-label="Payment Book evidence preview" className="w-full text-left text-sm">
-        <thead><tr>{["Original row","Supplier","Book date","Invoice reference","Reported gross","Reported payment status","Invoice register","Delivery evidence","Office working copy"].map(x=><th key={x} scope="col" className="p-2">{x}</th>)}</tr></thead>
-        <tbody>{detail.rows.map(row=><tr key={row.row} className="border-t align-top">
-          <th scope="row" className="p-2">{row.row}</th>
-          {[row.supplier,row.day,row.references.join(", ") || null,row.gross,row.reported_status].map((x,i)=><td key={i} className="p-2">{x ?? "—"}</td>)}
-          <td className="p-2">{row.invoices.length ? row.invoices.map(link=><div key={link.reference}>
-            {link.invoice_id ? <Link className="underline" href={"/invoices/"+link.invoice_id}>Exact invoice reference: {link.reference}</Link> : <>No exact register match: {link.reference}</>}
-          </div>) : "No invoice reference supplied"}
-            {!!row.repeated_references.length && <div>Repeated reference in workbook · review: {row.repeated_references.join(", ")}</div>}</td>
-          <td className="p-2">
-            {row.exact.length === 1 ? "Exact receipt reference" : row.exact.length > 1 ? "Multiple exact receipts · review" :
-              row.candidates.length ? "Candidate only · review" : "No same-day receipt found"}
-            {row.exact.length > 0 && row.references.some(ref=>!row.exact.some(receipt=>receipt.matches.includes(ref))) &&
-              <div>Some invoice references have no exact receipt · review</div>}
-            {row.candidates.map(x=><div key={x.reference}>
-              <Link href={"/deliveries/"+x.import_id} className="underline">{x.reference}</Link>{x.matches.length ? " · "+x.matches.join(", ") : " · Candidate only"}</div>)}
-          </td>
-          <td className="p-2 min-w-52">
-            {row.review?<section className="mb-2 rounded bg-slate-50 p-2">
-              <p className="font-medium">Draft v{row.review.version} · not submitted</p>
-              <p>{row.review.refs.join(", ")||"No verified invoice references"}</p>
-              {row.review.booking!==null&&<p>Proposed booking £{row.review.booking}</p>}
-              {row.review.claim!==null&&<p>Proposed claim £{row.review.claim}</p>}
-              <p className="break-words">{row.review.note}</p>
-              <p>{row.review.reviewer} · {row.review.at}</p>
-            </section>:<p>No internal draft</p>}
-            {detail.can_review&&selected&&<PaymentBookReviewForm endpoint={`/api/bookkeeping/payment-book/${selected}/review`}
-              row={row.row} references={row.references} review={row.review}/>}
-          </td>
-        </tr>)}</tbody>
-      </table></div>
+    <WorkbookGrid title="Recent Payment Book imports" scopeLabel="Latest scoped snapshots"
+      columns={[{key:"name",label:"Workbook"},{key:"store",label:"Store"},{key:"count",label:"Rows",kind:"number"},{key:"date",label:"Imported (London)"}]}
+      rows={history.map(x=>({id:x.id,cells:{name:{text:x.name,href:"/bookkeeping/payment-book?import="+x.id},store:{text:x.store},count:{text:String(x.count)},date:{text:x.at}}}))}/>
+    {detail&&selected&&<section className="mt-6 space-y-3"><h2 className="text-lg font-semibold">{detail.name} · {detail.store}</h2>
+      <p className="text-sm">Exact references are evidence links, not a confirmed allocation. Same-day candidates need review. Combined source amounts remain on one row.</p>
+      <WorkbookGrid key={selected} title="Payment Book evidence preview" scopeLabel="One immutable source snapshot"
+        columns={[{key:"row",label:"Original row",kind:"number"},{key:"supplier",label:"Supplier"},{key:"date",label:"Book date",kind:"date"},
+          {key:"reference",label:"Invoice reference"},{key:"gross",label:"Reported gross",kind:"number"},{key:"status",label:"Reported payment status"},
+          {key:"invoice",label:"Invoice register"},{key:"receipt",label:"Delivery evidence"},{key:"review",label:"Office working copy"}]}
+        rows={detail.rows.map(row=>{
+          const invoices=row.invoices.length?row.invoices.map(link=>({text:(link.invoice_id?"Exact invoice reference: ":"No exact register match: ")+link.reference,
+            ...(link.invoice_id?{href:"/invoices/"+link.invoice_id}:{})})):[{text:"No invoice reference supplied"}];
+          if(row.repeated_references.length)invoices.push({text:"Repeated reference in workbook · review: "+row.repeated_references.join(", ")});
+          const receipts=[{text:row.exact.length===1?"Exact receipt reference":row.exact.length>1?"Multiple exact receipts · review":
+            row.candidates.length?"Candidate only · review":"No same-day receipt found"}];
+          if(row.exact.length&&row.references.some(ref=>!row.exact.some(r=>r.matches.includes(ref))))receipts.push({text:"Some invoice references have no exact receipt · review"});
+          const working=row.review?[{text:"Draft v"+row.review.version+" · not submitted"},{text:row.review.note}]:[{text:"No internal draft"}];
+          return {id:String(row.row),cells:{row:{text:String(row.row)},supplier:{text:row.supplier},date:{text:row.day},reference:{text:row.references.join(", ")},
+            gross:{text:row.gross??""},status:{text:row.reported_status??""},invoice:makeParts(invoices),
+            receipt:makeParts([...receipts,...row.candidates.map(r=>({text:r.reference+" · "+(r.matches.length?r.matches.join(", "):"Candidate only"),href:"/deliveries/"+r.import_id}))]),
+            review:makeParts([...working,...(detail.can_review?[{text:"Review row "+row.row,href:"/bookkeeping/payment-book?import="+selected+"&row="+row.row+"#office-row-review"}]:[])])
+          }};
+        })}/>
+      {selectedRow&&detail.can_review&&<section id="office-row-review" className="scroll-mt-28 rounded-lg border border-slate-200 bg-white p-4">
+        <h3 className="font-semibold">Working copy · source row {selectedRow.row}</h3>
+        {selectedRow.review&&<p className="mt-1 text-sm">{selectedRow.review.reviewer} · {selectedRow.review.at}</p>}
+        <PaymentBookReviewForm key={selectedRow.row} endpoint={`/api/bookkeeping/payment-book/${selected}/review`}
+          row={selectedRow.row} references={selectedRow.references} review={selectedRow.review}/>
+      </section>}
     </section>}
   </main>;
 }

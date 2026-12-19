@@ -68,7 +68,7 @@ test("registers invoices once, compares one matching delivery workbook and restr
   const invoiceId = url.split("/").at(-1)!;
   const original = await request.get(`/api/invoices/${invoiceId}/original`, { headers: headers(finance.token) });
   expect(await original.body()).toEqual(bytes);
-  expect((await request.get(`/api/invoices/${invoiceId}/original`, { headers: headers(viewer.token) })).status()).toBe(404);
+  expect((await request.get(`/api/invoices/${invoiceId}/original`, { headers: headers(viewer.token) })).status()).toBe(403);
   expect((await request.get(url, { headers: headers(other.token) })).status()).toBe(404);
 
   const evidence = page.getByLabel("Matching delivery workbook");
@@ -122,7 +122,8 @@ test("registers invoices once, compares one matching delivery workbook and restr
   }
   expect(await review(finance.token, "reconciled", delivery.id, "0")).toContain("review=rejected");
   expect(await review(finance.token, "reconciled", otherStoreEvidence.id, "0")).toContain("review=rejected");
-  expect(await review(viewer.token, "reconciled", completeEvidence.id, "0")).toContain("review=rejected");
+  expect((await request.post(`/api/invoices/${invoiceId}/review`,{headers:headers(viewer.token),maxRedirects:0,
+    form:{outcome:"reconciled",delivery:String(completeEvidence.id),version:"0",basis:"on",notes:"Forbidden approval"}})).status()).toBe(403);
   expect(await review(finance.token, "reconciled", completeEvidence.id, "0", "")).toContain("review=rejected");
   expect(await review(finance.token, "needs_review", delivery.id, "0")).toContain("review=saved");
   expect(await review(finance.token, "reconciled", completeEvidence.id, "0")).toContain("review=rejected");
@@ -142,7 +143,7 @@ test("registers invoices once, compares one matching delivery workbook and restr
     { outcome: "reconciled", review_version: 2, verified_basis: true },
   ]);
   await page.goto("/invoices");
-  await expect(page.getByRole("row").filter({ hasText: "INV-001" }).getByRole("cell", { name: "Reconciled" })).toBeVisible();
+  await expect(page.getByRole("grid", {name:"Invoice register"}).getByRole("row").filter({hasText:"INV-001"}).getByRole("gridcell",{name:"Reconciled"})).toBeVisible();
 
 });
 
@@ -169,6 +170,18 @@ test("compares confirmed order prices without booking or leaking store data", as
     VALUES (${delivery.id}, 2, 'D-PILOT', '2026-12-19', '004', 8,
       '{"invoiceNumber":"PILOT-INV-42","itemCode":"000123","unitCost":"8"}', '{}')
   `;
+  const workspace="/deliveries/"+delivery.id;
+  const unverified=await request.get(workspace+"?tab=discrepancies",{headers:headers(office.token)});
+  expect(unverified.status()).toBe(200);
+  expect(await unverified.text()).toContain("Quantity and price conclusions are withheld");
+  const mismatch=await request.get(workspace+"?tab=discrepancies&invoice="+invoice.id+"&basis=confirmed",{headers:headers(office.token)});
+  expect(mismatch.status()).toBe(200);
+  expect(await mismatch.text()).toContain("Quantity differs");
+  const docs=await request.get(workspace+"?tab=documents",{headers:headers(office.token)});
+  expect(await docs.text()).toContain("Download original invoice");
+  const claims=await request.get(workspace+"?tab=claims",{headers:headers(office.token)});
+  expect(await claims.text()).toContain("Open receiving evidence and claims");
+  expect((await request.get(workspace+"?tab=documents",{headers:headers(foreign.token)})).status()).toBe(404);
   const route = `/api/invoices/${invoice.id}/order-evidence`;
   const review = `/invoices/${invoice.id}/order-check?delivery=${delivery.id}`;
   const form = { delivery: String(delivery.id), version: "", orderRef: "PILOT-PO-7", expectedDate: "2026-12-19",
@@ -196,7 +209,8 @@ test("compares confirmed order prices without booking or leaking store data", as
   const balance=await request.get(selected+"&receiptBasis=confirmed",{headers:headers(office.token)});
   expect(balance.status()).toBe(200);
   const balanceHtml=await balance.text();
-  expect(balanceHtml).toMatch(/aria-label="Open order balance"[\s\S]*?>9<\/td>[\s\S]*?>1<\/td>/);
+  const balanceTable=balanceHtml.match(/<table[^>]+aria-label="Open order balance"[\s\S]*?<\/table>/)?.[0];
+  expect(balanceTable).toMatch(/>9<\/div>[\s\S]*?>1<\/div>/);
   expect((await request.get(selected+"&receiptBasis=confirmed",{headers:headers(foreign.token)})).status()).toBe(404);
   await sql`UPDATE mrms_delivery.observations SET delivery_ref='D-PILOT' WHERE import_id=${split.id}`;
   const overlapping=await request.get(selected+"&receiptBasis=confirmed",{headers:headers(office.token)});

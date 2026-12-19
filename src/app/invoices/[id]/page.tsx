@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { userId } from "@/lib/auth/admin-form";
@@ -75,24 +76,14 @@ export default async function InvoiceDetail({ params, searchParams }: {
           href={`/invoices/${id}/order-check?delivery=${evidence.id}`}>Compare confirmed order prices</Link>}
         {comparison.unkeyed > 0 && <p className="mt-2 text-sm text-amber-900">{comparison.unkeyed} delivery rows lack an ItemCode and could not be compared.</p>}
       </section>
-      {rows.length ? <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead><tr className="border-b">
-            {["ItemCode", "Invoice units", "Reported delivered", "Invoice net unit cost", "Reported delivery unit cost", "Quantity check", "Price check"].map(label =>
-              <th className="p-2" key={label}>{label}</th>)}
-          </tr></thead>
-          <tbody>{rows.map(row => <tr key={row.code} className="border-b">
-            <td className="p-2">{row.code}</td>
-            <td className="p-2">{row.invoice_qty ?? "—"}</td><td className="p-2">{row.delivery_qty ?? "—"}</td>
-            <td className="p-2">{row.invoice_cost ?? "—"}</td>
-            <td className="p-2">{row.delivery_min_cost === row.delivery_max_cost
-              ? row.delivery_min_cost ?? "—" : `${row.delivery_min_cost}–${row.delivery_max_cost}`}</td>
-            <td className="p-2">{row.quantity_status}</td>
-            <td className="p-2">{row.reported_price_difference === null ? "Unavailable"
-              : row.reported_price_difference ? "Reported price differs" : "Reported price agrees"}</td>
-          </tr>)}</tbody>
-        </table>
-      </div> : <p>No more lines to display.</p>}
+      <WorkbookGrid title="Invoice reconciliation lines" canExport={invoice.can_export} scopeLabel="Current comparison page"
+        columns={[{key:"code",label:"ItemCode"},{key:"invoice",label:"Invoice units",kind:"number"},
+          {key:"delivery",label:"Reported delivered",kind:"number"},{key:"net",label:"Invoice net unit cost",kind:"number"},
+          {key:"receipt",label:"Reported receipt unit cost"},{key:"qty",label:"Quantity check"},{key:"price",label:"Price check"}]}
+        rows={rows.map(row=>({id:row.code,cells:{code:{text:row.code},invoice:{text:row.invoice_qty??""},delivery:{text:row.delivery_qty??""},
+          net:{text:row.invoice_cost??""},receipt:{text:row.delivery_min_cost===row.delivery_max_cost?row.delivery_min_cost??"":
+            [row.delivery_min_cost,row.delivery_max_cost].filter(Boolean).join("–")},qty:{text:row.quantity_status},
+          price:{text:row.reported_price_difference===null?"Unavailable":row.reported_price_difference?"Reported price differs":"Reported price agrees"}}}))}/>
       {next && <Link href={`/invoices/${id}?${next}`} className="mt-4 inline-block underline">More lines</Link>}
       {invoice.can_approve && <form action={`/api/invoices/${id}/review`} method="post"
         className="my-6 grid max-w-xl gap-3 rounded border border-slate-300 p-4">

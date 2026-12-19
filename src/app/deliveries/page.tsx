@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -54,21 +55,12 @@ export default async function DeliveryImportsPage({ searchParams }: {
         </p>
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import workbook</button>
       </form>}
-      <h2 className="mb-2 mt-6 text-lg font-semibold">Import history</h2>
-      {rows.length === 0 ? <p>No delivery imports are available for your stores.</p> :
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead><tr className="border-b"><th className="p-2">Workbook</th><th className="p-2">Store</th>
-              <th className="p-2">Rows</th><th className="p-2">Imported (London)</th><th className="p-2">Original</th></tr></thead>
-            <tbody>{rows.map(row => <tr key={row.id} className="border-b">
-              <td className="p-2"><Link className="text-emerald-800 underline" href={`/deliveries/${row.id}`}>{row.name}</Link></td>
-              <td className="p-2">{row.store}</td><td className="p-2">{row.count}</td>
-              <td className="p-2">{row.local_time}</td>
-              <td className="p-2">{row.can_export && <a className="text-emerald-800 underline" href={`/api/delivery-imports/${row.id}`}
-                aria-label={`Download ${row.name}`}>Download</a>}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>}
+      <WorkbookGrid title="Delivery import history" scopeLabel="Current history page"
+        columns={[{key:"book",label:"Workbook"},{key:"store",label:"Store"},{key:"rows",label:"Rows",kind:"number"},
+          {key:"date",label:"Imported (London)"},{key:"original",label:"Original"}]}
+        rows={rows.map(row=>({id:row.id,cells:{book:{text:row.name,href:`/deliveries/${row.id}`},store:{text:row.store},
+          rows:{text:String(row.count)},date:{text:row.local_time},
+          original:row.can_export?{text:"Download "+row.name,href:`/api/delivery-imports/${row.id}`}:{text:"Unavailable"}}}))}/>
       {imports.length > rows.length && <Link className="mt-4 inline-block underline"
         href={`/deliveries?before=${rows.at(-1)!.id}`}>Older imports</Link>}
     </main>

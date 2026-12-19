@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { WorkbookGrid } from "@/components/grid/workbook-grid";
+import type { GridColumn } from "@/components/grid/workbook-grid-model";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -8,9 +10,15 @@ import { deliveryImportsEnabled } from "@/lib/deliveries/imports";
 import { latestBarcodeSuppliers, purchaseStores, supplierReportCursor, supplierReportPageSize } from "@/lib/deliveries/purchase-history";
 
 const route = "/purchase-history/supplier-report";
-const columns = ["ItemCode", "Product", "Latest barcode", "Barcode delivery date", "Supplier",
-  "Supplier ID", "Supplier product code", "Last delivery date", "Last delivery store",
-  "Delivery reference", "Unit cost (recorded)", "Cost basis", "Case size", "Case cost (recorded)", "Stores seen"];
+const columns: GridColumn[] = [
+  {key:"item",label:"ItemCode"}, {key:"product",label:"Product"}, {key:"barcode",label:"Latest barcode"},
+  {key:"barcodeDate",label:"Barcode delivery date",kind:"date"}, {key:"supplier",label:"Supplier"},
+  {key:"supplierId",label:"Supplier ID"}, {key:"supplierCode",label:"Supplier product code"},
+  {key:"lastSeen",label:"Last delivery date",kind:"date"}, {key:"lastStore",label:"Last delivery store"},
+  {key:"delivery",label:"Delivery reference"}, {key:"unit",label:"Unit cost (recorded)",kind:"number"},
+  {key:"basis",label:"Cost basis"}, {key:"pack",label:"Case size",kind:"number"},
+  {key:"case",label:"Case cost (recorded)",kind:"number"}, {key:"stores",label:"Stores seen"},
+];
 
 export default async function SupplierReportPage({ searchParams }: {
   searchParams: Promise<{ item?: string; store?: string; after?: string }>;
@@ -46,7 +54,7 @@ export default async function SupplierReportPage({ searchParams }: {
       The latest recorded barcode comes from the most recent positive delivery with a barcode in the selected stores.
       On the same date, later imported rows take priority. Only suppliers observed with that ItemCode and barcode are shown.
       Costs are from each supplier code’s latest matching delivery. A dash means the source did not provide that value.
-      Do not compare unit costs unless their cost basis and VAT treatment match.
+      Amounts are shown without currency conversion. Treat them as GBP only if confirmed in the source. Compare costs only when currency, cost basis and VAT treatment match.
     </p>
     <form action={route} className="my-5 grid items-end gap-3 sm:grid-cols-[1fr_1fr_auto]">
       <div>
@@ -62,19 +70,15 @@ export default async function SupplierReportPage({ searchParams }: {
       </div>
       <button className="rounded bg-emerald-800 px-4 py-2 font-medium text-white">Filter report</button>
     </form>
-    {rows.length ? <div className="overflow-x-auto">
-      <table aria-label="Latest barcode supplier costs" className="w-full text-left text-sm">
-        <thead><tr className="border-b">{columns.map(column => <th scope="col" key={column} className="p-2">{column}</th>)}</tr></thead>
-        <tbody>{rows.map(row => {
-          const cells = [row.item_code, row.product_name, row.barcode, row.barcode_date, row.supplier_name,
-            row.supplier_id, row.supplier_product_code, row.last_seen, row.last_store, row.delivery_ref,
-            row.unit_cost, row.cost_basis, row.case_size, row.case_cost, row.stores];
-          return <tr key={JSON.stringify([row.item_code, row.supplier_id, row.supplier_product_code])} className="border-b">
-            {cells.map((cell, index) => <td key={columns[index]} className="whitespace-nowrap p-2">{cell || "—"}</td>)}
-          </tr>;
-        })}</tbody>
-      </table>
-    </div> : <p>No matching barcode-bearing deliveries were found.</p>}
+    {rows.length ? <WorkbookGrid title="Latest barcode supplier costs" columns={columns} canExport={false}
+      scopeLabel={`${store?.name ?? "All permitted stores"} · current server page`}
+      rows={rows.map(row=>{
+        const values = [row.item_code, row.product_name, row.barcode, row.barcode_date, row.supplier_name,
+          row.supplier_id, row.supplier_product_code, row.last_seen, row.last_store, row.delivery_ref,
+          row.unit_cost, row.cost_basis, row.case_size, row.case_cost, row.stores];
+        return {id:JSON.stringify([row.item_code,row.supplier_id,row.supplier_product_code]),
+          cells:Object.fromEntries(columns.map((column,index)=>[column.key,{text:values[index]||"—"}]))};
+      })}/> : <p>No matching barcode-bearing deliveries were found.</p>}
     <nav aria-label="Report pages" className="mt-4 flex gap-4">
       {after && <Link className="underline" href={first}>First page</Link>}
       {next && <Link className="underline" href={route + "?" + next}>Next page</Link>}

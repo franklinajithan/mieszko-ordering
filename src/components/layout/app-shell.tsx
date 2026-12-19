@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, BriefcaseBusiness } from "lucide-react";
 import { DesktopSidebar, MobileSidebar } from "@/components/layout/sidebar";
 import { NavigationBreadcrumbs } from "@/components/layout/sidebar-nav";
 import { AccountMenu } from "./navigation-profile";
@@ -11,18 +11,21 @@ export function AppShell({
   title,
   description,
   contentAs: Content = "main",
+  workspace,
 }: {
   children: React.ReactNode;
   title?: string;
   description?: string;
   contentAs?: "main" | "div";
+  workspace?: "Bookkeeping" | "Delivery";
 }) {
   return (
-    <div className="flex min-h-screen bg-[var(--surface)]">
+    <div className={cn("flex min-h-screen",workspace?"bg-slate-50":"bg-[var(--surface)]")}>
+      {workspace&&<a href="#office-workspace-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-white focus:px-4 focus:py-2 focus:text-slate-900 focus:ring-2 focus:ring-emerald-700">Skip to workspace content</a>}
       <DesktopSidebar />
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 border-b border-zinc-200/80 bg-white/80 px-4 py-4 backdrop-blur-md sm:px-6 lg:px-8">
+        <header className={cn("sticky top-0 z-10 border-b px-4 py-4 backdrop-blur-md sm:px-6 lg:px-8",workspace?"border-slate-200 bg-white/95 shadow-sm":"border-zinc-200/80 bg-white/80")}>
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0 flex-1">
               <div className="mb-1 flex items-center gap-3 lg:hidden">
@@ -31,6 +34,11 @@ export function AppShell({
                   Mieszko
                 </Link>
               </div>
+              {workspace&&<div className="mb-2 flex items-center gap-2 text-sm">
+                <span className="rounded-md bg-emerald-100 p-1.5 text-emerald-900"><BriefcaseBusiness aria-hidden="true" className="size-4"/></span>
+                <span className="font-semibold text-slate-600">Office workspace</span>
+                <span aria-hidden="true" className="text-slate-400">/</span><span className="font-semibold text-slate-900">{workspace}</span>
+              </div>}
               <NavigationBreadcrumbs />
               {title ? (
                 <>
@@ -47,7 +55,8 @@ export function AppShell({
           </div>
         </header>
 
-        <Content className="flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</Content>
+        <Content id={workspace?"office-workspace-content":undefined} tabIndex={workspace?-1:undefined}
+          className={cn("flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8",workspace&&"scroll-mt-32 focus-visible:outline-2 focus-visible:outline-emerald-800")}>{children}</Content>
       </div>
     </div>
   );

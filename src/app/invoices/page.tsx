@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WorkbookGrid } from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { userId } from "@/lib/auth/admin-form";
@@ -19,11 +20,12 @@ export default async function InvoiceRegister({ searchParams }: {
   if (!digest) redirect("/login");
   if (!await canViewInvoices(digest)) notFound();
   const query = await searchParams;
-  const [stores, results] = await Promise.all([invoiceUploadStores(digest), listInvoices(digest, userId(query.before ?? null))]);
+  const before = userId(query.before ?? null);
+  const [stores, results] = await Promise.all([invoiceUploadStores(digest), listInvoices(digest, before)]);
   const rows = results.slice(0, 30);
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main className="mx-auto max-w-7xl px-4 py-8">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
       <h1 className="mt-2 text-2xl font-semibold">Supplier invoices</h1>
       {bookkeepingQueueEnabled() && <Link className="mt-2 inline-block underline" href="/bookkeeping">Bookkeeping inbox</Link>}
@@ -53,19 +55,20 @@ export default async function InvoiceRegister({ searchParams }: {
           <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import invoice</button>
         </form>
       </details>}
-      <h2 className="mb-3 mt-6 text-lg font-semibold">Invoice register</h2>
-      {rows.length ? <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead><tr className="border-b">
-            {["Invoice number", "Store", "Supplier ID", "Invoice date", "Review status"].map(label => <th className="p-2" key={label}>{label}</th>)}
-          </tr></thead>
-          <tbody>{rows.map(row => <tr key={row.id} className="border-b">
-            <td className="p-2"><Link href={`/invoices/${row.id}`} className="text-emerald-800 underline">{row.invoice_ref}</Link></td>
-            <td className="p-2">{row.store}</td><td className="p-2">{row.supplier_ref}</td><td className="p-2">{row.day}</td>
-            <td className="p-2">{row.outcome === "reconciled" ? "Reconciled" : row.outcome === "needs_review" ? "Needs review" : "Awaiting review"}</td>
-          </tr>)}</tbody>
-        </table>
-      </div> : <p>No invoices are available for your stores.</p>}
+      {rows.length ? <div className="mt-6">
+        <WorkbookGrid title="Invoice register" canExport={false}
+          scopeLabel={before ? "Older invoice page · permitted stores" : "Latest invoice page · permitted stores"}
+          columns={[
+            {key:"invoice",label:"Invoice number"}, {key:"store",label:"Store"},
+            {key:"supplier",label:"Supplier ID"}, {key:"day",label:"Invoice date",kind:"date"},
+            {key:"review",label:"Review status"},
+          ]}
+          rows={rows.map(row => ({id:String(row.id),cells:{
+            invoice:{text:row.invoice_ref,href:"/invoices/"+row.id},
+            store:{text:row.store}, supplier:{text:row.supplier_ref}, day:{text:row.day},
+            review:{text:row.outcome === "reconciled" ? "Reconciled" : row.outcome === "needs_review" ? "Needs review" : "Awaiting review"},
+          }}))}/>
+      </div> : <p className="mt-6">No invoices are available for your stores.</p>}
       {results.length > rows.length && <Link href={`/invoices?before=${rows.at(-1)!.id}`} className="mt-4 inline-block underline">Older invoices</Link>}
     </main>
   );

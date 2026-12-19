@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {WorkbookGrid,type GridColumn} from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { userId } from "@/lib/auth/admin-form";
@@ -21,7 +22,9 @@ const errors: Record<string, string> = {
 const statuses: Record<string, string> = {
   unscanned: "Saved · not scanned", scanning: "Scanning", review: "Needs review", failed: "Scan failed · original saved",
 };
-const headers = ["Product", "Supplier product code", "Barcode", "Quantity", "Unit", "Net unit cost", "VAT rate", "Net line total"];
+const draftColumns:GridColumn[]=[{key:"description",label:"Product"},{key:"supplierProductCode",label:"Supplier product code"},
+  {key:"barcode",label:"Barcode"},{key:"quantity",label:"Quantity",kind:"number"},{key:"unit",label:"Unit"},{key:"netUnitCost",label:"Net unit cost",kind:"number"},
+  {key:"vatRate",label:"VAT rate",kind:"number"},{key:"netLineTotal",label:"Net line total",kind:"number"}];
 export default async function DeliveryInvoiceScanPage({ params, searchParams }: {
   params: Promise<{ id: string; row: string }>;
   searchParams: Promise<{ scan?: string; error?: string; basis?: string }>;
@@ -98,15 +101,12 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
           <label><input type="checkbox" name="basis" value="confirmed" required /> I verified receipt units, per-unit price basis, tax and currency against the originals.</label>
           <button className="rounded border px-2 py-1">Compare reported quantities and costs</button>
         </form>}
-        <div className="overflow-x-auto"><table aria-label="Invoice draft to receipt checks" className="w-full text-left text-sm">
-          <thead><tr>{["Draft line","Invoice identifiers","Receipt source row / ItemCode","Check"].map(x=><th scope="col" className="p-2" key={x}>{x}</th>)}</tr></thead>
-          <tbody>{compared.rows.map(x=><tr key={x.invoiceRow} className="border-t">
-            <th className="p-2" scope="row">{x.invoiceRow} · {x.line.description??"Unreadable description"}</th>
-            <td className="p-2">{x.line.barcode??"—"} / {x.line.supplierProductCode??"—"}</td>
-            <td className="p-2">{x.receipt ? x.receipt.row + " / " + (x.receipt.item_code??"—") : "—"}</td>
-            <td className="p-2">{x.label}{x.quantityCheck&&<div>{x.quantityCheck}</div>}{x.costCheck&&<div>{x.costCheck}</div>}</td>
-          </tr>)}</tbody>
-        </table></div>
+        <WorkbookGrid title="Invoice draft to receipt checks" canExport={target.can_export} scopeLabel="Selected invoice draft"
+          columns={[{key:"line",label:"Draft line"},{key:"identifiers",label:"Invoice identifiers"},{key:"receipt",label:"Receipt source row / ItemCode"},{key:"check",label:"Check"}]}
+          rows={compared.rows.map(x=>({id:String(x.invoiceRow),cells:{line:{text:x.invoiceRow+" · "+(x.line.description??"Unreadable description")},
+            identifiers:{text:(x.line.barcode??"—")+" / "+(x.line.supplierProductCode??"—")},
+            receipt:{text:x.receipt?x.receipt.row+" / "+(x.receipt.item_code??"—"):""},
+            check:{text:[x.label,x.quantityCheck,x.costCheck].filter(Boolean).join("\n")}}}))}/>
         <p className="mt-2 text-sm">{compared.unpaired.length} receipt rows not matched to a unique draft line.</p>
       </section>}
       {extracted && <>
@@ -120,13 +120,12 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
           ] as const).map(([label, value]) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value ?? "—"}</dd></div>)}
         </dl>
         {!extracted.lines.length ? <p className="mt-3">No readable product lines were returned.</p> :
-          <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-sm">
-            <thead><tr>{headers.map(label => <th key={label} scope="col" className="p-2">{label}</th>)}</tr></thead>
-            <tbody>{extracted.lines.map((entry, idx) => <tr key={idx} className="border-t">
-              {[entry.description, entry.supplierProductCode, entry.barcode, entry.quantity, entry.unit, entry.netUnitCost,
-                entry.vatRate, entry.netLineTotal].map((value, column) => <td key={headers[column]} className="p-2">{value ?? "—"}</td>)}
-            </tr>)}</tbody>
-          </table></div>}
+          <WorkbookGrid title="Extracted invoice lines" scopeLabel="Unverified invoice draft" canExport={target.can_export}
+            columns={draftColumns} rows={extracted.lines.map((entry,idx)=>({id:String(idx),cells:{
+              description:{text:entry.description??""},supplierProductCode:{text:entry.supplierProductCode??""},barcode:{text:entry.barcode??""},
+              quantity:{text:entry.quantity??""},unit:{text:entry.unit??""},netUnitCost:{text:entry.netUnitCost??""},
+              vatRate:{text:entry.vatRate??""},netLineTotal:{text:entry.netLineTotal??""}}}))}/>}
+
       </>}
     </section>}
   </main>;

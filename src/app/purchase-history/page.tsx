@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WorkbookGrid } from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -36,13 +37,13 @@ export default async function PurchaseHistoryPage({ searchParams }: {
     : null;
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main className="mx-auto max-w-7xl px-4 py-8">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
       <h1 className="mt-2 text-2xl font-semibold">Product purchase history</h1>
       <Link href="/purchase-history/supplier-report" className="mt-2 inline-block text-sm font-medium text-emerald-800 underline">
         ItemCode supplier and delivery cost report
       </Link>
-      <p className="mt-2 text-sm text-slate-600">Prices are historical observations from uploaded delivery workbooks. They show the values recorded in the source.</p>
+      <p className="mt-2 text-sm text-slate-600">Prices are historical observations from uploaded delivery workbooks. Amounts are shown as recorded, without currency conversion. Treat amounts as GBP only if confirmed in the source; check unit, pack size and VAT basis before comparing.</p>
       <form className="my-5 grid items-end gap-3 sm:grid-cols-[1fr_1.4fr_1fr_auto]" action="/purchase-history">
         <div>
           <label className="text-sm font-medium" htmlFor="purchase-kind">Identifier type</label>
@@ -65,38 +66,32 @@ export default async function PurchaseHistoryPage({ searchParams }: {
         </div>
         <button className="rounded bg-emerald-800 px-4 py-2 font-medium text-white">Search history</button>
       </form>
-      {mappings.length > 0 && <section className="mb-7 overflow-x-auto" aria-labelledby="supplier-observations">
-        <h2 id="supplier-observations" className="text-lg font-semibold">Observed supplier mappings</h2>
-        <p className="my-2 text-sm text-slate-600">Up to 20 combinations, ordered by most recent delivery date.</p>
-        <table className="w-full text-left text-sm">
-          <thead><tr className="border-b">
-            {["Store", "Supplier ID", "ItemCode", "Barcode", "Case size", "First seen", "Last seen"].map(label =>
-              <th key={label} className="p-2">{label}</th>)}
-          </tr></thead>
-          <tbody>{mappings.map(row => <tr key={JSON.stringify([row.store_id, row.supplier_ref, row.item_code, row.barcode, row.case_size])}
-            className="border-b">
-            <td className="p-2">{row.store}</td><td className="p-2">{row.supplier_ref}</td>
-            <td className="p-2">{row.item_code ?? "—"}</td><td className="p-2">{row.barcode ?? "—"}</td>
-            <td className="p-2">{row.case_size ?? "—"}</td><td className="p-2">{row.first_seen}</td>
-            <td className="p-2">{row.last_seen}</td>
-          </tr>)}</tbody>
-        </table>
+      {mappings.length > 0 && <section className="mb-7">
+        <WorkbookGrid title="Observed supplier mappings" canExport={false}
+          scopeLabel={`${selected?.name ?? "All permitted stores"} · up to 20 most recent combinations`}
+          columns={[
+            {key:"store",label:"Store"}, {key:"supplier",label:"Supplier ID"}, {key:"item",label:"ItemCode"},
+            {key:"barcode",label:"Barcode"}, {key:"pack",label:"Case size",kind:"number"},
+            {key:"first",label:"First seen",kind:"date"}, {key:"last",label:"Last seen",kind:"date"},
+          ]} rows={mappings.map(row=>({
+            id:JSON.stringify([row.store_id,row.supplier_ref,row.item_code,row.barcode,row.case_size]),
+            cells:{store:{text:row.store},supplier:{text:row.supplier_ref},item:{text:row.item_code??"—"},
+              barcode:{text:row.barcode??"—"},pack:{text:row.case_size??"—"},first:{text:row.first_seen},last:{text:row.last_seen}},
+          }))}/>
       </section>}
       {code && (rows.length === 0 ? <p>No purchase observations match this identifier.</p> :
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead><tr className="border-b">
-              {["Date", "Store", "Supplier", "Product", "Case size", "Case cost", "Unit cost", "Retail price"].map(label =>
-                <th key={label} className="p-2">{label}</th>)}
-            </tr></thead>
-            <tbody>{rows.map(row => <tr key={`${row.import_id}-${row.row}`} className="border-b">
-              <td className="p-2">{row.day}</td><td className="p-2">{row.store}</td><td className="p-2">{row.supplier}</td>
-              <td className="p-2">{row.product ?? "—"}</td><td className="p-2">{row.case_size ?? "—"}</td>
-              <td className="p-2">{row.case_cost ?? "—"}</td><td className="p-2">{row.unit_cost ?? "—"}</td>
-              <td className="p-2">{row.retail_price ?? "—"}</td>
-            </tr>)}</tbody>
-          </table>
-        </div>)}
+        <WorkbookGrid title="Purchase observations" canExport={false}
+          scopeLabel={`${selected?.name ?? "All permitted stores"} · current server page`}
+          columns={[
+            {key:"day",label:"Date",kind:"date"}, {key:"store",label:"Store"}, {key:"supplier",label:"Supplier"},
+            {key:"product",label:"Product"}, {key:"pack",label:"Case size",kind:"number"},
+            {key:"case",label:"Case cost (recorded)",kind:"number"}, {key:"unit",label:"Unit cost (recorded)",kind:"number"},
+            {key:"retail",label:"Retail price (recorded)",kind:"number"},
+          ]} rows={rows.map(row=>({id:`${row.import_id}-${row.row}`,cells:{
+            day:{text:row.day},store:{text:row.store},supplier:{text:row.supplier},product:{text:row.product??"—"},
+            pack:{text:row.case_size??"—"},case:{text:row.case_cost??"—"},unit:{text:row.unit_cost??"—"},
+            retail:{text:row.retail_price??"—"},
+          }}))}/>)}
       {more && <Link className="mt-4 inline-block underline" href={`/purchase-history?${more}`}>Older observations</Link>}
     </main>
   );

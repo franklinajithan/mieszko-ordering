@@ -53,3 +53,11 @@ Use the authorized workbook and stable sheet IDs when adding a read-only source 
 - Whole-case estimates compare total net cost after rounding to the supplier's case size, using valid mapped quotes only, after the reviewer confirms an identical buying basis. They do not silently change existing supplier exports or optimize charges/minimums that have not been verified.
 - Open-balance preview compares a confirmed order snapshot with explicitly selected receipt imports carrying the same invoice and supplier. Overlapping delivery references are blocked. Unknown quantities stay unknown, not zero. This does not automatically infer a backorder or combine receipts from different invoices.
 - Office activation, live supplier quotes, live Payment Book/MSP updates, bank feeds, and unresolved claim-weight policy still need their separate verified sources and approvals. Promotion was not changed.
+
+
+### CRM-style review grids and delivery workspace
+
+- Delivery imports open a scoped workspace with Overview, Discrepancies, Documents, and Receiving & claims. Select a registered invoice with an exact supplier/store workbook reference. The discrepancy grid shows reported values; the operator must establish identical unit and price basis before interpreting differences. Missing lines are not automatically shortages.
+- The shared grid covers delivery history/receipts/documents/discrepancies, the Bookkeeping inbox, Payment Book history and snapshot, supplier invoice listings/reconciliation, scan review, settlement evidence, saved orders, order-vs-invoice/open balance and purchase supplier/cost history. Order entry retains its specialist grid. The remaining admin/report tables and the promotion area are unchanged in this pass.
+- Grids support search within loaded rows, filters, sort, column visibility and keyboard range selection. Clipboard copy and Excel export are offered only where the page has confirmed export permission. Excel exports are current visible rows/columns, not full server results; preserve text Item Codes and barcodes, and export safe quantitative cells as numbers.
+- Grids do not edit fields. Payment Book row review opens its existing separate draft editor. Office activation and external systems are unchanged.

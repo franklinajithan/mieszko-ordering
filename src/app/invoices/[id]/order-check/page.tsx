@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { userId } from "@/lib/auth/admin-form";
@@ -58,23 +59,17 @@ export default async function OrderCheckPage({ params, searchParams }: {
     </p>}
     {!usable && <p role="status" className="mt-2 text-amber-900">No agreed-price snapshot for this receipt version. Order variances are not calculated.</p>}
     {comparison.unkeyed > 0 && <p className="mt-2 text-amber-900">{comparison.unkeyed} receipt lines have no ItemCode and need review.</p>}
-    <div className="my-5 overflow-x-auto">
-      <table aria-label="Order invoice delivery comparison" className="w-full whitespace-nowrap text-left text-sm">
-        <thead><tr>{["ItemCode", "Ordered units", "Billed units", "Reported receipt", "Agreed net/unit", "Billed net/unit",
-          "Reported receipt cost", "Price difference/unit", "Difference on billed units", "Receipt quantity check"].map(name =>
-          <th scope="col" key={name} className="p-2">{name}</th>)}</tr></thead>
-        <tbody>{rows.map(row => {
-          const quote = quotes.get(row.code);
-          const variance = orderVariance(quote?.netUnitCost ?? null, row.invoice_cost, row.invoice_qty);
-          return <tr key={row.code} className="border-t"><th scope="row" className="p-2">{row.code}</th>
-            {[quote?.quantity, row.invoice_qty, row.delivery_qty, quote?.netUnitCost, row.invoice_cost,
-              row.delivery_min_cost === row.delivery_max_cost ? row.delivery_min_cost : row.delivery_min_cost + "–" + row.delivery_max_cost,
-              variance?.unit, variance?.billedLine, row.quantity_status].map((value, index) =>
-              <td className="p-2" key={index}>{value ?? "—"}</td>)}</tr>;
-        })}</tbody>
-      </table>
-      {!rows.length && <p>No invoice or receipt lines to display.</p>}
-    </div>
+    <WorkbookGrid title="Order invoice delivery comparison" scopeLabel="Current comparison page" canExport={scope.can_export}
+      columns={[{key:"item",label:"ItemCode"},{key:"ordered",label:"Ordered units",kind:"number"},{key:"billed",label:"Billed units",kind:"number"},
+        {key:"receipt",label:"Reported receipt",kind:"number"},{key:"agreed",label:"Agreed net/unit",kind:"number"},{key:"net",label:"Billed net/unit",kind:"number"},
+        {key:"reported",label:"Reported receipt cost"},{key:"priceDiff",label:"Price difference/unit",kind:"number"},
+        {key:"billedDiff",label:"Difference on billed units",kind:"number"},{key:"qty",label:"Receipt quantity check"}]}
+      rows={rows.map(row=>{
+        const quote=quotes.get(row.code),variance=orderVariance(quote?.netUnitCost??null,row.invoice_cost,row.invoice_qty);
+        return {id:row.code,cells:{item:{text:row.code},ordered:{text:quote?.quantity??""},billed:{text:row.invoice_qty??""},receipt:{text:row.delivery_qty??""},
+          agreed:{text:quote?.netUnitCost??""},net:{text:row.invoice_cost??""},reported:{text:row.delivery_min_cost===row.delivery_max_cost?row.delivery_min_cost??"":
+            [row.delivery_min_cost,row.delivery_max_cost].filter(Boolean).join("–")},priceDiff:{text:variance?.unit??""},billedDiff:{text:variance?.billedLine??""},qty:{text:row.quantity_status}}};
+      })}/>
     {comparison.rows.length > rows.length && <Link className="underline" href={"?"+new URLSearchParams({delivery, after:rows.at(-1)!.code})}>More comparable lines</Link>}
     {usable&&<section aria-labelledby="open-order-title" className="mb-5 rounded border p-4">
       <h2 id="open-order-title" className="text-lg font-semibold">Open order balance · review only</h2>
@@ -93,11 +88,11 @@ export default async function OrderCheckPage({ params, searchParams }: {
       {balance?.state==="overlap"&&<p role="alert">Selected imports share a delivery reference. Choose the verified version to avoid counting it twice.</p>}
       {balance?.state==="ready"&&<><p className="my-2 text-sm">A dash means no comparable quantity. Unaccounted units are not proof that they are still due.</p>
         {balance.unkeyed&&<p role="status">Some receipt lines have no ItemCode and need review.</p>}
-        <div className="overflow-x-auto"><table aria-label="Open order balance" className="w-full whitespace-nowrap text-left text-sm">
-          <thead><tr>{["ItemCode","Ordered","Receipt units","Unaccounted units","Above order"].map(x=><th key={x} scope="col" className="p-2">{x}</th>)}</tr></thead>
-          <tbody>{balance.rows.map(r=><tr key={r.itemCode} className="border-t"><th scope="row" className="p-2">{r.itemCode}</th>
-            {[r.ordered,r.received,r.remaining,r.excess].map((v,i)=><td key={i} className="p-2">{v??"—"}</td>)}</tr>)}</tbody>
-        </table></div>
+        <WorkbookGrid title="Open order balance" scopeLabel="Selected receipts only" canExport={scope.can_export}
+          columns={[{key:"item",label:"ItemCode"},{key:"ordered",label:"Ordered",kind:"number"},{key:"received",label:"Receipt units",kind:"number"},
+            {key:"remaining",label:"Unaccounted units",kind:"number"},{key:"extra",label:"Above order",kind:"number"}]}
+          rows={balance.rows.map(r=>({id:r.itemCode,cells:{item:{text:r.itemCode},ordered:{text:r.ordered},received:{text:r.received??""},
+            remaining:{text:r.remaining??""},extra:{text:r.excess??""}}}))}/>
       </>}
     </section>}
     {scope.can_export && usable && snapshot.source_file_name && <a className="underline" href={`/api/invoices/${id}/order-workbook?delivery=${delivery}&original=${snapshot.id}`}>Download original confirmed workbook</a>}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import {cookies} from "next/headers";
 import {notFound,redirect} from "next/navigation";
 import {SettlementForm} from "@/components/invoices/settlement-form";
@@ -27,10 +28,10 @@ export default async function SettlementPage({params}:{params:Promise<{id:string
     {review.total===null?<p>No verified settlement allocation. A Payment Book entry does not mean paid.</p>:
       <p>Invoice £{review.total} · Payment allocated £{review.paid} · Credits allocated £{review.credits} · Open balance £{review.open}</p>}
     {review.can_review&&<SettlementForm endpoint={`/api/invoices/${id}/settlement`} total={review.total}/>}
-    <h2 className="mt-4 font-semibold">Latest evidence allocations</h2>
-    <p className="text-sm">Only use same-store, same-supplier evidence in this pilot. Cross-store payments, refunds, and allocation reversals need office review outside this screen.</p>
-    <ul className="space-y-2">{review.allocations.map(a=><li key={a.evidence_type+":"+a.source_ref} className="rounded border p-2">
-      {a.evidence_type==="bank_payment"?"Bank payment":"Supplier credit"} · {a.source_ref} · £{a.amount} · {new Date(a.recorded).toLocaleString("en-GB",{timeZone:"Europe/London"})}
-    </li>)}</ul>
+    <p className="mb-3 text-sm">Only use same-store, same-supplier evidence in this pilot. Cross-store payments, refunds, and allocation reversals need office review outside this screen.</p>
+    <WorkbookGrid title="Latest evidence allocations" scopeLabel="Current invoice only"
+      columns={[{key:"type",label:"Evidence type"},{key:"ref",label:"Reference"},{key:"amount",label:"Allocated GBP",kind:"number"},{key:"recorded",label:"Recorded (London)"}]}
+      rows={review.allocations.map(a=>({id:a.evidence_type+":"+a.source_ref,cells:{type:{text:a.evidence_type==="bank_payment"?"Bank payment":"Supplier credit"},
+        ref:{text:a.source_ref},amount:{text:a.amount},recorded:{text:new Date(a.recorded).toLocaleString("en-GB",{timeZone:"Europe/London"})}}}))}/>
   </main>;
 }

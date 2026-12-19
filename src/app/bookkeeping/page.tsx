@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { WorkbookGrid } from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
@@ -40,6 +41,36 @@ export default async function BookkeepingPage({ searchParams }: {
   const page = typeof query.page === "string" && /^\d{1,3}$/.test(query.page) ? Number(query.page) : 0;
   const result = await bookkeepingQueue({digest, store:selected?.id ?? null, day, state, page});
   const rows = result.rows.slice(0, queuePageSize);
+  const canOpenDrafts = scanEnabled();
+  const gridRows = rows.map(row => {
+    const invoiceParts = row.invoices.map(inv => inv.id
+      ? { text:inv.reference, href:"/invoices/" + inv.id + "?delivery=" + row.import_id }
+      : { text:inv.reference + " · not registered" });
+    if (row.missing_ref_count > 0) invoiceParts.push({ text:row.missing_ref_count + " lines without a reference" });
+    const nextAction = descriptions[row.state];
+    const exactInvoice=row.invoices.length===1?row.invoices[0].id:null;
+    const receiptHref="/deliveries/"+row.import_id+"?"+new URLSearchParams({
+      tab:"discrepancies",...(exactInvoice?{invoice:exactInvoice}:{}),
+    });
+    const draftAction = canOpenDrafts && row.state !== "registered" ? {
+      text:"Open invoice drafts", href:"/deliveries/" + row.import_id + "/invoice-scan/" + row.source_row,
+    } : null;
+    return {
+      id:JSON.stringify([row.store_id,row.supplier_ref,row.delivery_ref]),
+      cells:{
+        store:{text:row.store},
+        supplier:{text:row.supplier_ref},
+        delivery:{text:row.delivery_ref,href:receiptHref},
+        day:{text:row.day},
+        source:{text:row.source_name,href:"/deliveries/" + row.import_id},
+        observed:{text:String(row.observed_count)},
+        invoices:{text:invoiceParts.map(part=>part.text).join(" · "),parts:invoiceParts},
+        state:{text:states.find(([key])=>key===row.state)?.[1] ?? row.state},
+        next:{text:draftAction ? nextAction + " " + draftAction.text : nextAction,
+          parts:draftAction ? [{text:nextAction},draftAction] : undefined},
+      },
+    };
+  });
   const counts = result.counts;
   const total = states.reduce((sum,[k]) => sum + (counts[k] ?? 0), 0);
   const url = (nextState: QueueState | null, nextPage = 0) => "/bookkeeping?" + new URLSearchParams({
@@ -66,21 +97,14 @@ export default async function BookkeepingPage({ searchParams }: {
         aria-current={state === key ? "page" : undefined} href={url(key)}>{label} ({counts[key] ?? 0})</Link>)}
     </nav>
     {!rows.length ? <p role="status">{total ? "No deliveries match this filter or page." : "No qualifying delivery imports for this date. Import coverage is unknown; this does not mean no deliveries arrived."}</p> :
-      <div className="overflow-x-auto"><table className="w-full text-left text-sm" aria-label="Delivery invoice inbox">
-        <thead><tr>{["Store / supplier", "Delivery", "Import source", "Invoice references", "State and next action"].map(h =>
-          <th scope="col" key={h} className="p-2">{h}</th>)}</tr></thead>
-        <tbody>{rows.map(row => <tr key={JSON.stringify([row.store_id,row.supplier_ref,row.delivery_ref])} className="border-t align-top">
-          <td className="p-2">{row.store}<br />Supplier {row.supplier_ref}</td>
-          <th scope="row" className="p-2">{row.delivery_ref}<br /><span className="font-normal">{row.day}</span></th>
-          <td className="p-2"><Link className="underline" href={"/deliveries/" + row.import_id}>{row.source_name}</Link><br />{row.observed_count} observed lines</td>
-          <td className="p-2">{row.invoices.map(inv => <div key={inv.reference}>{inv.id ?
-            <Link className="underline" href={"/invoices/" + inv.id + "?delivery=" + row.import_id}>{inv.reference}</Link> : inv.reference + " · not registered"}</div>)}
-            {row.missing_ref_count > 0 && <div>{row.missing_ref_count} lines without a reference</div>}</td>
-          <td className="p-2"><strong>{states.find(([key]) => key === row.state)?.[1]}</strong><br />{descriptions[row.state]}
-            {row.state !== "registered" && scanEnabled() && <div><Link className="underline"
-              href={"/deliveries/" + row.import_id + "/invoice-scan/" + row.source_row}>Open invoice drafts</Link></div>}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      <WorkbookGrid title="Delivery invoice inbox" canExport={false}
+        scopeLabel={`Server page ${page+1} · ${day} · ${selected?.name ?? "All permitted stores"}`}
+        columns={[
+          {key:"store",label:"Store"}, {key:"supplier",label:"Supplier ID"}, {key:"delivery",label:"Delivery"},
+          {key:"day",label:"Business date",kind:"date"}, {key:"source",label:"Import source"},
+          {key:"observed",label:"Observed lines",kind:"number"}, {key:"invoices",label:"Invoice references"},
+          {key:"state",label:"Registration state"}, {key:"next",label:"Next action"},
+        ]} rows={gridRows}/>}
     <nav aria-label="Queue pages" className="mt-4 flex gap-4">
       {page > 0 && <Link className="underline" href={url(state,page-1)}>Previous page</Link>}
       {result.rows.length > rows.length && page < 999 && <Link className="underline" href={url(state,page+1)}>Next page</Link>}
