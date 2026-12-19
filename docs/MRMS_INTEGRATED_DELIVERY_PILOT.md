@@ -16,3 +16,11 @@ On an isolated database, apply the existing MRMS identity, store authorization, 
 Local release gate: build the app and run the HTTP integration tests for the latest-barcode report, PDF attachment, and order-evidence comparison. Use the existing office Inspect and Status tooling to obtain the approved live inventory independently. An office cutover script must be based on Ajithan's supplied script and verified Ubuntu service, database, backups, Nginx routing and worker ownership. This branch is not a one-command office installer. Do not point tests or fixtures at production.
 
 For the eventual release checkout, run `bash deploy/check-mrms-pilot-checkout.sh <checkout> <approved-release-sha>` as a read-only commit and runtime check. A pass only validates the checkout; it does not verify the office service or permissions.
+
+## Confirmed order XLSX intake
+
+Apply the additive `2026-12-19-mrms-order-workbooks.sql` after the order-evidence migration before enabling this feature. From **Compare confirmed order prices**, upload one authorized, supplier-confirmed workbook with a worksheet named `Confirmed Order` and the following columns in order:
+
+`Store code | Supplier ID | Order reference | Expected delivery | ItemCode | Ordered units | Agreed net unit cost`
+
+Use the exact MRMS store code and supplier ID from the invoice, and text identifiers to preserve zeros. Preview is read-only. After explicit review of the same net GBP unit basis, Save re-parses the same file, validates its fingerprint and stores the original with a new snapshot. An exact duplicate for that invoice/receipt is rejected and older snapshots are preserved. Users with the applicable store export permission can download the original. The manual text option remains. This pilot does not assume arbitrary supplier workbooks or the current Order Sheet export already follow this template.

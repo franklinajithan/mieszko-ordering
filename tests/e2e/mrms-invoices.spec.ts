@@ -192,4 +192,38 @@ test("compares confirmed order prices without booking or leaking store data", as
       (SELECT review_version FROM mrms_invoice.invoices WHERE id=${invoice.id}) AS review_version
   `;
   expect(proof).toEqual({ snapshots: 1, review_version: 0 });
+  async function confirmedWorkbook(store: string) {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet("Confirmed Order");
+    sheet.addRow(["Store code", "Supplier ID", "Order reference", "Expected delivery", "ItemCode", "Ordered units", "Agreed net unit cost"]);
+    sheet.addRow([store, "004", "WORKBOOK-PO-42", "2026-12-19", "000123", "10", "7.25"]);
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+  const [store] = await sql`SELECT code FROM public.stores WHERE id=1`;
+  const workbook = await confirmedWorkbook(store.code);
+  const endpoint = `/api/invoices/${invoice.id}/order-workbook?delivery=${delivery.id}`;
+  const upload = (token: string, bytes: Buffer, more: Record<string, string>) => request.post(endpoint, {
+    headers: headers(token), multipart: { ...more, workbook: { name: "confirmed.xlsx", mimeType, buffer: bytes } },
+  });
+  expect((await upload(foreign.token, workbook, {action:"preview"})).status()).toBe(403);
+  expect((await upload(office.token, await confirmedWorkbook("WRONG"), {action:"preview"})).status()).toBe(400);
+  const preview = await upload(office.token, workbook, {action:"preview"});
+  expect(preview.status()).toBe(200);
+  const parsed = await preview.json();
+  expect(parsed.lines[0]).toEqual({itemCode:"000123",quantity:"10",netUnitCost:"7.25"});
+  const [beforeSave] = await sql`SELECT count(*)::int AS count, max(id)::text AS id FROM mrms_invoice.order_evidence WHERE invoice_id=${invoice.id}`;
+  expect(beforeSave.count).toBe(1);
+  expect((await upload(office.token, workbook, {action:"save", basis:"confirmed", version: beforeSave.id, sha:"wrong"})).status()).toBe(400);
+  const bits = {action:"save", basis:"confirmed", version: beforeSave.id, sha:parsed.sha};
+  expect((await upload(office.token, workbook, bits)).status()).toBe(200);
+  expect((await upload(office.token, workbook, bits)).status()).toBe(409);
+  const [afterSave] = await sql`SELECT count(*)::int AS count, max(id)::text AS id FROM mrms_invoice.order_evidence WHERE invoice_id=${invoice.id}`;
+  expect(afterSave.count).toBe(2);
+  const originalPath = endpoint + "&original=" + afterSave.id;
+  const original = await request.get(originalPath, {headers:headers(office.token)});
+  expect(await original.body()).toEqual(workbook);
+  expect((await request.get(originalPath, {headers:headers(foreign.token)})).status()).toBe(404);
+  const refreshed = await request.get(review, {headers:headers(office.token)});
+  expect(await refreshed.text()).toContain(">7.50<");
+
 });

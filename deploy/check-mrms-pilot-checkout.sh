@@ -13,6 +13,7 @@ actual=$(git -C "$checkout" rev-parse --verify HEAD)
 for path in package-lock.json \
   migrations/manual/2026-12-19-mrms-invoice-scans.sql \
   migrations/manual/2026-12-19-mrms-order-invoice-evidence.sql \
+  migrations/manual/2026-12-19-mrms-order-workbooks.sql \
   'src/app/invoices/[id]/order-check/page.tsx'; do
   git -C "$checkout" cat-file -e "$expected:$path" ||
     { printf 'Expected release file is missing: %s\n' "$path" >&2; exit 1; }

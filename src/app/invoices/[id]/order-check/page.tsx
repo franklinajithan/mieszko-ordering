@@ -9,6 +9,8 @@ import { invoiceComparison } from "@/lib/invoices/register";
 import { latestOrderEvidence, orderEvidenceEnabled, orderEvidenceScope } from "@/lib/invoices/order-evidence";
 import { orderVariance } from "@/lib/invoices/order-evidence-input";
 
+import { OrderWorkbookUpload } from "@/components/invoices/order-workbook-upload";
+
 export default async function OrderCheckPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ delivery?: string; after?: string; result?: string }>;
 }) {
@@ -65,6 +67,8 @@ export default async function OrderCheckPage({ params, searchParams }: {
       {!rows.length && <p>No invoice or receipt lines to display.</p>}
     </div>
     {comparison.rows.length > rows.length && <Link className="underline" href={"?"+new URLSearchParams({delivery, after:rows.at(-1)!.code})}>More comparable lines</Link>}
+    {scope.can_export && usable && snapshot.source_file_name && <a className="underline" href={`/api/invoices/${id}/order-workbook?delivery=${delivery}&original=${snapshot.id}`}>Download original confirmed workbook</a>}
+    {scope.can_record && <OrderWorkbookUpload endpoint={`/api/invoices/${id}/order-workbook?delivery=${delivery}`} version={snapshot?.id ?? ""} />}
     {scope.can_record && <details className="mt-5 rounded border p-4">
       <summary className="cursor-pointer font-semibold">{snapshot ? "Record a revised confirmed order snapshot" : "Record confirmed order prices"}</summary>
       <form action={"/api/invoices/" + id + "/order-evidence"} method="post" className="mt-4 grid max-w-xl gap-2">

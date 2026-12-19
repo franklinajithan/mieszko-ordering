@@ -10,8 +10,9 @@ export function orderEvidenceEnabled() {
 
 function allowedEvidence(digest: string, invoice: string, delivery: string) {
   return sql`
-    SELECT i.id AS invoice_id, d.id AS delivery_id, s.name AS store, i.invoice_ref, i.supplier_ref,
-      mrms_identity.store_session_allows(${digest}, 'invoice', 'create', i.store_id) AS can_record
+    SELECT i.id AS invoice_id, d.id AS delivery_id, s.name AS store, s.code AS store_code, i.invoice_ref, i.supplier_ref,
+      mrms_identity.store_session_allows(${digest}, 'invoice', 'create', i.store_id) AS can_record,
+      mrms_identity.store_session_allows(${digest}, 'invoice', 'export', i.store_id) AS can_export
     FROM mrms_invoice.invoices i
     JOIN mrms_delivery.imports d ON d.id = ${delivery} AND d.store_id = i.store_id
     JOIN public.stores s ON s.id = i.store_id
@@ -22,7 +23,7 @@ function allowedEvidence(digest: string, invoice: string, delivery: string) {
         AND o.supplier_ref = i.supplier_ref AND o.normalised_values->>'invoiceNumber' = i.invoice_ref)
   `;
 }
-type EvidenceScope = { invoice_id: string; delivery_id: string; store: string; invoice_ref: string; supplier_ref: string; can_record: boolean };
+type EvidenceScope = { invoice_id: string; delivery_id: string; store: string; store_code: string; invoice_ref: string; supplier_ref: string; can_record: boolean; can_export: boolean };
 
 export async function orderEvidenceScope(digest: string, invoice: string, delivery: string) {
   const [scope] = await getDb().execute<EvidenceScope>(allowedEvidence(digest, invoice, delivery));
@@ -31,12 +32,20 @@ export async function orderEvidenceScope(digest: string, invoice: string, delive
 
 export async function recordOrderEvidence(digest: string, invoice: string, delivery: string, input: {
   orderRef: string; expectedDate: string; source: string; lines: OrderEvidenceLine[]; expectedVersion: string | null;
+  file?: { name: string; sha: string; bytes: Buffer };
 }) {
   // Serialise record/retry across all sessions writing this invoice's evidence.
   return getDb().transaction(async tx => {
     const [scope] = await tx.execute<EvidenceScope>(allowedEvidence(digest, invoice, delivery));
     if (!scope?.can_record) return "forbidden";
     await tx.execute(sql`SELECT id FROM mrms_invoice.invoices WHERE id = ${invoice} FOR UPDATE`);
+    if (input.file) {
+      const [existing] = await tx.execute<{ id: string }>(sql`
+        SELECT id FROM mrms_invoice.order_evidence WHERE invoice_id = ${invoice}
+          AND delivery_import_id = ${delivery} AND source_file_sha256 = ${input.file.sha}
+      `);
+      if (existing) return "duplicate";
+    }
     const [row] = await tx.execute<{ id: string }>(sql`
       SELECT id FROM mrms_invoice.order_evidence WHERE invoice_id = ${invoice} ORDER BY id DESC LIMIT 1
     `);
@@ -44,9 +53,9 @@ export async function recordOrderEvidence(digest: string, invoice: string, deliv
     const [saved] = await tx.execute<{ id: string }>(sql`
       WITH permitted AS (${allowedEvidence(digest, invoice, delivery)})
       INSERT INTO mrms_invoice.order_evidence
-        (invoice_id, delivery_import_id, recorded_by, order_ref, expected_date, source_ref, lines)
+        (invoice_id, delivery_import_id, recorded_by, order_ref, expected_date, source_ref, lines, source_file_name, source_file_sha256, source_file)
       SELECT p.invoice_id, p.delivery_id, s.user_id, ${input.orderRef}, ${input.expectedDate}::date,
-        ${input.source}, ${JSON.stringify(input.lines)}::jsonb
+        ${input.source}, ${JSON.stringify(input.lines)}::jsonb, ${input.file?.name ?? null}, ${input.file?.sha ?? null}, ${input.file?.bytes ?? null}
       FROM permitted p JOIN mrms_identity.sessions s ON s.token_digest = ${digest}
       WHERE p.can_record RETURNING id
     `);
@@ -56,13 +65,23 @@ export async function recordOrderEvidence(digest: string, invoice: string, deliv
 
 export async function latestOrderEvidence(digest: string, invoice: string, delivery: string) {
   const [row] = await getDb().execute<{
-    id: string; delivery_import_id: string; order_ref: string; expected_day: string; source_ref: string; lines: OrderEvidenceLine[];
+    id: string; delivery_import_id: string; order_ref: string; expected_day: string; source_ref: string; source_file_name: string | null; lines: OrderEvidenceLine[];
   }>(sql`
     WITH permitted AS (${allowedEvidence(digest, invoice, delivery)})
     SELECT e.id, e.delivery_import_id, e.order_ref, to_char(e.expected_date,'YYYY-MM-DD') AS expected_day,
-      e.source_ref, e.lines
+      e.source_ref, e.source_file_name, e.lines
     FROM permitted p JOIN mrms_invoice.order_evidence e ON e.invoice_id = p.invoice_id
     ORDER BY e.id DESC LIMIT 1
   `);
   return row;
+}
+
+export async function originalOrderEvidence(digest: string, invoice: string, delivery: string, evidence: string) {
+  const [result] = await getDb().execute<{ source_file_name: string; source_file: Buffer }>(sql`
+    WITH permitted AS (${allowedEvidence(digest, invoice, delivery)})
+    SELECT e.source_file_name, e.source_file
+    FROM permitted p JOIN mrms_invoice.order_evidence e ON e.invoice_id = p.invoice_id AND e.delivery_import_id = p.delivery_id
+    WHERE p.can_export AND e.id = ${evidence} AND e.source_file IS NOT NULL
+  `);
+  return result;
 }
