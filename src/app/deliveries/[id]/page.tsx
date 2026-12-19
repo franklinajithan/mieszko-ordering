@@ -6,6 +6,8 @@ import { userId } from "@/lib/auth/admin-form";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { deliveryImportDetails, deliveryImportsEnabled } from "@/lib/deliveries/imports";
 
+import { scanEnabled } from "@/lib/invoices/delivery-scans";
+
 export default async function DeliveryImportPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ after?: string }>;
@@ -22,6 +24,7 @@ export default async function DeliveryImportPage({ params, searchParams }: {
   const detail = await deliveryImportDetails(digest, id, rowCursor);
   if (!detail) notFound();
   const rows = detail.rows.slice(0, 30);
+  const showScans = scanEnabled() && detail.can_view_invoices;
 
   return (
     <main className="mx-auto max-w-5xl px-4 py-8">
@@ -35,7 +38,7 @@ export default async function DeliveryImportPage({ params, searchParams }: {
         <div className="mt-5 overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead><tr className="border-b">
-              {["Source row", "Delivery", "Business date", "Supplier", "Product", "Barcode", "Delivered"].map(label =>
+              {["Source row", "Delivery", "Business date", "Supplier", "Product", "Barcode", "Delivered", ...(showScans ? ["Invoice"] : [])].map(label =>
                 <th className="p-2" key={label}>{label}</th>)}
             </tr></thead>
             <tbody>{rows.map(row => <tr key={row.row} className="border-b">
@@ -43,6 +46,8 @@ export default async function DeliveryImportPage({ params, searchParams }: {
               <td className="p-2">{row.day}</td><td className="p-2">{row.supplier}</td>
               <td className="p-2">{row.product ?? row.code ?? "—"}</td>
               <td className="p-2">{row.barcode ?? "—"}</td><td className="p-2">{row.quantity}</td>
+              {showScans && <td className="p-2"><Link className="underline"
+                href={`/deliveries/${id}/invoice-scan/${row.row}`}>Invoice drafts</Link></td>}
             </tr>)}</tbody>
           </table>
         </div>}

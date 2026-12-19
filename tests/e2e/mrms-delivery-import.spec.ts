@@ -209,3 +209,42 @@ test("flags delivery anomalies and records authorised review decisions once", as
     { revision: 3, new_status: "resolved" },
   ]);
 });
+
+test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross-store access", async ({ request }) => {
+  const office = await fixtureSession("scan.office.fixture", 1, "office_manager");
+  const foreign = await fixtureSession("scan.foreign.fixture", 2, "office_manager");
+  const bytes = await workbook("Hounslow", "scan-delivery", "0004", "2026-12-18");
+  const uploaded = await request.post("/api/delivery-imports", {
+    headers: { origin, cookie: `mrms-local-session=${office}` }, multipart: multipart(bytes, 1),
+  });
+  expect(uploaded.ok()).toBe(true);
+  const [entry] = await sql`SELECT import_id, source_row FROM mrms_delivery.observations WHERE delivery_ref='scan-delivery'`;
+  expect(entry).toBeTruthy();
+  const endpoint = `/api/delivery-imports/${entry.import_id}/invoice-scan/${entry.source_row}`;
+  const multipartPdf = { invoice: { name: "fixture-scan.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n% Synthetic fixture") } };
+  const submit = (token: string) => request.post(endpoint, { maxRedirects: 0,
+    headers: { origin, cookie: `mrms-local-session=${token}` }, multipart: multipartPdf });
+  const first = await submit(office);
+  expect(first.status()).toBe(303);
+  const location = first.headers().location;
+  expect(location).toContain("?scan=");
+  const review = await request.get(location, { headers: { cookie: `mrms-local-session=${office}` } });
+  expect(review.status()).toBe(200);
+  expect(await review.text()).toContain("Saved · not scanned");
+  const original = await request.get(endpoint + "?original=" + new URL(location).searchParams.get("scan"), {
+    headers: { cookie: `mrms-local-session=${office}` },
+  });
+  expect(original.status()).toBe(200);
+  expect(original.headers()["content-disposition"]).toContain("attachment");
+  expect(await original.body()).toEqual(multipartPdf.invoice.buffer);
+  const repeat = await submit(office);
+  expect(repeat.headers().location).toContain("error=duplicate");
+  const blocked = await submit(foreign);
+  expect(blocked.status()).toBe(403);
+  const deniedReview = await request.get(location, { headers: { cookie: `mrms-local-session=${foreign}` } });
+  expect(deniedReview.status()).toBe(404);
+  const [draft] = await sql`SELECT count(*)::int AS count FROM mrms_invoice.delivery_scans WHERE import_id=${entry.import_id}`;
+  expect(draft.count).toBe(1);
+  const [posted] = await sql`SELECT count(*)::int AS count FROM mrms_invoice.invoices WHERE invoice_ref='fixture-scan'`;
+  expect(posted.count).toBe(0);
+});

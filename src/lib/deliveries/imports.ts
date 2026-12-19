@@ -72,10 +72,11 @@ type Observation = {
 
 export async function deliveryImportDetails(digest: string, id: string, after: number) {
   const [detail] = await getDb().execute<{
-    name: string; store: string; count: number; can_export: boolean; rows: Observation[];
+    name: string; store: string; count: number; can_export: boolean; can_view_invoices: boolean; rows: Observation[];
   }>(sql`
     SELECT i.original_name AS name, s.name AS store, i.row_count AS count,
-      mrms_identity.store_session_allows(${digest}, 'delivery', 'export', i.store_id) AS can_export, page.rows
+      mrms_identity.store_session_allows(${digest}, 'delivery', 'export', i.store_id) AS can_export,
+      mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id) AS can_view_invoices, page.rows
     FROM mrms_delivery.imports i JOIN public.stores s ON s.id = i.store_id
     CROSS JOIN LATERAL (
       SELECT COALESCE(jsonb_agg(to_jsonb(row_data) ORDER BY row_data.row), '[]'::jsonb) AS rows
