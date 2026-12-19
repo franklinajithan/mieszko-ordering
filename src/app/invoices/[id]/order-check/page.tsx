@@ -6,13 +6,14 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { invoiceComparison } from "@/lib/invoices/register";
-import { latestOrderEvidence, orderEvidenceEnabled, orderEvidenceScope } from "@/lib/invoices/order-evidence";
+import { latestOrderEvidence, orderEvidenceEnabled, orderEvidenceScope, splitOrderReceiptOptions, splitOrderReceiptRows } from "@/lib/invoices/order-evidence";
+import {openOrderBalance} from "@/lib/invoices/open-order-balance";
 import { orderVariance } from "@/lib/invoices/order-evidence-input";
 
 import { OrderWorkbookUpload } from "@/components/invoices/order-workbook-upload";
 
 export default async function OrderCheckPage({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ delivery?: string; after?: string; result?: string }>;
+  params: Promise<{ id: string }>; searchParams: Promise<{ delivery?: string; after?: string; result?: string; receipt?:string|string[]; receiptBasis?:string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !orderEvidenceEnabled()) notFound();
@@ -33,6 +34,14 @@ export default async function OrderCheckPage({ params, searchParams }: {
   ]);
   if (!comparison) notFound();
   const usable = snapshot && String(snapshot.delivery_import_id) === delivery;
+  const options=usable?await splitOrderReceiptOptions(digest,id):[];
+  const choices=options.some(o=>o.id===delivery)?options:[{id:delivery,name:"Current receipt import"},...options];
+  const requested=Array.isArray(query.receipt)?query.receipt:typeof query.receipt==="string"?[query.receipt]:[];
+  const selected=[...new Set(requested.length?requested:[delivery])];
+  const selectionOkay=selected.length<=8&&selected.every(ref=>choices.some(o=>o.id===ref));
+  const receiptLines=usable&&selectionOkay&&query.receiptBasis==="confirmed"?await splitOrderReceiptRows(digest,id,selected):[];
+  const validRows=receiptLines.length<=5000&&selected.every(ref=>receiptLines.some(line=>line.import_id===ref));
+  const balance=usable&&selectionOkay&&validRows?openOrderBalance(snapshot.lines,receiptLines,query.receiptBasis==="confirmed"):null;
   const quotes = new Map((usable ? snapshot.lines : []).map(line => [line.itemCode, line]));
   const rows = comparison.rows.slice(0, 50);
   const status = query.result === "saved" ? "Order evidence snapshot saved."
@@ -67,6 +76,30 @@ export default async function OrderCheckPage({ params, searchParams }: {
       {!rows.length && <p>No invoice or receipt lines to display.</p>}
     </div>
     {comparison.rows.length > rows.length && <Link className="underline" href={"?"+new URLSearchParams({delivery, after:rows.at(-1)!.code})}>More comparable lines</Link>}
+    {usable&&<section aria-labelledby="open-order-title" className="mb-5 rounded border p-4">
+      <h2 id="open-order-title" className="text-lg font-semibold">Open order balance · review only</h2>
+      <p className="my-2 text-sm">Compare up to eight imports with the same supplier and invoice references. Confirm the quantity basis on all documents. This does not create a shortage, backorder or stock adjustment.</p>
+      <form method="get" className="my-3 grid gap-2">
+        <input type="hidden" name="delivery" value={delivery}/>
+        <fieldset className="grid max-h-52 gap-1 overflow-auto rounded border p-3">
+          <legend className="font-medium">Receipt imports, newest first</legend>
+          {choices.map(o=><label key={o.id}><input type="checkbox" name="receipt" value={o.id} defaultChecked={selected.includes(o.id)}/> Import {o.id} · {o.name}</label>)}
+        </fieldset>
+        <label><input type="checkbox" name="receiptBasis" value="confirmed" defaultChecked={query.receiptBasis==="confirmed"} required/> I checked that all documents use the same buying units and these are separate receipts, not replacement exports.</label>
+        <button className="w-fit rounded border px-3 py-2">Preview open balance</button>
+      </form>
+      {!selectionOkay&&<p role="alert">Choose up to eight available receipt imports for this invoice.</p>}
+      {selectionOkay&&query.receiptBasis==="confirmed"&&!validRows&&<p role="alert">Receipt evidence is unavailable or the selection is too large. No balance was calculated.</p>}
+      {balance?.state==="overlap"&&<p role="alert">Selected imports share a delivery reference. Choose the verified version to avoid counting it twice.</p>}
+      {balance?.state==="ready"&&<><p className="my-2 text-sm">A dash means no comparable quantity. Unaccounted units are not proof that they are still due.</p>
+        {balance.unkeyed&&<p role="status">Some receipt lines have no ItemCode and need review.</p>}
+        <div className="overflow-x-auto"><table aria-label="Open order balance" className="w-full whitespace-nowrap text-left text-sm">
+          <thead><tr>{["ItemCode","Ordered","Receipt units","Unaccounted units","Above order"].map(x=><th key={x} scope="col" className="p-2">{x}</th>)}</tr></thead>
+          <tbody>{balance.rows.map(r=><tr key={r.itemCode} className="border-t"><th scope="row" className="p-2">{r.itemCode}</th>
+            {[r.ordered,r.received,r.remaining,r.excess].map((v,i)=><td key={i} className="p-2">{v??"—"}</td>)}</tr>)}</tbody>
+        </table></div>
+      </>}
+    </section>}
     {scope.can_export && usable && snapshot.source_file_name && <a className="underline" href={`/api/invoices/${id}/order-workbook?delivery=${delivery}&original=${snapshot.id}`}>Download original confirmed workbook</a>}
     {scope.can_record && <OrderWorkbookUpload endpoint={`/api/invoices/${id}/order-workbook?delivery=${delivery}`} version={snapshot?.id ?? ""} />}
     {scope.can_record && <details className="mt-5 rounded border p-4">

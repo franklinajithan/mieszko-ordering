@@ -6,7 +6,7 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 import { readWorkbookForm } from "@/lib/http/workbook-form";
-import { claimTextLines, receivingIssueHeader, receivingIssuePhoto, receivingIssuesEnabled, reasons, saveReceivingClaimDraft, saveReceivingIssue, type IssueReason } from "@/lib/invoices/receiving-issues";
+import { claimTextLines, receivingIssueHeader, receivingIssuePhoto, receivingIssuesEnabled, reasons, recordClaimDispatch, saveReceivingClaimDraft, saveReceivingIssue, type IssueReason } from "@/lib/invoices/receiving-issues";
 import { scanMime } from "@/lib/invoices/scan-extraction";
 import { saveReceiptConfirmation } from "@/lib/invoices/receipt-confirmations";
 const headers={"Cache-Control":"private, no-store"};
@@ -37,6 +37,22 @@ export const POST=guardApi(async(request:Request,{params}:Params)=>{
       if(result==="saved") return json(201,{saved:true,posted:false});
       if(result==="forbidden") return json(403,{error:"That invoice line is not available."});
       return json(409,{error:result==="duplicate"?"This count confirmation is already saved.":"Confirm a whole pack count, or select net kilograms."});
+    }
+    if(value("action")==="dispatch-evidence"){
+      const issue=userId(value("issue")),version=value("version"),sentDate=value("sentDate"),sourceReference=value("sourceReference");
+      const date=new Date(sentDate+"T00:00:00Z");
+      if(!issue||!/^[1-9]\d{0,8}$/.test(version)||!/^\d{4}-\d{2}-\d{2}$/.test(sentDate)||
+        sentDate.startsWith("0000")||!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==sentDate||!sourceReference||
+        sourceReference.length>160||/[\p{Cc}\p{Zl}\p{Zp}]/u.test(sourceReference)||
+        value("verified")!=="yes"||f.getAll("photos").length){
+        return json(400,{error:"Enter the sent date and message reference, and confirm the Sent folder check."});
+      }
+      const result=await recordClaimDispatch(auth.digest,id,{issue,version:Number(version),sentDate,sourceReference});
+      if(result==="saved"||result==="unchanged") return json(result==="saved"?201:200,{saved:true,status:"recorded_external_send",mailSent:false});
+      if(result==="forbidden") return json(403,{error:"That claim is not available for office approval."});
+      return json(409,{error:result==="stale"?"The count or draft changed. Refresh and review before recording evidence.":
+        result==="date"?"The sent date must fall between the invoice date and today.":
+        "Different send evidence is already recorded for this version. Do not resend; raise the difference for review."});
     }
     if (value("action")==="draft") {
       if (request.headers.get("content-type")?.startsWith("multipart/form-data") !== true || f.getAll("photos").length) {
@@ -94,7 +110,7 @@ export const GET=guardApi(async(request:Request,{params}:Params)=>{
     const invoice=auth&&await receivingIssueHeader(auth.digest,id);
     if(!auth||!invoice?.can_export) return json(404,{error:"Invoice unavailable."});
     const claims=await claimTextLines(auth.digest,id);
-    if(!claims.length||claims.length>500) return json(409,{error:"Prepare the confirmed claim lines before downloading the draft."});
+    if(!claims.length||claims.length>500) return json(409,{error:"No draft lines without a send record are available to download."});
     if(claims.some(c=>c.count_changed)) return json(409,{error:"A physical count changed since a draft was saved. Review the drafts before use."});
     const line=(value:string)=>value.replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu," ").trim();
     const plain=[

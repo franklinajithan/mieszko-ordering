@@ -33,6 +33,7 @@ migrations=(
   2026-12-19-mrms-payment-book-imports.sql
   2026-12-19-mrms-receiving-issues.sql
   2026-12-19-mrms-claim-drafts.sql
+  2026-12-19-mrms-claim-dispatch-evidence.sql
   2026-12-19-mrms-settlement-review.sql
 )
 if [[ "$(git -C "$checkout" cat-file -t "$release:migrations/manual/2026-12-19-mrms-delivery-document-kinds.sql" 2>/dev/null || true)" == blob ]]; then

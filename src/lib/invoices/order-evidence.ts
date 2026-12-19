@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import type { OrderEvidenceLine } from "./order-evidence-input";
+import type { ReceiptBalanceLine } from "./open-order-balance";
 import { invoicesEnabled } from "./register";
 
 export function orderEvidenceEnabled() {
@@ -84,4 +85,34 @@ export async function originalOrderEvidence(digest: string, invoice: string, del
     WHERE p.can_export AND e.id = ${evidence} AND e.source_file IS NOT NULL
   `);
   return result;
+}
+
+export function splitOrderReceiptOptions(digest:string,invoice:string){
+  return getDb().execute<{id:string;name:string}>(sql`
+    SELECT d.id::text,d.original_name AS name FROM mrms_invoice.invoices i
+    JOIN mrms_delivery.imports d ON d.store_id=i.store_id
+    WHERE i.id=${invoice}
+      AND mrms_identity.store_session_allows(${digest},'invoice','view',i.store_id)
+      AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)
+      AND EXISTS(SELECT 1 FROM mrms_delivery.observations o WHERE o.import_id=d.id
+        AND o.supplier_ref=i.supplier_ref AND o.normalised_values->>'invoiceNumber'=i.invoice_ref)
+    ORDER BY d.id DESC LIMIT 30`);
+}
+
+export function splitOrderReceiptRows(digest:string,invoice:string,imports:string[]){
+  if(imports.length<1||imports.length>8)return Promise.resolve([] as ReceiptBalanceLine[]);
+  const ids=sql.join(imports.map(id=>sql`${id}::bigint`),sql`, `);
+  return getDb().execute<ReceiptBalanceLine>(sql`
+    SELECT d.id::text AS import_id,o.delivery_ref,o.business_date::text AS business_day,
+      NULLIF(o.normalised_values->>'itemCode','') AS item_code,
+      CASE WHEN bool_or(o.delivered_quantity<0 OR o.delivered_quantity IS NULL) THEN 'invalid'
+        ELSE trim_scale(sum(o.delivered_quantity))::text END AS quantity
+    FROM mrms_invoice.invoices i JOIN mrms_delivery.imports d ON d.store_id=i.store_id AND d.id IN (${ids})
+    JOIN mrms_delivery.observations o ON o.import_id=d.id AND o.supplier_ref=i.supplier_ref
+      AND o.normalised_values->>'invoiceNumber'=i.invoice_ref
+    WHERE i.id=${invoice}
+      AND mrms_identity.store_session_allows(${digest},'invoice','view',i.store_id)
+      AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)
+    GROUP BY d.id,o.delivery_ref,o.business_date,NULLIF(o.normalised_values->>'itemCode','')
+    ORDER BY d.id,o.delivery_ref,o.business_date,item_code LIMIT 5001`);
 }

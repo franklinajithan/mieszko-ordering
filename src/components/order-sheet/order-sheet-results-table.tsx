@@ -1,5 +1,6 @@
 "use client";
 
+import {wholeCaseEstimate} from "./seasonal-planning";
 import { useDeferredValue, useMemo, useState } from "react";
 import {useGridWindow,ORDER_GRID_ROW_HEIGHT} from "./hooks/use-grid-window";
 import {useTablePreferences} from "./hooks/use-table-preferences";
@@ -149,6 +150,7 @@ export function OrderSheetResultsTable({
             <div className="mt-3 overflow-auto rounded border"><table className="w-full min-w-[550px] text-left [&_th]:border [&_th]:p-2 [&_td]:border [&_td]:p-2"><caption className="text-left font-medium">Comparison period movement totals</caption><thead><tr>{['Dates','Normal sales','RTC','Wastage'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{comparisonPeriods.map((period,index)=><tr key={period.periodKey}><td>{period.startDate} to {period.endDate}</td><td>{item.periodSales[index]??'Not recorded'}</td><td>{includeRtc?(item.periodRtc?.[index]??'Recalculate to show totals'):'Excluded'}</td><td>{includeWastage?(item.periodWastage?.[index]??'Recalculate to show totals'):'Excluded'}</td></tr>)}</tbody></table></div>
             <p className="mt-2 text-xs text-zinc-600">Each column totals transactions within its inclusive comparison dates. Forecast RTC uses the selected sales method; forecast Wastage uses the average across comparison periods. Gaps between periods are excluded.</p>
             {item.stockStages?.length?<div className="mt-3 overflow-auto"><table className="min-w-full text-xs"><caption className="text-left font-medium">Saved stock movement timeline</caption><thead><tr>{['Stage / date','Stock before','Forecast','Shortage','Delivery added','Stock after'].map(h=><th key={h} className="p-2 text-left">{h}</th>)}</tr></thead><tbody>{item.stockStages.map((stage,index)=><tr key={index}><td className="p-2">{stage.stage} · {stage.eventDate}</td>{[stage.stockBefore,stage.forecastSales,stage.shortage,stage.deliveryAdded,stage.stockAfter].map((value,index)=><td key={index} className="p-2 text-right tabular-nums">{formatDecimal(value,4)}</td>)}</tr>)}</tbody></table></div>:null}
+            <WholeCasePreview key={item.orderItemId} item={item}/>
             <p className="mt-3 font-medium">Supplier price comparison</p>
             <div className="mt-2 overflow-auto rounded border"><table className="w-full min-w-[650px] border-collapse text-left text-sm [&_th]:border [&_th]:p-2 [&_td]:border [&_td]:p-2"><thead className="bg-zinc-50"><tr>{['Supplier','Supplier code','Net unit price','Case size','Status'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{item.supplierQuotes.map(quote=><tr key={quote.supplierId} className={quote.isCheapest?'bg-emerald-50':''}><td>{quote.supplierName}</td><td>{quote.supplierProductCode??'Unmapped'}</td><td className="text-right tabular-nums">{quote.netPrice?`£${formatDecimal(quote.netPrice,4)}`:'Unavailable'}</td><td>{quote.caseSize??'Not supplied'}</td><td>{quote.isCheapest?'Cheapest valid price':quote.failureReason??quote.priceValidationStatus}</td></tr>)}{!item.supplierQuotes.length&&<tr><td colSpan={5}>No supplier quotations available.</td></tr>}</tbody></table></div>
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -327,4 +329,17 @@ function supplierColour(code:string){
 function SupplierQuoteCell({quote,colour}:{quote?:OrderItemSupplierQuote;colour:string}){
  if(!quote?.supplierProductCode&&!quote?.netPrice&&!quote?.caseSize)return <span className="text-zinc-400">—</span>;
  return <div className="space-y-0.5"><p className={`whitespace-nowrap text-base font-semibold tabular-nums ${colour}`}>{quote.netPrice?`£${formatDecimal(quote.netPrice,4)}`:'Needs price'}</p><p className="max-w-32 truncate font-mono text-xs text-zinc-600" title={quote.supplierProductCode??undefined}>{quote.supplierProductCode??'Unmapped'}</p>{quote.caseSize&&<p className="text-[10px] text-zinc-500">Case {quote.caseSize}</p>}</div>;
+}
+
+function WholeCasePreview({item}:{item:OrderSheetItem}){
+  const [confirmed,setConfirmed]=useState(false);
+  const best=confirmed?wholeCaseEstimate(item.supplierQuotes,item.orderQty):null;
+  return <div className="mt-3 rounded border border-emerald-200 bg-emerald-50/40 p-3">
+    <p className="font-medium">Whole-case purchase estimate</p>
+    <label className="mt-1 flex items-start gap-2"><input className="mt-1" type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>
+      I verified that order quantity, net unit price and case size all use the same individual buying unit.</label>
+    {confirmed&&(best?<p className="mt-2"><strong>{best.quote.supplierName}</strong> · {best.cases.toFixed()} cases × {best.pack} · {best.units.toFixed()} units · {best.excess.toFixed()} extra · £{best.cost.toFixed(2)} net</p>:
+      <p className="mt-2">No usable quote with an explicit whole-number case size and positive order quantity.</p>)}
+    <p className="mt-1 text-xs text-zinc-600">Advisory only. Excludes VAT, availability, delivery charges and order minimums. Does not change the draft or supplier-order exports.</p>
+  </div>;
 }

@@ -44,3 +44,12 @@ Use the authorized workbook and stable sheet IDs when adding a read-only source 
 - The Documents page keeps invoice originals and other supporting documents scoped to the receipt; only supplier invoices can use extraction when separately enabled. Exact register evidence links are not booking proof.
 - Verify using `bash deploy/test-mrms-bookkeeping-workmode.sh` in a clean development checkout with Node 22 or newer. Default mode runs a production build and authenticated synthetic HTTP tests; `--browser` also runs browser cases when Playwright Chromium is available. Neither mode uses office credentials.
 - See the [office release runbook](MRMS_BOOKKEEPING_OFFICE_RELEASE.md). Office activation still requires the actual dedicated unit, matching database connection, site TLS and an approved smoke verifier. Live Payment Book/MSP write-back, source-image fetching, bank import and the beyond-tolerance claim rule are not included in this qualification.
+
+### Same-day bookkeeping and ordering development pass
+
+- A reviewer can record a sent date and external message reference for a specific current claim draft. Recorded versions are excluded from unsent exports; MRMS never sends the email or verifies a mailbox on its own.
+- Settlement accepts a prepared three-column GBP evidence CSV for local preview. No whole bank statement is uploaded. Choosing a line only fills the evidence fields; store-scoped approval, exact references and allocation caps still apply.
+- Seasonal setup records the exact historical range, starts future coverage at the selected delivery date, requires departments, and turns on Book Stock in the existing draft generator. It does not leave out existing stock/source preflight checks.
+- Whole-case estimates compare total net cost after rounding to the supplier's case size, using valid mapped quotes only, after the reviewer confirms an identical buying basis. They do not silently change existing supplier exports or optimize charges/minimums that have not been verified.
+- Open-balance preview compares a confirmed order snapshot with explicitly selected receipt imports carrying the same invoice and supplier. Overlapping delivery references are blocked. Unknown quantities stay unknown, not zero. This does not automatically infer a backorder or combine receipts from different invoices.
+- Office activation, live supplier quotes, live Payment Book/MSP updates, bank feeds, and unresolved claim-weight policy still need their separate verified sources and approvals. Promotion was not changed.

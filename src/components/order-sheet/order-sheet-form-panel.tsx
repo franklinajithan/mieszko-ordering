@@ -1,6 +1,7 @@
 "use client";
 
 import type { Dispatch, SetStateAction } from "react";
+import {SeasonalPlanPanel} from "./seasonal-plan-panel";
 import { Button } from "@/components/ui/button";
 import { DateField } from "@/components/ui/date-field";
 import { Textarea } from "@/components/ui/input";
@@ -119,6 +120,8 @@ export function OrderSheetFormPanel({
           </div>
         </OrderSheetSection>
       </div>
+
+      <SeasonalPlanPanel form={form} onApply={set}/>
 
       <div className="border-t border-zinc-100" />
 

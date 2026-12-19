@@ -19,6 +19,7 @@ for path in package-lock.json \
   migrations/manual/2026-12-19-mrms-payment-book-reviews.sql \
   migrations/manual/2026-12-19-mrms-receiving-issues.sql \
   migrations/manual/2026-12-19-mrms-claim-drafts.sql \
+  migrations/manual/2026-12-19-mrms-claim-dispatch-evidence.sql \
   migrations/manual/2026-12-19-mrms-settlement-review.sql \
   'src/app/invoices/[id]/settlement/page.tsx' \
   'src/app/invoices/[id]/receiving-issues/page.tsx' \

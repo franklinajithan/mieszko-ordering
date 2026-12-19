@@ -46,3 +46,41 @@ export function ClaimDraftForm({endpoint,issue,revision}:{endpoint:string;issue:
     </form>
   </details>;
 }
+
+export function ClaimDispatchEvidenceForm({endpoint,issue,version}:{endpoint:string;issue:string;version:number}) {
+  const router=useRouter();
+  const [feedback,setFeedback]=useState("");
+  const [busy,setBusy]=useState(false);
+  async function record(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body=new FormData(event.currentTarget);
+    body.set("action","dispatch-evidence");
+    body.set("issue",issue);
+    body.set("version",String(version));
+    setBusy(true);
+    setFeedback("");
+    try {
+      const response=await fetch(endpoint,{method:"POST",body});
+      if(!response.ok) {
+        setFeedback((await response.json()).error??"Could not save the send record.");
+        return;
+      }
+      router.refresh();
+    } catch {
+      setFeedback("Save could not be confirmed. Refresh before trying again; do not resend the email.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <details className="mt-2 rounded border p-3">
+    <summary className="cursor-pointer underline">Record an email already sent outside MRMS</summary>
+    <form className="mt-2 grid gap-2" onSubmit={record}>
+      <p className="text-sm">Use the Sent folder or other verified delivery evidence. This record does not send email, acknowledge the supplier response, or book a credit.</p>
+      <label>Sent date <input type="date" name="sentDate" required className="rounded border p-1"/></label>
+      <label>Sent message reference <input name="sourceReference" required maxLength={160} className="rounded border p-1"/></label>
+      <label><input type="checkbox" name="verified" value="yes" required/> I checked that this exact claim version was sent in our email system.</label>
+      <button type="submit" disabled={busy} className="w-fit rounded border px-3 py-1">Save send record</button>
+      {feedback&&<p role="alert">{feedback}</p>}
+    </form>
+  </details>;
+}

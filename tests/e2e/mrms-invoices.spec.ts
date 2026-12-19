@@ -187,6 +187,20 @@ test("compares confirmed order prices without booking or leaking store data", as
   expect(html).toContain(">10.00<");
   expect(html).toContain("Quantity differs");
   expect((await request.get(review, { headers: headers(foreign.token) })).status()).toBe(404);
+  const [split]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES(1,${office.id},'synthetic-split.xlsx',repeat('0',64),decode('504b','hex'),'{}',1) RETURNING id`;
+  await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES(${split.id},2,'D-SPLIT','2026-12-21','004',1,'{"invoiceNumber":"PILOT-INV-42","itemCode":"000123"}','{}')`;
+  const selected=review+`&receipt=${delivery.id}&receipt=${split.id}`;
+  expect(await (await request.get(selected,{headers:headers(office.token)})).text()).not.toContain('aria-label="Open order balance"');
+  const balance=await request.get(selected+"&receiptBasis=confirmed",{headers:headers(office.token)});
+  expect(balance.status()).toBe(200);
+  const balanceHtml=await balance.text();
+  expect(balanceHtml).toMatch(/aria-label="Open order balance"[\s\S]*?>9<\/td>[\s\S]*?>1<\/td>/);
+  expect((await request.get(selected+"&receiptBasis=confirmed",{headers:headers(foreign.token)})).status()).toBe(404);
+  await sql`UPDATE mrms_delivery.observations SET delivery_ref='D-PILOT' WHERE import_id=${split.id}`;
+  const overlapping=await request.get(selected+"&receiptBasis=confirmed",{headers:headers(office.token)});
+  expect(await overlapping.text()).toContain("Selected imports share a delivery reference");
   const [proof] = await sql`
     SELECT (SELECT count(*)::int FROM mrms_invoice.order_evidence WHERE invoice_id=${invoice.id}) AS snapshots,
       (SELECT review_version FROM mrms_invoice.invoices WHERE id=${invoice.id}) AS review_version
@@ -398,7 +412,22 @@ test("records separate receiving reasons and restricts photo access",async({requ
   expect(await claimText.text()).toContain("supplier product 00042 / Item Code 000012");
   expect(await claimText.text()).toContain("Evidence to attach: fixture.png");
   expect((await request.get(endpoint+"?download=claim",{headers:headers(foreign.token)})).status()).toBe(404);
+  const dispatch=(token:string,version="1",sourceReference="OUTBOX-42",sentDate="2026-12-19",verified="yes")=>
+    request.post(endpoint,{headers:headers(token),multipart:{action:"dispatch-evidence",issue:String(issue.id),version,sentDate,sourceReference,verified}});
+  expect((await dispatch(foreign.token)).status()).toBe(403);
+  expect((await dispatch(office.token,"2")).status()).toBe(409);
+  expect((await dispatch(office.token,"1","OUTBOX-42","2026-12-19","no")).status()).toBe(400);
+  expect((await dispatch(office.token,"1","OUTBOX-42","2026-12-18")).status()).toBe(409);
+  const recorded=await dispatch(office.token);
+  expect(recorded.status()).toBe(201);
+  expect(await recorded.json()).toEqual({saved:true,status:"recorded_external_send",mailSent:false});
+  expect((await dispatch(office.token)).status()).toBe(200);
+  expect((await dispatch(office.token,"1","DIFFERENT")).status()).toBe(409);
+  expect((await request.get(endpoint+"?download=claim",{headers:headers(office.token)})).status()).toBe(409);
+  const recordedPage=await request.get(`/invoices/${invoice.id}/receiving-issues`,{headers:headers(office.token)});
+  expect(await recordedPage.text()).toContain("OUTBOX-42");
   expect((await confirm(office.token,"9")).status()).toBe(201);
+  expect((await dispatch(office.token)).status()).toBe(409);
   expect((await request.get(endpoint+"?download=claim",{headers:headers(office.token)})).status()).toBe(409);
   const revised=await request.get(`/invoices/${invoice.id}/receiving-issues`,{headers:headers(office.token)});
   expect(await revised.text()).toContain("The receipt count was revised after this draft.");
@@ -432,7 +461,9 @@ test("allocates verified bank payments and credit without reusing evidence",asyn
   const pay=(id:string,token:string,ref:string,sourceAmount:string,invoiceAmount:string,allocate:string,evidenceType="bank_payment")=>
     request.post(`/api/invoices/${id}/settlement`,{headers:headers(token),multipart:{ref,sourceAmount,invoiceAmount,allocate,evidenceType,verified:"yes"}});
   const before=await request.get(`/invoices/${one}/settlement`,{headers:headers(office.token)});
-  expect(await before.text()).toContain("A Payment Book entry does not mean paid.");
+  const settlementPage=await before.text();
+  expect(settlementPage).toContain("A Payment Book entry does not mean paid.");
+  expect(settlementPage).toContain("Preview prepared bank or credit evidence CSV");
   expect((await pay(one,other.token,"BANK A-123","75.10","50.10","40.00")).status()).toBe(403);
   const saved=await pay(one,office.token,"BANK A-123","75.10","50.10","40.00");
   expect(saved.status()).toBe(201);

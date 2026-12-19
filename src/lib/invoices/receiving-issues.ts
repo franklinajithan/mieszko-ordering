@@ -9,14 +9,15 @@ export const receivingIssuesEnabled = () => invoicesEnabled() && process.env.MRM
 export const reasons = {missing:"Missing / short delivered",damaged:"Damaged on arrival",short_dated:"Short-dated"} as const;
 export type IssueReason = keyof typeof reasons;
 function scoped(digest: string, invoice: string) {
-  return sql`SELECT i.id, i.supplier_ref, i.invoice_ref, s.name AS store,
+  return sql`SELECT i.id, i.invoice_date, i.supplier_ref, i.invoice_ref, s.name AS store,
     mrms_identity.store_session_allows(${digest},'invoice','create',i.store_id) AS can_write,
-    mrms_identity.store_session_allows(${digest},'invoice','export',i.store_id) AS can_export
+    mrms_identity.store_session_allows(${digest},'invoice','export',i.store_id) AS can_export,
+    mrms_identity.store_session_allows(${digest},'invoice','approve',i.store_id) AS can_approve
     FROM mrms_invoice.invoices i JOIN public.stores s ON s.id=i.store_id
     WHERE i.id=${invoice} AND mrms_identity.store_session_allows(${digest},'invoice','view',i.store_id)`;
 }
 export async function receivingIssueHeader(digest:string,invoice:string) {
-  const [r]=await getDb().execute<{id:string;supplier_ref:string;invoice_ref:string;store:string;can_write:boolean;can_export:boolean}>(scoped(digest,invoice));
+  const [r]=await getDb().execute<{id:string;supplier_ref:string;invoice_ref:string;store:string;can_write:boolean;can_export:boolean;can_approve:boolean}>(scoped(digest,invoice));
   return r;
 }
 export function receivingIssueLines(digest:string,invoice:string) {
@@ -24,8 +25,9 @@ export function receivingIssueLines(digest:string,invoice:string) {
     WITH allowed AS (${scoped(digest,invoice)}) SELECT l.source_row,l.item_code,l.invoiced_units::text
     FROM allowed a JOIN mrms_invoice.lines l ON l.invoice_id=a.id ORDER BY l.source_row`);
 }
-type Draft = {version:number;supplier_product_code:string;barcode:string|null;basis:"each"|"case";vat_rate:string;net_value:string;vat_value:string;gross_value:string;prepared_at:string;count_changed:boolean};
-type Issue = {draft:Draft|null;id:string;line_row:number;item_code:string;reason:IssueReason;affected_qty:string;notes:string;printed_date:string|null;lot:string|null;photos:{id:string;name:string}[]};
+type DispatchEvidence = {version:number;sent_date:string;source_reference:string;recorded_at:string;reviewer:string};
+type Draft = {version:number;supplier_product_code:string;barcode:string|null;basis:"each"|"case";vat_rate:string;net_value:string;vat_value:string;gross_value:string;prepared_at:string;count_changed:boolean;dispatch:DispatchEvidence|null};
+type Issue = {draft:Draft|null;id:string;line_row:number;item_code:string;reason:IssueReason;affected_qty:string;notes:string;printed_date:string|null;lot:string|null;photos:{id:string;name:string}[];last_dispatch:DispatchEvidence|null};
 export function receivingIssues(digest:string,invoice:string,offset:number) {
   return getDb().execute<Issue>(sql`
     WITH allowed AS (${scoped(digest,invoice)}), recent AS (
@@ -40,11 +42,17 @@ export function receivingIssues(digest:string,invoice:string,offset:number) {
         'version',c.version,'supplier_product_code',c.supplier_product_code,'barcode',c.barcode,'basis',c.basis,
         'vat_rate',c.vat_rate::text,'net_value',c.net_value::text,'vat_value',c.vat_value::text,
         'gross_value',(c.net_value+c.vat_value)::text,'prepared_at',c.prepared_at::text,
+        'dispatch', CASE WHEN ev.version=c.version THEN ev.evidence ELSE NULL END,
         'count_changed',c.confirmation_id IS DISTINCT FROM (SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v
-          WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row)) ELSE NULL END AS draft
+          WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row)) ELSE NULL END AS draft, ev.evidence AS last_dispatch
     FROM recent r LEFT JOIN LATERAL (
       SELECT * FROM mrms_invoice.claim_drafts WHERE issue_id=r.id ORDER BY version DESC LIMIT 1
-    ) c ON TRUE ORDER BY r.id DESC`);
+    ) c ON TRUE LEFT JOIN LATERAL (
+      SELECT d.version,jsonb_build_object('version',d.version,'sent_date',d.sent_date::text,'source_reference',d.source_reference,
+        'recorded_at',d.recorded_at::text,'reviewer',u.display_name) AS evidence
+      FROM mrms_invoice.claim_dispatch_evidence d JOIN mrms_identity.users u ON u.id=d.recorded_by
+      WHERE d.issue_id=r.id ORDER BY d.version DESC LIMIT 1
+    ) ev ON TRUE ORDER BY r.id DESC`);
 }
 export async function saveReceivingIssue(digest:string,invoice:string,input:{
   row:number;reason:IssueReason;quantity:string;notes:string;printedDate:string|null;lot:string|null;
@@ -131,6 +139,40 @@ export async function saveReceivingClaimDraft(digest:string, invoice:string, inp
   });
 }
 
+// Record an operator's observation of a sent message, not a provider confirmation.
+export async function recordClaimDispatch(digest:string,invoice:string,input:{
+  issue:string;version:number;sentDate:string;sourceReference:string;
+}) {
+  return getDb().transaction(async tx=>{
+    const [line]=await tx.execute<{row:number;date_ok:boolean}>(sql`
+      WITH allowed AS (${scoped(digest,invoice)})
+      SELECT r.line_row AS row, ${input.sentDate}::date >= a.invoice_date
+        AND ${input.sentDate}::date <= (clock_timestamp() AT TIME ZONE 'Europe/London')::date AS date_ok
+      FROM allowed a JOIN mrms_invoice.receiving_issues r ON r.invoice_id=a.id AND r.id=${input.issue}
+      JOIN mrms_invoice.lines l ON l.invoice_id=a.id AND l.source_row=r.line_row
+      WHERE a.can_write AND a.can_approve FOR UPDATE OF l`);
+    if(!line) return "forbidden";
+    if(!line.date_ok) return "date";
+    const [draft]=await tx.execute<{version:number;current:boolean}>(sql`
+      SELECT version,confirmation_id IS NOT DISTINCT FROM (
+        SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=${invoice} AND v.line_row=${line.row}
+      ) AS current FROM mrms_invoice.claim_drafts WHERE issue_id=${input.issue} ORDER BY version DESC LIMIT 1`);
+    if(!draft||!draft.current||draft.version!==input.version) return "stale";
+    const [saved]=await tx.execute<{version:number}>(sql`
+      WITH allowed AS (${scoped(digest,invoice)})
+      INSERT INTO mrms_invoice.claim_dispatch_evidence(issue_id,version,recorded_by,sent_date,source_reference)
+      SELECT r.id,${input.version},s.user_id,${input.sentDate}::date,${input.sourceReference}
+      FROM allowed a JOIN mrms_invoice.receiving_issues r ON r.invoice_id=a.id AND r.id=${input.issue}
+      JOIN mrms_identity.sessions s ON s.token_digest=${digest}
+      WHERE a.can_write AND a.can_approve ON CONFLICT (issue_id,version) DO NOTHING RETURNING version`);
+    if(saved) return "saved";
+    const [existing]=await tx.execute<{same:boolean}>(sql`SELECT
+      sent_date=${input.sentDate}::date AND source_reference=${input.sourceReference} AS same
+      FROM mrms_invoice.claim_dispatch_evidence WHERE issue_id=${input.issue} AND version=${input.version}`);
+    return existing?.same ? "unchanged" : "exists";
+  });
+}
+
 type ClaimTextLine={issue_id:string;item_code:string;reason:IssueReason;quantity:string;basis:string;supplier_product_code:string;barcode:string|null;
   net_cost:string;net:string;vat:string;gross:string;files:string[];count_changed:boolean};
 export function claimTextLines(digest:string,invoice:string) {
@@ -146,5 +188,7 @@ export function claimTextLines(digest:string,invoice:string) {
       SELECT * FROM mrms_invoice.claim_drafts WHERE issue_id=r.id ORDER BY version DESC LIMIT 1
     ) c ON TRUE
     JOIN mrms_invoice.lines l ON l.invoice_id=a.id AND l.source_row=r.line_row
-    WHERE a.can_export ORDER BY l.source_row,r.id LIMIT 501`);
+    WHERE a.can_export AND NOT EXISTS(
+      SELECT 1 FROM mrms_invoice.claim_dispatch_evidence d WHERE d.issue_id=c.issue_id AND d.version=c.version
+    ) ORDER BY l.source_row,r.id LIMIT 501`);
 }

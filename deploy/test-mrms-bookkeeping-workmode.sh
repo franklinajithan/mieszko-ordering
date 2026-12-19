@@ -22,7 +22,7 @@ if [[ ! -x node_modules/.bin/playwright ]] || ! sha256sum --status --check node_
   npm ci --no-audit --no-fund
   sha256sum package-lock.json > node_modules/.mrms-workmode-lock
 fi
-npm run test -- src/lib/invoices src/components/layout/navigation.test.ts
+npm run test -- src/lib/invoices src/components/layout/navigation.test.ts src/components/order-sheet/seasonal-planning.test.ts
 npm run build -- --webpack
 args=(tests/e2e/mrms-invoices.spec.ts tests/e2e/mrms-delivery-import.spec.ts)
 if [[ $mode == api ]]; then

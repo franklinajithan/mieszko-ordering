@@ -8,7 +8,7 @@ import {readSession} from "@/lib/auth/session";
 import {receivingIssueHeader,receivingIssueLines,receivingIssues,receivingIssuesEnabled,reasons} from "@/lib/invoices/receiving-issues";
 import {receiptConfirmations} from "@/lib/invoices/receipt-confirmations";
 import {ReceiptConfirmationForm} from "@/components/invoices/receipt-confirmation-form";
-import {ClaimDraftForm} from "@/components/invoices/claim-draft-form";
+import {ClaimDispatchEvidenceForm,ClaimDraftForm} from "@/components/invoices/claim-draft-form";
 import {ReceivingIssueForm} from "@/components/invoices/receiving-issue-form";
 
 export default async function ReceivingIssuesPage({params,searchParams}:{
@@ -45,7 +45,7 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
     {confirmations.length>50&&<p>Showing the latest 50 confirmations only.</p>}
     {invoice.can_write&&<ReceivingIssueForm endpoint={endpoint} lines={lines}/>}
     <h2 className="mt-5 text-lg font-semibold">Reported issues</h2>
-    {invoice.can_export&&issues.some(i=>i.draft)&&<a className="underline" href={endpoint+"?download=claim"}>Download unsent supplier claim text</a>}
+    {invoice.can_export&&issues.some(i=>i.draft&&!i.draft.dispatch)&&<a className="underline" href={endpoint+"?download=claim"}>Download unsent supplier claim text</a>}
 
     {!issues.length?<p>No reported issues on this page.</p>:<ul className="my-2 space-y-3">{issues.slice(0,50).map(issue=><li key={issue.id} className="rounded border p-3">
       <strong>{issue.item_code} · {reasons[issue.reason]} · {issue.affected_qty}</strong>
@@ -54,12 +54,16 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
       <ul>{issue.photos.map(photo=><li key={photo.id}>{invoice.can_export?
         <a className="underline" href={endpoint+"?photo="+photo.id}>{photo.name}</a>:photo.name}</li>)}</ul>
       {issue.draft ? <section aria-label="Supplier claim draft" className="mt-2 rounded bg-amber-50 p-3">
-        <p className="font-medium">Supplier claim draft · not sent</p>
+        <p className="font-medium">{issue.draft.dispatch?"Supplier claim · external send recorded":"Supplier claim draft · not sent by MRMS"}</p>
         <p className="text-sm">Version {issue.draft.version}</p>
         <p>Supplier product code {issue.draft.supplier_product_code} · {issue.affected_qty} {issue.draft.basis} · Net £{issue.draft.net_value} · VAT £{issue.draft.vat_value} · Gross £{issue.draft.gross_value}</p>
         {issue.draft.count_changed&&<p role="alert">The receipt count was revised after this draft. Do not use it without office review.</p>}
         {issue.draft.barcode && <p>Barcode {issue.draft.barcode}</p>}
-        <p className="text-sm">Check the amounts against the supplier invoice before sending separately.</p>
+        {issue.last_dispatch&&<p className="text-sm">External send recorded for version {issue.last_dispatch.version}: sent {issue.last_dispatch.sent_date}, reference {issue.last_dispatch.source_reference}. Recorded by {issue.last_dispatch.reviewer}. MRMS did not send or verify that email.</p>}
+        {issue.last_dispatch&&issue.last_dispatch.version!==issue.draft.version&&<p role="alert">An earlier version was recorded as sent. Check before sending any correction separately.</p>}
+        {!issue.draft.dispatch&&<p className="text-sm">Check the amounts against the supplier invoice before sending separately.</p>}
+        {!issue.draft.dispatch&&!issue.draft.count_changed&&invoice.can_write&&invoice.can_approve&&
+          <ClaimDispatchEvidenceForm key={issue.id+":"+issue.draft.version} endpoint={endpoint} issue={issue.id} version={issue.draft.version}/>}
       </section> : null}
       {invoice.can_write && <ClaimDraftForm key={issue.id+":"+(issue.draft?.version??0)} endpoint={endpoint} issue={issue.id} revision={Boolean(issue.draft)} />}
     </li>)}</ul>}
