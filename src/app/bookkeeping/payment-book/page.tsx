@@ -36,25 +36,29 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
       <label htmlFor="pb-mapping">Worksheet and column mapping</label>
       <textarea id="pb-mapping" name="mapping" defaultValue={JSON.stringify(paymentBookDefaultMapping,null,2)} rows={9} maxLength={8192}
         required className="rounded border p-2 font-mono text-sm" />
-      <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings.</p>
+      <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings. Use additionalInvoiceNumbers for up to three separately verified invoice headings. Do not map a booking or claim amount as gross.</p>
       <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Import a copy</button>
     </form>}
     <h2 className="mt-4 text-lg font-semibold">Recent imports</h2>
     {history.length ? <ul>{history.map(x=><li key={x.id} className="py-1"><Link className="underline" href={"?import="+x.id}>{x.name}</Link> · {x.store} · {x.count} rows · {x.at}</li>)}</ul> : <p>No Payment Book copies imported.</p>}
     {detail && <section className="mt-6"><h2 className="text-lg font-semibold">{detail.name} · {detail.store}</h2>
-      <p className="mt-2 text-sm">An exact reference is an evidence link, not a confirmed allocation. Same-day candidates need manual confirmation; later or earlier receipts are not inferred.</p>
+      <p className="mt-2 text-sm">An exact reference is an evidence link, not a confirmed allocation. Same-day candidates need manual confirmation; later or earlier receipts are not inferred. A value on a row covering multiple invoices is shown once, not allocated to each invoice.</p>
       <div className="mt-4 overflow-x-auto"><table aria-label="Payment Book evidence preview" className="w-full text-left text-sm">
         <thead><tr>{["Original row","Supplier","Book date","Invoice reference","Reported gross","Reported payment status","Invoice register","Delivery evidence"].map(x=><th key={x} scope="col" className="p-2">{x}</th>)}</tr></thead>
         <tbody>{detail.rows.map(row=><tr key={row.row} className="border-t align-top">
           <th scope="row" className="p-2">{row.row}</th>
-          {[row.supplier,row.day,row.reference,row.gross,row.reported_status].map((x,i)=><td key={i} className="p-2">{x ?? "—"}</td>)}
-          <td className="p-2">{row.invoice_id ? <Link className="underline" href={"/invoices/"+row.invoice_id}>Exact invoice reference</Link> : "No exact register match"}
-            {row.reference && Number(row.count)>1 && <div>Repeated reference in workbook · review</div>}</td>
+          {[row.supplier,row.day,row.references.join(", ") || null,row.gross,row.reported_status].map((x,i)=><td key={i} className="p-2">{x ?? "—"}</td>)}
+          <td className="p-2">{row.invoices.length ? row.invoices.map(link=><div key={link.reference}>
+            {link.invoice_id ? <Link className="underline" href={"/invoices/"+link.invoice_id}>Exact invoice reference: {link.reference}</Link> : <>No exact register match: {link.reference}</>}
+          </div>) : "No invoice reference supplied"}
+            {!!row.repeated_references.length && <div>Repeated reference in workbook · review: {row.repeated_references.join(", ")}</div>}</td>
           <td className="p-2">
             {row.exact.length === 1 ? "Exact receipt reference" : row.exact.length > 1 ? "Multiple exact receipts · review" :
               row.candidates.length ? "Candidate only · review" : "No same-day receipt found"}
-            {(row.exact.length ? row.exact : row.candidates).map(x=><div key={x.reference}>
-              <Link href={"/deliveries/"+x.import_id} className="underline">{x.reference}</Link></div>)}
+            {row.exact.length > 0 && row.references.some(ref=>!row.exact.some(receipt=>receipt.matches.includes(ref))) &&
+              <div>Some invoice references have no exact receipt · review</div>}
+            {row.candidates.map(x=><div key={x.reference}>
+              <Link href={"/deliveries/"+x.import_id} className="underline">{x.reference}</Link>{x.matches.length ? " · "+x.matches.join(", ") : " · Candidate only"}</div>)}
           </td>
         </tr>)}</tbody>
       </table></div>

@@ -21,3 +21,17 @@ Review against the MRMS 2.0 requirements record. This is development-only; promo
 - Apply the new claim and settlement migrations after the existing receiving evidence migration, on an isolated test environment only. For a pinned checkout use `deploy/check-mrms-pilot-checkout.sh <checkout> <commit>` as a read-only preflight; this is not an Ubuntu deployment script. The office release, original Google Sheet, live AI and sending remain outside this cut.
 
 The settlement screen is an internal reviewed allocation tool, not a bank integration. Source reviewers must use a stable bank source label and transaction ID (not personal account details), or the source supplier credit reference. No money is moved, no booking is posted, and no payment is inferred from Payment Book.
+
+### Payment Book source profiles and grouped review
+
+The export importer accepts up to four separately mapped invoice-number columns. Explicit text references remain on one unchanged source row; a combined amount is not allocated, duplicated, or treated as cash paid. Exact evidence is scoped by store and supplier, with same-day receipts shown for review; ambiguous, repeated or partial coverage remains visible. Old one-reference snapshots still render. Only single-store, one-tab exports are accepted, including rejection of hidden extra tabs.
+
+Live Office layout verified read-only; no live importer or write-back is active:
+
+| Tab | Observed layout | Must verify before enabling |
+| --- | --- | --- |
+| Hayes, tab 1014820998 | B delivery date, C supplier label, D/F invoice fields, G booking, H claim, J scan | Supplier label-to-ID mapping; distinguish the roles of D and F rather than interpreting both as distinct invoices |
+| Visible Watford, tab 145456273 (exact name includes trailing space) | D/G invoice fields, H booking, I claim, K scan, V–AF image slots | A–C source meaning, roles of D/G, image type/access, supplier label-to-ID mapping |
+| Hidden Watford, tab 744673519 | Separate source | Exclude; never select by trimmed or case-folded sheet name |
+
+Use the authorized workbook and stable sheet IDs when adding a read-only source adapter. The header layout is evidence, not an approved import or write mapping. Current validation does not parse invoice lists from unstructured cells, open image links, write to the source, or assign payment. Preserve numeric display text from live sources where available; do not fabricate leading zeros.

@@ -283,19 +283,22 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   const foreign = await account("pb.foreign.fixture","office_manager",2);
   const [store] = await sql`SELECT code FROM public.stores WHERE id=1`;
   const [source] = await sql`INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
-    VALUES (1,${office.id},'payment-delivery.xlsx',repeat('c',64),decode('504b','hex'),'{}',2) RETURNING id`;
+    VALUES (1,${office.id},'payment-delivery.xlsx',repeat('c',64),decode('504b','hex'),'{}',3) RETURNING id`;
   const day = "2026-12-23";
   await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
     VALUES (${source.id},2,'PB-RECEIPT',${day},'0004',1,'{"invoiceNumber":"00041","itemCode":"0001"}','{}'),
-           (${source.id},3,'PB-UNLINKED',${day},'0004',1,'{"itemCode":"0002"}','{}')`;
+           (${source.id},3,'PB-UNLINKED',${day},'0004',1,'{"itemCode":"0002"}','{}'),
+           (${source.id},4,'PB-SPLIT',${day},'0004',1,'{"invoiceNumber":"00043","itemCode":"0003"}','{}')`;
   const [registered] = await sql`INSERT INTO mrms_invoice.invoices (store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
     VALUES (1,${office.id},'0004','00041',${day},'pb-invoice.xlsx',repeat('c',64),decode('504b','hex')) RETURNING id`;
-  const mapping = {worksheet:"December",headerRow:2,columns:{storeCode:"Shop",supplierId:"Vendor",date:"Day",invoiceNumber:"Doc",gross:"Amount",paymentStatus:"Memo"}};
+  const [second] = await sql`INSERT INTO mrms_invoice.invoices (store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+    VALUES (1,${office.id},'0004','00043',${day},'pb-second-invoice.xlsx',repeat('d',64),decode('504b','hex')) RETURNING id`;
+  const mapping = {worksheet:"December",headerRow:2,columns:{storeCode:"Shop",supplierId:"Vendor",date:"Day",invoiceNumber:"Doc",additionalInvoiceNumbers:["Doc 2","Doc 3"],gross:"Amount",paymentStatus:"Memo"}};
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("December");
   sheet.addRow(["Export"]);
-  sheet.addRow(["Shop","Vendor","Day","Doc","Amount","Memo"]);
-  sheet.addRow([store.code,"0004",day,"00041","16.00","Paid"]);
+  sheet.addRow(["Shop","Vendor","Day","Doc","Amount","Memo","Doc 2","Doc 3"]);
+  sheet.addRow([store.code,"0004",day,"00041","180.00","Paid","00043","00044"]);
   sheet.addRow([store.code,"0004",day,"00041","16.00","Paid"]);
   sheet.addRow([store.code,"0004",day,"00042","8.00",""]);
   const bytes = Buffer.from(await book.xlsx.writeBuffer());
@@ -311,6 +314,16 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   const html = await view.text();
   for (const label of ["00041","Exact invoice reference","Exact receipt reference","Repeated reference in workbook","Candidate only","not proof of settlement"]) expect(html).toContain(label);
   expect((await request.get(link,{headers:headers(foreign.token)})).status()).toBe(404);
+  expect(html).toContain("Multiple exact receipts");
+  expect(html).toContain("Some invoice references have no exact receipt");
+  expect(html).toContain("/invoices/"+second.id);
+  const parsedRows = await sql`SELECT rows FROM mrms_invoice.payment_book_imports WHERE store_id=1 ORDER BY id DESC LIMIT 1`;
+  expect(parsedRows[0].rows[0]).toMatchObject({gross:"180.00",references:["00041","00043","00044"]});
+  expect(parsedRows[0].rows.filter((row:{gross:string})=>row.gross==="180.00")).toHaveLength(1);
+  book.addWorksheet("Other store").state="hidden";
+  const multitab=await request.post("/api/bookkeeping/payment-book",{headers:headers(office.token),maxRedirects:0,
+    multipart:{...form,workbook:{...form.workbook,buffer:Buffer.from(await book.xlsx.writeBuffer())}}});
+  expect(multitab.headers().location).toContain("Hidden");
   expect((await submit(office.token)).headers().location).toContain("error=");
   const [proof] = await sql`SELECT (SELECT count(*)::int FROM mrms_invoice.payment_book_imports WHERE store_id=1) AS copies,
     (SELECT review_version FROM mrms_invoice.invoices WHERE id=${registered.id}) AS review_version`;

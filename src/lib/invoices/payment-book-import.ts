@@ -41,34 +41,54 @@ export async function savePaymentBook(digest: string, input: {
   return record;
 }
 
-type LinkedReceipt = { reference: string; import_id: string };
-type MatchedRow = PaymentBookRow & { invoice_id:string|null; exact: LinkedReceipt[]; candidates: LinkedReceipt[]; count:string };
+type LinkedReceipt = { reference: string; import_id: string; matches:string[] };
+type MatchedRow = PaymentBookRow & {
+  references:string[]; invoices:{reference:string;invoice_id:string|null}[];
+  exact:LinkedReceipt[]; candidates:LinkedReceipt[]; repeated_references:string[];
+};
 export async function paymentBookPreview(digest: string, id: string) {
   const [detail] = await getDb().execute<{name:string;store:string;rows:MatchedRow[]}>(sql`
     WITH stores AS (${allowed(digest)}), chosen AS MATERIALIZED (
       SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows FROM stores s
       JOIN mrms_invoice.payment_book_imports p ON p.store_id = s.id WHERE p.id = ${id}
-    ), compared AS (
-      SELECT q.*, inv.id::text AS invoice_id, r.exact, r.candidates,
-        (count(*) OVER (PARTITION BY q.supplier, q.reference))::text AS count
+    ), source_rows AS (
+      SELECT q.*,p.store_id,
+        CASE WHEN q."references" IS NOT NULL THEN q."references" WHEN q.reference IS NOT NULL THEN jsonb_build_array(q.reference)
+          ELSE '[]'::jsonb END AS refs_read
       FROM chosen p CROSS JOIN LATERAL jsonb_to_recordset(p.rows)
-        AS q(row integer,supplier text,day text,reference text,gross text,reported_status text)
-      LEFT JOIN mrms_invoice.invoices inv ON inv.store_id = p.store_id AND inv.supplier_ref = q.supplier AND inv.invoice_ref = q.reference
+        AS q(row integer,supplier text,day text,reference text,"references" jsonb,gross text,reported_status text)
+    ), reference_counts AS (
+      SELECT q.supplier,x.ref,count(DISTINCT q.row) AS uses
+      FROM source_rows q CROSS JOIN LATERAL jsonb_array_elements_text(q.refs_read) AS x(ref)
+      GROUP BY q.supplier,x.ref
+    ), compared AS (
+      SELECT q.row,q.supplier,q.day,q.reference,q.refs_read AS "references",q.gross,q.reported_status,
+        links.invoices,links.repeated_references,r.exact,r.candidates
+      FROM source_rows q
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('reference',v.ref,'invoice_id',inv.id::text) ORDER BY v.n),'[]'::jsonb) AS invoices,
+          COALESCE(jsonb_agg(v.ref ORDER BY v.n) FILTER(WHERE c.uses>1),'[]'::jsonb) AS repeated_references
+        FROM jsonb_array_elements_text(q.refs_read) WITH ORDINALITY AS v(ref,n)
+        LEFT JOIN mrms_invoice.invoices inv ON inv.store_id=q.store_id AND inv.supplier_ref=q.supplier AND inv.invoice_ref=v.ref
+        LEFT JOIN reference_counts c ON c.supplier=q.supplier AND c.ref=v.ref
+      ) links
       CROSS JOIN LATERAL (
         WITH receipt AS (
           SELECT DISTINCT ON (o.delivery_ref) o.delivery_ref, d.id
           FROM mrms_delivery.observations o JOIN mrms_delivery.imports d ON d.id=o.import_id
-          WHERE d.store_id=p.store_id AND o.supplier_ref=q.supplier AND o.business_date=q.day::date
+          WHERE d.store_id=q.store_id AND o.supplier_ref=q.supplier AND o.business_date=q.day::date
           ORDER BY o.delivery_ref, d.id DESC
         ), flags AS (
-          SELECT a.delivery_ref AS reference, a.id::text AS import_id, EXISTS (
-            SELECT 1 FROM mrms_delivery.observations o WHERE o.import_id=a.id AND o.supplier_ref=q.supplier
-              AND o.business_date=q.day::date AND o.delivery_ref=a.delivery_ref AND o.normalised_values->>'invoiceNumber'=q.reference
-          ) AS agrees
+          SELECT a.delivery_ref AS reference, a.id::text AS import_id, ARRAY(
+            SELECT DISTINCT o.normalised_values->>'invoiceNumber' FROM mrms_delivery.observations o
+            WHERE o.import_id=a.id AND o.supplier_ref=q.supplier
+              AND o.business_date=q.day::date AND o.delivery_ref=a.delivery_ref AND q.refs_read ? (o.normalised_values->>'invoiceNumber')
+            ORDER BY 1
+          ) AS matches
           FROM receipt a
         )
-        SELECT COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id) ORDER BY reference)
-          FILTER(WHERE agrees),'[]'::jsonb) AS exact, COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id)
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id,'matches',matches) ORDER BY reference)
+          FILTER(WHERE cardinality(matches)>0),'[]'::jsonb) AS exact, COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id,'matches',matches)
           ORDER BY reference),'[]'::jsonb) AS candidates FROM flags
       ) r
     )
