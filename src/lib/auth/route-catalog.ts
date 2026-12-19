@@ -43,6 +43,7 @@ const pages: Record<string, string> = {
   "/purchase-history/supplier-report": "purchase",
   "/delivery-quality": "delivery_quality",
   "/invoices": "invoice",
+  "/bookkeeping": "invoice",
   "/account/users": "administration",
   "/account/roles": "administration",
   "/account/audit": "administration",

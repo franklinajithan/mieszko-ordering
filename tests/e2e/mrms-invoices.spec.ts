@@ -227,3 +227,53 @@ test("compares confirmed order prices without booking or leaking store data", as
   expect(await refreshed.text()).toContain(">7.50<");
 
 });
+
+test("prioritizes incomplete invoice references in the bookkeeping inbox", async ({ request }) => {
+  const office = await account("queue.office.fixture", "office_manager", 1);
+  const foreign = await account("queue.foreign.fixture", "office_manager", 2);
+  const day = "2026-12-20";
+  async function upload(store: number, userId: string, name: string, sha: string, rows: Array<[string,string,string | null]>) {
+    const [workbook] = await sql`
+      INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
+      VALUES (${store}, ${userId}, ${name}, repeat(${sha},64), decode('504b','hex'), '{}', ${rows.length}) RETURNING id
+    `;
+    for (const [index,[ref,supplier,invoiceRef]] of rows.entries()) {
+      await sql`
+        INSERT INTO mrms_delivery.observations (import_id, source_row, delivery_ref, business_date, supplier_ref,
+          delivered_quantity, normalised_values, raw_values)
+        VALUES (${workbook.id}, ${index+2}, ${ref}, ${day}, ${supplier}, 1,
+          ${sql.json({invoiceNumber:invoiceRef,itemCode:"0001"})}, '{}')
+      `;
+    }
+  }
+  await upload(1, office.id, "queue-original.xlsx", "1", [["D-REVISED","004","OLD-REF"]]);
+  await upload(1, office.id, "queue-revision.xlsx", "2", [
+    ["D-REVISED","004","REGISTERED"], ["D-REVISED","004","NOT-REGISTERED"],
+    ["D-NO-REF","004",null], ["D-CLEAN","004","REGISTERED"], ["D-UNREGISTERED","005","REGISTERED"],
+  ]);
+  await upload(2, foreign.id, "queue-other-store.xlsx", "2", [["D-FOREIGN","004","REGISTERED"]]);
+  await sql`
+    INSERT INTO mrms_invoice.invoices (store_id, imported_by, supplier_ref, invoice_ref, invoice_date,
+      file_name, file_sha256, original_file)
+    VALUES (1, ${office.id}, '004', 'REGISTERED', ${day}, 'queue-invoice.xlsx', repeat('4',64), decode('504b','hex'))
+  `;
+  const inbox = await request.get("/bookkeeping?day="+day, {headers:headers(office.token)});
+  expect(inbox.status()).toBe(200);
+  const html = await inbox.text();
+  const table = html.match(/<table[^>]+aria-label="Delivery invoice inbox"[\s\S]*?<\/table>/)?.[0];
+  expect(table).toBeTruthy();
+  const rows = table!.split("<tr").slice(2);
+  expect(rows).toHaveLength(4);
+  expect(rows.find(r=>r.includes(">D-REVISED<"))).toContain("Some references need review");
+  expect(rows.find(r=>r.includes(">D-NO-REF<"))).toContain("Invoice reference missing");
+  expect(rows.find(r=>r.includes(">D-UNREGISTERED<"))).toContain("No invoice registered");
+  expect(rows.find(r=>r.includes(">D-CLEAN<"))).toContain("Invoices registered");
+  expect(table).not.toContain("OLD-REF");
+  expect(table).not.toContain("D-FOREIGN");
+  const filtered = await request.get("/bookkeeping?day="+day+"&state=registered", {headers:headers(office.token)});
+  expect(await filtered.text()).toContain("D-CLEAN");
+  expect(await filtered.text()).not.toContain("D-NO-REF");
+  expect((await request.get("/bookkeeping?day="+day+"&store=2",{headers:headers(office.token)})).status()).toBe(404);
+  const empty = await request.get("/bookkeeping?day=2026-12-29", {headers:headers(office.token)});
+  expect(await empty.text()).toContain("Import coverage is unknown");
+});

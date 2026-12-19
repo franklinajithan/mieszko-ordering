@@ -7,6 +7,8 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { canViewInvoices, invoicesEnabled, invoiceUploadStores, listInvoices } from "@/lib/invoices/register";
 import { invoiceColumns } from "@/lib/invoices/workbook";
 
+import { bookkeepingQueueEnabled } from "@/lib/invoices/bookkeeping-queue";
+
 export default async function InvoiceRegister({ searchParams }: {
   searchParams: Promise<{ before?: string; error?: string }>;
 }) {
@@ -24,6 +26,7 @@ export default async function InvoiceRegister({ searchParams }: {
     <main className="mx-auto max-w-5xl px-4 py-8">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
       <h1 className="mt-2 text-2xl font-semibold">Supplier invoices</h1>
+      {bookkeepingQueueEnabled() && <Link className="mt-2 inline-block underline" href="/bookkeeping">Bookkeeping inbox</Link>}
       {typeof query.error === "string" && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">{query.error.slice(0, 300)}</p>}
       {stores.length > 0 && <details className="my-5 max-w-xl rounded border border-slate-300 p-4">
         <summary className="cursor-pointer font-semibold">Import invoice workbook</summary>

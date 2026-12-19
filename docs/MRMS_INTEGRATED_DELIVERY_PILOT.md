@@ -24,3 +24,9 @@ Apply the additive `2026-12-19-mrms-order-workbooks.sql` after the order-evidenc
 `Store code | Supplier ID | Order reference | Expected delivery | ItemCode | Ordered units | Agreed net unit cost`
 
 Use the exact MRMS store code and supplier ID from the invoice, and text identifiers to preserve zeros. Preview is read-only. After explicit review of the same net GBP unit basis, Save re-parses the same file, validates its fingerprint and stores the original with a new snapshot. An exact duplicate for that invoice/receipt is rejected and older snapshots are preserved. Users with the applicable store export permission can download the original. The manual text option remains. This pilot does not assume arbitrary supplier workbooks or the current Order Sheet export already follow this template.
+
+## Bookkeeping inbox
+
+With delivery imports, invoice register and `MRMS_BOOKKEEPING_QUEUE_ENABLED=1` in the isolated environment, open **Supplier invoices → Bookkeeping inbox**. The queue groups the selected UK business day by authorized store, supplier and delivery reference and uses the latest imported version of each group. It classifies observed references as missing, not registered, partly registered or registered, and exposes the source delivery plus exact-identity invoice links. Non-clean deliveries come first; date, store and status filters keep the morning review focused. The optional invoice draft link appears only when the separate draft feature is enabled.
+
+An import that did not arrive is not a verified business day with zero deliveries. An invoice absent from this register is not necessarily absent from Payment Book, and an exact register hit is not physical confirmation, booking or payment. The queue does not connect Payment Book, claim goods, book invoices, pay or change the source. It uses existing schemas and needs no queue-specific migration. Do not enable it at the office before approved deployment.
