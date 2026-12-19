@@ -316,3 +316,36 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
     (SELECT review_version FROM mrms_invoice.invoices WHERE id=${registered.id}) AS review_version`;
   expect(proof).toEqual({copies:1,review_version:0});
 });
+
+test("records separate receiving reasons and restricts photo access",async({request})=>{
+  const office=await account("issue.office.fixture","office_manager",1);
+  const foreign=await account("issue.foreign.fixture","office_manager",2);
+  const [invoice]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+    VALUES(1,${office.id},'004','ISSUE-FIXTURE','2026-12-19','issue-invoice.xlsx',repeat('7',64),decode('504b','hex')) RETURNING id`;
+  await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost)
+    VALUES(${invoice.id},2,'000012',10,8)`;
+  const endpoint=`/api/invoices/${invoice.id}/receiving-issues`;
+  const img=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/m10AAAAASUVORK5CYII=","base64");
+  const post=(token:string,reason:string,quantity:string,hasPhoto=false)=>request.post(endpoint,{
+    headers:headers(token),multipart:{row:"2",reason,quantity,notes:"Count and evidence checked",confirmed:"yes",
+      ...(hasPhoto?{photos:{name:"fixture.png",mimeType:"image/png",buffer:img}}:{})},
+  });
+  expect((await post(foreign.token,"damaged","2",true)).status()).toBe(403);
+  expect((await post(office.token,"missing","2")).status()).toBe(201);
+  expect((await post(office.token,"damaged","2",true)).status()).toBe(201);
+  expect((await post(office.token,"damaged","2",true)).status()).toBe(409);
+  expect((await post(office.token,"short_dated","7")).status()).toBe(409);
+  const view=await request.get(`/invoices/${invoice.id}/receiving-issues`,{headers:headers(office.token)});
+  expect(view.status()).toBe(200);
+  const html=await view.text();
+  expect(html).toContain("Missing / short delivered");
+  expect(html).toContain("Damaged on arrival");
+  expect(html).toContain("fixture.png");
+  const [photo]=await sql`SELECT id FROM mrms_invoice.receiving_issue_photos`;
+  const download=await request.get(endpoint+"?photo="+photo.id,{headers:headers(office.token)});
+  expect(await download.body()).toEqual(img);
+  expect((await request.get(endpoint+"?photo="+photo.id,{headers:headers(foreign.token)})).status()).toBe(404);
+  const [proof]=await sql`SELECT (SELECT count(*)::int FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoice.id}) AS issues,
+    (SELECT review_version FROM mrms_invoice.invoices WHERE id=${invoice.id}) AS review_version`;
+  expect(proof).toEqual({issues:2,review_version:0});
+});

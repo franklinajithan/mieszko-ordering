@@ -8,6 +8,8 @@ import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoiceReview
 
 import { orderEvidenceEnabled } from "@/lib/invoices/order-evidence";
 
+import { receivingIssuesEnabled } from "@/lib/invoices/receiving-issues";
+
 export default async function InvoiceDetail({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ delivery?: string; after?: string; created?: string; review?: string; reviewBefore?: string }>;
@@ -42,6 +44,7 @@ export default async function InvoiceDetail({ params, searchParams }: {
       <Link href="/invoices" className="text-sm font-medium text-emerald-800 underline">Supplier invoices</Link>
       <h1 className="mt-2 text-2xl font-semibold">Invoice {invoice.invoice_ref}</h1>
       <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · {invoice.day}</p>
+      {receivingIssuesEnabled() && <Link className="mt-3 block underline" href={`/invoices/${id}/receiving-issues`}>Receiving issues and evidence</Link>}
       {query.created === "1" && <p role="status" className="mt-3">Invoice imported.</p>}
       {query.review === "saved" && <p role="status" className="mt-3">Invoice review saved.</p>}
       {query.review === "rejected" && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">
