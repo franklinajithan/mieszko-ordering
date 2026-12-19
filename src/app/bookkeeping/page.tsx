@@ -7,6 +7,8 @@ import { readSession } from "@/lib/auth/session";
 import { scanEnabled } from "@/lib/invoices/delivery-scans";
 import { bookkeepingQueueEnabled, bookkeepingQueue, bookkeepingStores, businessDay, londonBusinessDay, queuePageSize, queueState, type QueueState } from "@/lib/invoices/bookkeeping-queue";
 
+import { paymentBookImportsEnabled } from "@/lib/invoices/payment-book-import";
+
 const states: [QueueState, string][] = [
   ["reference_missing", "Invoice reference missing"], ["not_registered", "No invoice registered"],
   ["partly_registered", "Some references need review"], ["registered", "Invoices registered"],
@@ -45,6 +47,7 @@ export default async function BookkeepingPage({ searchParams }: {
   });
   return <main className="mx-auto max-w-7xl px-4 py-8">
     <h1 className="text-2xl font-semibold">Bookkeeping inbox</h1>
+    {paymentBookImportsEnabled() && <Link className="mt-2 inline-block underline" href="/bookkeeping/payment-book">Payment Book import</Link>}
     <p className="mt-2 text-sm">See which imported deliveries have a registered invoice and what needs attention. Blank or unregistered references do not prove missing goods. Registered does not mean checked, booked or paid.</p>
     {query.day && !parsedDay && <p role="alert">That date was invalid; showing the current UK business day.</p>}
     <form className="my-5 flex flex-wrap items-end gap-3" action="/bookkeeping">

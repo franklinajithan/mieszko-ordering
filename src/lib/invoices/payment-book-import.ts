@@ -1,0 +1,78 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { getDb } from "@/db/client";
+import { bookkeepingQueueEnabled } from "./bookkeeping-queue";
+import type { PaymentBookRow, paymentBookMapping } from "./payment-book-workbook";
+
+export const paymentBookImportsEnabled = () => bookkeepingQueueEnabled() && process.env.MRMS_PAYMENT_BOOK_IMPORT_ENABLED === "1";
+
+function allowed(digest: string) {
+  return sql`SELECT s.id, s.name, s.code,
+    mrms_identity.store_session_allows(${digest},'invoice','create',s.id) AS can_import
+    FROM public.stores s
+    WHERE mrms_identity.store_session_allows(${digest},'invoice','view',s.id)
+      AND mrms_identity.store_session_allows(${digest},'delivery','view',s.id)`;
+}
+export function paymentBookStores(digest: string) {
+  return getDb().execute<{id:number;name:string;code:string;can_import:boolean}>(sql`${allowed(digest)} ORDER BY s.name, s.id`);
+}
+export function paymentBookHistory(digest: string) {
+  return getDb().execute<{id:string;name:string;store:string;count:number;at:string}>(sql`
+    WITH stores AS (${allowed(digest)})
+    SELECT p.id, p.file_name AS name, s.name AS store, jsonb_array_length(p.rows) AS count,
+      to_char(p.imported_at AT TIME ZONE 'Europe/London','YYYY-MM-DD HH24:MI') AS at
+    FROM stores s JOIN mrms_invoice.payment_book_imports p ON p.store_id = s.id
+    ORDER BY p.id DESC LIMIT 30
+  `);
+}
+export async function savePaymentBook(digest: string, input: {
+  store:number; name:string; bytes:Buffer; mapping:ReturnType<typeof paymentBookMapping>; rows:PaymentBookRow[];
+}) {
+  const [record] = await getDb().execute<{id:string}>(sql`
+    WITH stores AS (${allowed(digest)})
+    INSERT INTO mrms_invoice.payment_book_imports (store_id, imported_by, file_name, file_sha256, original_file, mapping, rows)
+    SELECT st.id, se.user_id, ${input.name}, ${createHash("sha256").update(input.bytes).digest("hex")}, ${input.bytes},
+      ${JSON.stringify(input.mapping)}::jsonb, ${JSON.stringify(input.rows)}::jsonb
+    FROM stores st JOIN mrms_identity.sessions se ON se.token_digest = ${digest}
+    WHERE st.id = ${input.store} AND st.can_import
+    ON CONFLICT (store_id, file_sha256) DO NOTHING RETURNING id
+  `);
+  return record;
+}
+
+type LinkedReceipt = { reference: string; import_id: string };
+type MatchedRow = PaymentBookRow & { invoice_id:string|null; exact: LinkedReceipt[]; candidates: LinkedReceipt[]; count:string };
+export async function paymentBookPreview(digest: string, id: string) {
+  const [detail] = await getDb().execute<{name:string;store:string;rows:MatchedRow[]}>(sql`
+    WITH stores AS (${allowed(digest)}), chosen AS MATERIALIZED (
+      SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows FROM stores s
+      JOIN mrms_invoice.payment_book_imports p ON p.store_id = s.id WHERE p.id = ${id}
+    ), compared AS (
+      SELECT q.*, inv.id::text AS invoice_id, r.exact, r.candidates,
+        (count(*) OVER (PARTITION BY q.supplier, q.reference))::text AS count
+      FROM chosen p CROSS JOIN LATERAL jsonb_to_recordset(p.rows)
+        AS q(row integer,supplier text,day text,reference text,gross text,reported_status text)
+      LEFT JOIN mrms_invoice.invoices inv ON inv.store_id = p.store_id AND inv.supplier_ref = q.supplier AND inv.invoice_ref = q.reference
+      CROSS JOIN LATERAL (
+        WITH receipt AS (
+          SELECT DISTINCT ON (o.delivery_ref) o.delivery_ref, d.id
+          FROM mrms_delivery.observations o JOIN mrms_delivery.imports d ON d.id=o.import_id
+          WHERE d.store_id=p.store_id AND o.supplier_ref=q.supplier AND o.business_date=q.day::date
+          ORDER BY o.delivery_ref, d.id DESC
+        ), flags AS (
+          SELECT a.delivery_ref AS reference, a.id::text AS import_id, EXISTS (
+            SELECT 1 FROM mrms_delivery.observations o WHERE o.import_id=a.id AND o.supplier_ref=q.supplier
+              AND o.business_date=q.day::date AND o.delivery_ref=a.delivery_ref AND o.normalised_values->>'invoiceNumber'=q.reference
+          ) AS agrees
+          FROM receipt a
+        )
+        SELECT COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id) ORDER BY reference)
+          FILTER(WHERE agrees),'[]'::jsonb) AS exact, COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id)
+          ORDER BY reference),'[]'::jsonb) AS candidates FROM flags
+      ) r
+    )
+    SELECT p.name, p.store, COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.row) FROM compared x),'[]'::jsonb) AS rows FROM chosen p
+  `);
+  return detail;
+}
