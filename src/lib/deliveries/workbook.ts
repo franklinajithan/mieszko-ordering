@@ -4,7 +4,7 @@ export const requiredFields = ["deliveryId", "deliveryDate", "store", "supplierI
 export const optionalFields = [
   "supplierName", "supplierProductCode", "itemCode", "barcode", "productName", "invoiceNumber",
   "caseSize", "cases", "units", "orderedQuantity", "caseCost", "unitCost", "deliveryValue",
-  "discount", "vat", "netPurchaseCost", "retailPrice", "status",
+  "discount", "vat", "netPurchaseCost", "retailPrice", "status", "unitOfMeasure",
 ] as const;
 const fields = [...requiredFields, ...optionalFields];
 type DeliveryField = typeof fields[number];

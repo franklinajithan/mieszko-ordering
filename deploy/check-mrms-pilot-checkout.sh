@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Read-only checkout preflight. Does not build, migrate, edit services or contact the office database.
+set -euo pipefail
+usage() { printf 'Usage: %s <checkout> <expected-40-character-release-commit>\n' "$0" >&2; exit 2; }
+[[ $# == 2 ]] || usage
+checkout=$1
+expected=$2
+[[ "$expected" =~ ^[a-f0-9]{40}$ ]] || usage
+actual=$(git -C "$checkout" rev-parse --verify HEAD)
+[[ "$actual" == "$expected" ]] || { printf 'Wrong checkout commit: expected %s; got %s\n' "$expected" "$actual" >&2; exit 1; }
+[[ -z "$(git -C "$checkout" status --porcelain --untracked-files=no)" ]] ||
+  { printf 'Tracked checkout files have local modifications; stop and review.\n' >&2; exit 1; }
+for path in package-lock.json \
+  migrations/manual/2026-12-19-mrms-invoice-scans.sql \
+  migrations/manual/2026-12-19-mrms-order-invoice-evidence.sql \
+  'src/app/invoices/[id]/order-check/page.tsx'; do
+  git -C "$checkout" cat-file -e "$expected:$path" ||
+    { printf 'Expected release file is missing: %s\n' "$path" >&2; exit 1; }
+done
+node_version=$(node --version)
+[[ "$node_version" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]] && (( BASH_REMATCH[1] >= 22 )) ||
+  { printf 'Use the approved pilot Node runtime (22 or later); got %s.\n' "$node_version" >&2; exit 1; }
+printf 'Checkout preflight passed for %s (%s). No office compatibility check or deployment was performed.\n' "$actual" "$node_version"

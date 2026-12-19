@@ -39,6 +39,9 @@ export default async function PurchaseHistoryPage({ searchParams }: {
     <main className="mx-auto max-w-5xl px-4 py-8">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
       <h1 className="mt-2 text-2xl font-semibold">Product purchase history</h1>
+      <Link href="/purchase-history/supplier-report" className="mt-2 inline-block text-sm font-medium text-emerald-800 underline">
+        ItemCode supplier and delivery cost report
+      </Link>
       <p className="mt-2 text-sm text-slate-600">Prices are historical observations from uploaded delivery workbooks. They show the values recorded in the source.</p>
       <form className="my-5 grid items-end gap-3 sm:grid-cols-[1fr_1.4fr_1fr_auto]" action="/purchase-history">
         <div>

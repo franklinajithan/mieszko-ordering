@@ -34,6 +34,16 @@ Apply the purchase history migration after the delivery import migration. Financ
 
 The report uses historical observations. Where source VAT treatment, discounts or delivery charges are unknown, it displays the reported values and makes no conversion to a comparable landed cost. Current supplier quotations and cheapest-supplier recommendations remain outside this report.
 
+## ItemCode supplier and delivery cost report
+
+Open the report from Product purchase history. It reads positive deliveries with a recorded ItemCode and barcode from the selected, permitted stores. The latest delivery date determines the barcode for each ItemCode; when dates tie, the most recently imported source row wins. The report shows only supplier IDs and supplier product codes actually recorded for that barcode and ItemCode. It keeps different supplier codes separate and shows the unit/case costs, store and reference from the latest matching supplier delivery.
+
+Map the optional `unitOfMeasure` field to the source cost-basis column (for example, Each or KG) where available. Blank values are not inferred or replaced by older costs. The report does not modify stock, supplier mappings, invoices or delivery records.
+
+### Ordering follow-up (not implemented by the report)
+
+An order can use the report's barcode or a selected supplier's product code, but the recorded delivery cost is not a current quote. Use the existing Order Sheet quote comparison for ordering recommendations: compare only valid quotes for the requested delivery date and the same confirmed product and unit basis. Link an observed supplier ID/code to an orderable supplier mapping only after the match is verified. If a quote or match is missing, show that explicitly; never present the historical cost as today's price or place the order from the report.
+
 ## Delivery data quality review
 
 Apply `2026-12-03-mrms-delivery-quality.sql` after the delivery and purchase history migrations and before enabling delivery imports. The migration inspects previously archived workbooks. The import transaction runs the same detector for each new workbook and stores its flags atomically with the workbook.

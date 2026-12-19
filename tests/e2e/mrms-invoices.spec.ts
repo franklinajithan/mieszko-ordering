@@ -145,3 +145,51 @@ test("registers invoices once, compares one matching delivery workbook and restr
   await expect(page.getByRole("row").filter({ hasText: "INV-001" }).getByRole("cell", { name: "Reconciled" })).toBeVisible();
 
 });
+
+test("compares confirmed order prices without booking or leaking store data", async ({ request }) => {
+  const office = await account("order.evidence.office", "office_manager", 1);
+  const foreign = await account("order.evidence.foreign", "office_manager", 2);
+  const [invoice] = await sql`
+    INSERT INTO mrms_invoice.invoices (store_id, imported_by, supplier_ref, invoice_ref, invoice_date,
+      file_name, file_sha256, original_file)
+    VALUES (1, ${office.id}, '004', 'PILOT-INV-42', '2026-12-19', 'synthetic.xlsx', repeat('e',64), decode('504b','hex'))
+    RETURNING id
+  `;
+  await sql`
+    INSERT INTO mrms_invoice.lines (invoice_id, source_row, item_code, invoiced_units, net_unit_cost)
+    VALUES (${invoice.id}, 2, '000123', 10, 8)
+  `;
+  const [delivery] = await sql`
+    INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
+    VALUES (1, ${office.id}, 'synthetic-delivery.xlsx', repeat('e',64), decode('504b','hex'), '{}', 1) RETURNING id
+  `;
+  await sql`
+    INSERT INTO mrms_delivery.observations (import_id, source_row, delivery_ref, business_date, supplier_ref,
+      delivered_quantity, normalised_values, raw_values)
+    VALUES (${delivery.id}, 2, 'D-PILOT', '2026-12-19', '004', 8,
+      '{"invoiceNumber":"PILOT-INV-42","itemCode":"000123","unitCost":"8"}', '{}')
+  `;
+  const route = `/api/invoices/${invoice.id}/order-evidence`;
+  const review = `/invoices/${invoice.id}/order-check?delivery=${delivery.id}`;
+  const form = { delivery: String(delivery.id), version: "", orderRef: "PILOT-PO-7", expectedDate: "2026-12-19",
+    source: "synthetic supplier confirmation", lines: "000123\t10\t7", basis: "confirmed" };
+  const post = (token: string) => request.post(route, { headers: headers(token), form, maxRedirects: 0 });
+  expect((await post(foreign.token)).status()).toBe(403);
+  const saved = await post(office.token);
+  expect(saved.status()).toBe(303);
+  expect(saved.headers().location).toContain("result=saved");
+  const retry = await post(office.token);
+  expect(retry.headers().location).toContain("result=conflict");
+  const viewed = await request.get(review, { headers: headers(office.token) });
+  expect(viewed.status()).toBe(200);
+  const html = await viewed.text();
+  expect(html).toContain("PILOT-PO-7");
+  expect(html).toContain(">10.00<");
+  expect(html).toContain("Quantity differs");
+  expect((await request.get(review, { headers: headers(foreign.token) })).status()).toBe(404);
+  const [proof] = await sql`
+    SELECT (SELECT count(*)::int FROM mrms_invoice.order_evidence WHERE invoice_id=${invoice.id}) AS snapshots,
+      (SELECT review_version FROM mrms_invoice.invoices WHERE id=${invoice.id}) AS review_version
+  `;
+  expect(proof).toEqual({ snapshots: 1, review_version: 0 });
+});

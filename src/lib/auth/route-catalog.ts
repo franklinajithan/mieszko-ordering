@@ -40,6 +40,7 @@ const pages: Record<string, string> = {
   "/stores": "stores",
   "/deliveries": "delivery",
   "/purchase-history": "purchase",
+  "/purchase-history/supplier-report": "purchase",
   "/delivery-quality": "delivery_quality",
   "/invoices": "invoice",
   "/account/users": "administration",
@@ -105,6 +106,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/imports/wastage/parse": { module: "wastage", methods: { POST: "import" } },
   "/api/imports/wastage": { module: "wastage", methods: { GET: "view", DELETE: "import", POST: "import" } },
   "/api/invoices/[id]/original": { module: "invoice", methods: { GET: "export" } },
+  "/api/invoices/[id]/order-evidence": { module: "invoice", methods: { POST: "create" } },
   "/api/invoices/[id]/review": { module: "invoice", methods: { POST: "approve" } },
   "/api/delivery-imports/[id]/invoice-scan/[row]": { module: "invoice", methods: { POST: "create", GET: "export" } },
   "/api/invoices": { module: "invoice", methods: { POST: "create" } },
@@ -167,6 +169,7 @@ const detailPages: Record<string, string> = {
   "/deliveries/[id]/invoice-scan/[row]": "invoice",
   "/delivery-quality/[id]": "delivery_quality",
   "/invoices/[id]": "invoice",
+  "/invoices/[id]/order-check": "invoice",
 };
 
 function compile<Route>(routes: Record<string, Route>) {

@@ -6,6 +6,8 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoiceReviews, invoicesEnabled } from "@/lib/invoices/register";
 
+import { orderEvidenceEnabled } from "@/lib/invoices/order-evidence";
+
 export default async function InvoiceDetail({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ delivery?: string; after?: string; created?: string; review?: string; reviewBefore?: string }>;
@@ -61,6 +63,8 @@ export default async function InvoiceDetail({ params, searchParams }: {
         </form> : <p className="mt-2 text-sm">No delivery workbook has a matching store, supplier ID and invoice number.</p>}
         {query.delivery && !evidence && <p role="alert" className="mt-2 text-sm">The selected workbook is unavailable for this invoice.</p>}
         {evidence && <p className="mt-3 text-sm">Check quantity units and VAT treatment against the originals before approving any difference. Delivery prices are the reported unit costs.</p>}
+        {evidence && orderEvidenceEnabled() && <Link className="mt-3 block underline"
+          href={`/invoices/${id}/order-check?delivery=${evidence.id}`}>Compare confirmed order prices</Link>}
         {comparison.unkeyed > 0 && <p className="mt-2 text-sm text-amber-900">{comparison.unkeyed} delivery rows lack an ItemCode and could not be compared.</p>}
       </section>
       {rows.length ? <div className="overflow-x-auto">
