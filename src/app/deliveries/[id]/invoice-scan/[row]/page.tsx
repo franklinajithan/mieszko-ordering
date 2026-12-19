@@ -5,7 +5,9 @@ import { userId } from "@/lib/auth/admin-form";
 import { readSession } from "@/lib/auth/session";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
-import { deliveryScanDetails, providerReady, scanEnabled } from "@/lib/invoices/delivery-scans";
+import { deliveryScanDetails, providerReady, scanEnabled, scanReceiptEvidence } from "@/lib/invoices/delivery-scans";
+
+import { matchDraftToReceipt } from "@/lib/invoices/draft-receipt-match";
 
 const errors: Record<string, string> = {
   duplicate: "This exact file is already attached to a delivery at this store. No second draft was created.",
@@ -19,7 +21,7 @@ const statuses: Record<string, string> = {
 const headers = ["Product", "Supplier product code", "Barcode", "Quantity", "Unit", "Net unit cost", "VAT rate", "Net line total"];
 export default async function DeliveryInvoiceScanPage({ params, searchParams }: {
   params: Promise<{ id: string; row: string }>;
-  searchParams: Promise<{ scan?: string; error?: string }>;
+  searchParams: Promise<{ scan?: string; error?: string; basis?: string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !scanEnabled()) notFound();
@@ -37,6 +39,7 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
   const { target, scans } = details;
   const reviewed = scans.find(s => String(s.id) === selected);
   const extracted = reviewed?.extracted;
+  const compared = extracted ? matchDraftToReceipt(extracted.lines, await scanReceiptEvidence(digest,id,Number(row)), query.basis === "confirmed") : null;
   const guided = typeof query.error === "string" && Object.hasOwn(errors, query.error) ? errors[query.error] : null;
 
   return <main className="mx-auto max-w-6xl px-4 py-8">
@@ -63,6 +66,28 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
       <p>{statuses[reviewed.status] ?? reviewed.status}. No invoice has been booked or sent.</p>
       {target.can_export && <a className="underline" href={`/api/delivery-imports/${id}/invoice-scan/${row}?original=${reviewed.id}`}>Download original invoice</a>}
       {reviewed.existing_invoice && <p role="alert">This invoice number is already in the <Link className="underline" href={"/invoices/" + reviewed.existing_invoice}>invoice register</Link> for the delivery supplier. Verify before entering it again.</p>}
+      {compared && reviewed && <section className="my-5 rounded border p-4">
+        <h3 className="font-semibold">Compare draft against selected receipt</h3>
+        <p className="my-2 text-sm">Barcode and supplier code checks use this receipt only. No match does not prove a shortage; a match does not confirm the invoice, store count or cost. Nothing is booked.</p>
+        {extracted?.supplierId && extracted.supplierId !== target.supplier_ref && <p role="alert">Printed supplier ID differs from the selected delivery supplier reference. Verify the document belongs to this delivery.</p>}
+        {query.basis === "confirmed" ? <p className="my-2 text-sm">
+          Comparing reported values on the basis you selected. <Link className="underline" href={"?scan="+reviewed.id}>Hide numeric checks</Link>
+        </p> : <form method="get" className="my-3 flex flex-wrap gap-2">
+          <input type="hidden" name="scan" value={reviewed.id} />
+          <label><input type="checkbox" name="basis" value="confirmed" required /> I verified receipt units, per-unit price basis, tax and currency against the originals.</label>
+          <button className="rounded border px-2 py-1">Compare reported quantities and costs</button>
+        </form>}
+        <div className="overflow-x-auto"><table aria-label="Invoice draft to receipt checks" className="w-full text-left text-sm">
+          <thead><tr>{["Draft line","Invoice identifiers","Receipt source row / ItemCode","Check"].map(x=><th scope="col" className="p-2" key={x}>{x}</th>)}</tr></thead>
+          <tbody>{compared.rows.map(x=><tr key={x.invoiceRow} className="border-t">
+            <th className="p-2" scope="row">{x.invoiceRow} · {x.line.description??"Unreadable description"}</th>
+            <td className="p-2">{x.line.barcode??"—"} / {x.line.supplierProductCode??"—"}</td>
+            <td className="p-2">{x.receipt ? x.receipt.row + " / " + (x.receipt.item_code??"—") : "—"}</td>
+            <td className="p-2">{x.label}{x.quantityCheck&&<div>{x.quantityCheck}</div>}{x.costCheck&&<div>{x.costCheck}</div>}</td>
+          </tr>)}</tbody>
+        </table></div>
+        <p className="mt-2 text-sm">{compared.unpaired.length} receipt rows not matched to a unique draft line.</p>
+      </section>}
       {extracted && <>
         <p className="my-2 text-sm">Verify every field against the original. A dash means the scan did not find a readable value.</p>
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">

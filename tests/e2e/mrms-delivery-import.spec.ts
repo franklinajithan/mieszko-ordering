@@ -285,4 +285,20 @@ test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross
   expect(draft.count).toBe(1);
   const [posted] = await sql`SELECT count(*)::int AS count FROM mrms_invoice.invoices WHERE invoice_ref='fixture-scan'`;
   expect(posted.count).toBe(0);
+  const draftId=new URL(location).searchParams.get("scan");
+  await sql`UPDATE mrms_delivery.observations SET normalised_values=normalised_values || '{"unitOfMeasure":"each"}'
+    WHERE import_id=${entry.import_id} AND source_row=${entry.source_row}`;
+  const draftLine={description:"Synthetic matched line",barcode:"0000000123",supplierProductCode:"00073",quantity:"2",unit:"each",
+    netUnitCost:"1.235600",vatRate:null,netLineTotal:null};
+  const extraction={supplierName:null,supplierId:"0004",invoiceNumber:null,invoiceDate:null,currency:"GBP",
+    netTotal:null,vatTotal:null,grossTotal:null,lines:[draftLine,{...draftLine,barcode:"00222"}]};
+  await sql`UPDATE mrms_invoice.delivery_scans SET status='review',extracted=${sql.json(extraction)} WHERE id=${draftId}`;
+  const draftResponse=await request.get(location, {headers:{cookie:`mrms-local-session=${office}`}});
+  const html=await draftResponse.text();
+  expect(html).toContain("Exact identifier match");
+  expect(html).toContain("Barcode and supplier code do not agree");
+  expect(html).not.toContain("Reported quantity differs");
+  const verified=await request.get(location+"&basis=confirmed",{headers:{cookie:`mrms-local-session=${office}`}});
+  expect(await verified.text()).toContain("Reported quantity differs");
+
 });
