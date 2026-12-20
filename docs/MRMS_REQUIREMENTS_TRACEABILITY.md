@@ -8,7 +8,7 @@ Source: [Ajithan’s saved MRMS 2.0 requirements](https://chatgpt.com/space/page
 | BK-02 | Partial | Immutable Payment Book export copies, up to four explicit invoice references, exact/candidate distinction and no duplication of combined amounts. Live Sheet mapping and confirmed multi-invoice linkage still need verification. |
 | BK-03 | Dev | PDF/JPEG/PNG delivery attachment without Payment Book or shop link, original kept and scoped. |
 | BK-04 | Partial | Opt-in extraction/review, file-level duplicate checks and register reference warnings. Live AI, equivalent different images and cross-source duplicate resolution not qualified. |
-| BK-05 | Partial | Overview, Discrepancies, Documents, Receiving & claims; Excel review. Unified delivery rollup of verified VAT, booked values, open credits and invoice totals still missing. |
+| BK-05 | Partial | Overview, Discrepancies, Documents, Receiving & claims; Excel review. Overview lists exact referenced invoices with verified gross, allocated payments/credits and open balance; no inferred VAT, booking or whole-delivery total. |
 | BK-06 | Partial | Exact ItemCode/barcode/supplier-scoped candidate logic and explicit conflicts. Name-only/catalogue suggestions still require approved mapping input; nothing writes automatically. |
 | BK-07 | Partial | Confirmed each and g/kg rules, unit/price attestation and separate supplier issue evidence. General verified case-to-each conversion across the reconciliation screen not complete. |
 | BK-08 | Partial | Unit-based claim draft with net/VAT/ref, and internal XLSX/PDF reports. No automatic send; consolidated per-delivery commercial report and supplier-address rules not complete. |

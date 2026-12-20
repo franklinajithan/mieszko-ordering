@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import ExcelJS from "exceljs";
 import postgres from "postgres";
@@ -135,9 +136,12 @@ test("registers invoices once, compares one matching delivery workbook and restr
   await page.getByRole("button", { name: "Save review" }).click();
   await expect(page.getByRole("status")).toHaveText("Invoice review saved.");
   await expect(page.getByText("Invoice and complete delivery agree.")).toBeVisible();
-  const audits = await sql`
-    SELECT outcome, review_version, verified_basis FROM mrms_invoice.reviews WHERE invoice_id = ${invoiceId} ORDER BY review_version
-  `;
+  // Use one simple query so a concurrent browser prefetch cannot interleave
+  // with unnamed bind parameters on the synthetic PGlite socket.
+  if (!/^\d+$/.test(invoiceId)) throw new Error("Invalid fixture invoice ID");
+  const audits = await sql.unsafe(
+    `SELECT outcome, review_version, verified_basis FROM mrms_invoice.reviews WHERE invoice_id = ${invoiceId} ORDER BY review_version`
+  ).simple();
   expect(audits).toEqual([
     { outcome: "needs_review", review_version: 1, verified_basis: true },
     { outcome: "reconciled", review_version: 2, verified_basis: true },
@@ -470,7 +474,7 @@ test("allocates verified bank payments and credit without reusing evidence",asyn
   const other=await account("settle.other.fixture","office_manager",2);
   const make=async(store:number,user:number,ref:string,sha:string)=>(await sql`
     INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
-    VALUES(${store},${user},'004',${ref},'2026-12-19','settlement.xlsx',repeat(${sha},64),decode('504b','hex')) RETURNING id`)[0].id;
+    VALUES(${store},${user},'004',${ref},'2026-12-19','settlement.xlsx',${createHash("sha256").update("settlement-fixture:" + ref + ":" + sha).digest("hex")},decode('504b','hex')) RETURNING id`)[0].id;
   const one=await make(1,office.id,"SET-1","a"),two=await make(1,office.id,"SET-2","b"),foreign=await make(2,other.id,"SET-3","c");
   const pay=(id:string,token:string,ref:string,sourceAmount:string,invoiceAmount:string,allocate:string,evidenceType="bank_payment")=>
     request.post(`/api/invoices/${id}/settlement`,{headers:headers(token),multipart:{ref,sourceAmount,invoiceAmount,allocate,evidenceType,verified:"yes"}});
@@ -490,6 +494,28 @@ test("allocates verified bank payments and credit without reusing evidence",asyn
   expect((await pay(one,office.token,"CR-001","10.10","50.10","10.10","credit_note")).status()).toBe(201);
   const closed=await request.get(`/invoices/${one}/settlement`,{headers:headers(office.token)});
   expect(await closed.text()).toContain("Open balance £<!-- -->0.00");
+  const [delivery]=await sql`
+    INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES (1,${office.id},'settlement-delivery.xlsx',repeat('8',64),decode('504b','hex'),'{}',5) RETURNING id`;
+  await sql`
+    INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES
+    (${delivery.id},2,'D-SET-1','2026-12-19','004',1,'{"invoiceNumber":"SET-1"}','{}'),
+    (${delivery.id},3,'D-SET-1','2026-12-19','004',2,'{"invoiceNumber":"SET-1"}','{}'),
+    (${delivery.id},4,'D-SET-2','2026-12-19','004',1,'{"invoiceNumber":"SET-2"}','{}'),
+    (${delivery.id},5,'D-SET-3','2026-12-19','004',1,'{"invoiceNumber":"SET-3"}','{}')`;
+  await make(1,office.id,"SET-PENDING","d");
+  await sql`
+    INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES (${delivery.id},6,'D-SET-4','2026-12-19','004',1,'{"invoiceNumber":"SET-PENDING"}','{}')`;
+  const overview=await request.get(`/deliveries/${delivery.id}`,{headers:headers(office.token)});
+  expect(overview.status()).toBe(200);
+  const overviewHtml=await overview.text();
+  expect(overviewHtml).toContain("Linked invoices and settlement");
+  for(const text of ["Fully allocated","Open balance","No verified gross amount","SET-PENDING","50.10","4.90","10.10"]) expect(overviewHtml).toContain(text);
+  expect(overviewHtml).not.toContain(`href="/invoices/${foreign}?delivery=${delivery.id}"`);
+  expect(overviewHtml.split(`href="/invoices/${one}?delivery=${delivery.id}"`)).toHaveLength(2);
+  expect((await request.get(`/deliveries/${delivery.id}`,{headers:headers(other.token)})).status()).toBe(404);
   const [claim]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations a WHERE invoice_id=${one}`;
   expect(claim.n).toBe(2);
 });

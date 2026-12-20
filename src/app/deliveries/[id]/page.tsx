@@ -7,7 +7,7 @@ import {userId} from "@/lib/auth/admin-form";
 import {digestSessionToken} from "@/lib/auth/credentials";
 import {readSession} from "@/lib/auth/session";
 import {deliveryImportDetails,deliveryImportsEnabled} from "@/lib/deliveries/imports";
-import {deliveryWorkspaceDocumentGroups,deliveryWorkspaceInvoices,deliveryWorkspaceSummary} from "@/lib/deliveries/workspace";
+import {deliveryWorkspaceDocumentGroups,deliveryWorkspaceInvoiceOverview,deliveryWorkspaceInvoices,deliveryWorkspaceSummary} from "@/lib/deliveries/workspace";
 import {scanEnabled} from "@/lib/invoices/delivery-scans";
 import {invoiceComparison,invoicesEnabled} from "@/lib/invoices/register";
 import {receivingIssuesEnabled} from "@/lib/invoices/receiving-issues";
@@ -37,10 +37,11 @@ export default async function DeliveryImportPage({params,searchParams}:{
   if(!detail)notFound();
   const invoiceAccess=invoicesEnabled()&&detail.can_view_invoices;
   const attachmentAccess=invoiceAccess&&scanEnabled();
-  const [summary,exact,groups]=await Promise.all([
+  const [summary,exact,groups,invoiceOverview]=await Promise.all([
     deliveryWorkspaceSummary(digest,id),
     invoiceAccess&&tab!=="overview"?deliveryWorkspaceInvoices(digest,id):[],
     tab==="documents"&&attachmentAccess?deliveryWorkspaceDocumentGroups(digest,id,cursor(q.docAfter)):[],
+    invoiceAccess&&tab==="overview"?deliveryWorkspaceInvoiceOverview(digest,id):[],
   ]);
   const invoiceId=typeof q.invoice==="string"?userId(q.invoice):null;
   const selected=tab==="discrepancies"?(exact.slice(0,50).find(i=>i.id===invoiceId)??(!q.invoice&&exact.length===1?exact[0]:null)):null;
@@ -68,6 +69,23 @@ export default async function DeliveryImportPage({params,searchParams}:{
     </dl>
     {tab==="overview"&&<section aria-label="Overview" className="space-y-3">
       <p className="text-sm text-slate-700">A workbook can contain several deliveries. Reported receipt is not a physical count; a reference does not confirm booking or payment.</p>
+      {invoiceAccess&&<section aria-label="Invoice and settlement overview" className="space-y-2">
+        <h2 className="text-lg font-semibold">Invoice and settlement overview</h2>
+        <p className="text-sm text-slate-700">Exact store, supplier and invoice references only. Amounts apply to the whole invoice, not just this workbook. Credits are recorded supplier credit, not claim drafts. VAT and external booking are not verified here.</p>
+        {invoiceOverview.length===0?<p className="text-sm">No exact registered invoice for this workbook.</p>:
+          <WorkbookGrid title="Linked invoices and settlement" scopeLabel="Latest 50 exact references · whole invoice values in GBP"
+            columns={[{key:"ref",label:"Invoice"},{key:"supplier",label:"Supplier"},{key:"date",label:"Invoice date",kind:"date"},
+              {key:"comparison",label:"Receipt review"},{key:"gross",label:"Verified gross £",kind:"number"},
+              {key:"paid",label:"Payment allocated £",kind:"number"},{key:"credit",label:"Credit allocated £",kind:"number"},
+              {key:"balance",label:"Open balance £",kind:"number"},{key:"status",label:"Settlement evidence"}]}
+            rows={invoiceOverview.slice(0,50).map(i=>({id:i.id,cells:{
+              ref:cell(i.reference,`/invoices/${i.id}?delivery=${id}`),supplier:cell(i.supplier),date:cell(i.invoice_date),
+              comparison:cell(i.reviewed_here?(i.review==="reconciled"?"Reconciled here":"Needs review"):i.review?"Latest review is not tied to this workbook":"Not reviewed"),
+              gross:cell(i.gross),paid:cell(i.paid),credit:cell(i.credits),balance:cell(i.open,`/invoices/${i.id}/settlement`),
+              status:cell(i.gross===null?"No verified gross amount":i.open==="0.00"?"Fully allocated":"Open balance"),
+            }}))}/>}
+        {invoiceOverview.length>50&&<p className="text-sm">More exact references exist. Use Supplier invoices to find older records.</p>}
+      </section>}
       <WorkbookGrid title="Imported receipt rows" scopeLabel="Current page only" canExport={detail.can_export}
         columns={attachmentAccess?[...receiptColumns,{key:"documents",label:"Documents"}]:receiptColumns}
         rows={receiptRows.map(r=>({id:String(r.row),cells:{row:cell(r.row),delivery:cell(r.delivery),day:cell(r.day),supplier:cell(r.supplier),
