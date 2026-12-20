@@ -6,8 +6,9 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { scanEnabled } from "@/lib/invoices/delivery-scans";
-import { bookkeepingQueueEnabled, bookkeepingQueue, bookkeepingStores, businessDay, londonBusinessDay, queuePageSize, queueState, type QueueState } from "@/lib/invoices/bookkeeping-queue";
+import { bookkeepingQueueEnabled, bookkeepingQueue, bookkeepingStores, businessDay, londonBusinessDay, queuePageSize, queueState, type QueueFilter, type QueueState } from "@/lib/invoices/bookkeeping-queue";
 
+import { addDaysIso } from "@/utils/order-sheet-form";
 import { paymentBookImportsEnabled } from "@/lib/invoices/payment-book-import";
 
 const states: [QueueState, string][] = [
@@ -21,7 +22,7 @@ const descriptions: Record<QueueState, string> = {
   registered:"Open the registered invoice to review it.",
 };
 export default async function BookkeepingPage({ searchParams }: {
-  searchParams: Promise<{ day?: string; store?: string; state?: string; page?: string }>;
+  searchParams: Promise<{ day?: string; days?: string; store?: string; state?: string; page?: string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !bookkeepingQueueEnabled()) notFound();
@@ -37,9 +38,12 @@ export default async function BookkeepingPage({ searchParams }: {
   if (query.store && !selected) notFound();
   const parsedDay = businessDay(query.day);
   const day = parsedDay ?? londonBusinessDay();
-  const state = queueState(query.state);
+  const days = query.days === "14" ? 14 : query.days === "7" ? 7 : query.days === "1" || query.day ? 1 : 7;
+  const start = addDaysIso(day,1-days);
+  const from = start.startsWith("0000") ? "0001-01-01" : start;
+  const state = query.state === "all" ? null : queueState(query.state) ?? (query.day ? null : "attention");
   const page = typeof query.page === "string" && /^\d{1,3}$/.test(query.page) ? Number(query.page) : 0;
-  const result = await bookkeepingQueue({digest, store:selected?.id ?? null, day, state, page});
+  const result = await bookkeepingQueue({digest, store:selected?.id ?? null, from, day, state, page});
   const rows = result.rows.slice(0, queuePageSize);
   const canOpenDrafts = scanEnabled();
   const gridRows = rows.map(row => {
@@ -56,7 +60,7 @@ export default async function BookkeepingPage({ searchParams }: {
       text:"Open invoice drafts", href:"/deliveries/" + row.import_id + "/invoice-scan/" + row.source_row,
     } : null;
     return {
-      id:JSON.stringify([row.store_id,row.supplier_ref,row.delivery_ref]),
+      id:JSON.stringify([row.store_id,row.day,row.supplier_ref,row.delivery_ref]),
       cells:{
         store:{text:row.store},
         supplier:{text:row.supplier_ref},
@@ -73,37 +77,63 @@ export default async function BookkeepingPage({ searchParams }: {
   });
   const counts = result.counts;
   const total = states.reduce((sum,[k]) => sum + (counts[k] ?? 0), 0);
-  const url = (nextState: QueueState | null, nextPage = 0) => "/bookkeeping?" + new URLSearchParams({
-    day, ...(selected ? {store:String(selected.id)} : {}), ...(nextState ? {state:nextState} : {}), ...(nextPage ? {page:String(nextPage)} : {}),
+  const attention = total - (counts.registered ?? 0);
+  const url = (nextState: QueueFilter | null, nextPage = 0) => "/bookkeeping?" + new URLSearchParams({
+    day, days:String(days), state:nextState??"all", ...(selected ? {store:String(selected.id)} : {}), ...(nextPage ? {page:String(nextPage)} : {}),
   });
-  return <main className="mx-auto max-w-7xl px-4 py-8">
-    <h1 className="text-2xl font-semibold">Bookkeeping inbox</h1>
-    {paymentBookImportsEnabled() && <Link className="mt-2 inline-block underline" href="/bookkeeping/payment-book">Payment Book import</Link>}
-    <p className="mt-2 text-sm">See which imported deliveries have a registered invoice and what needs attention. Blank or unregistered references do not prove missing goods. Registered does not mean checked, booked or paid.</p>
+  return <main className="mx-auto max-w-7xl space-y-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6" aria-label="Invoice desk">
+      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Invoice desk</p>
+      <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Bookkeeping inbox</h1>
+          <p className="mt-2 max-w-2xl text-sm text-slate-600">Start with delivery references that need attention. Registration is separate from receipt review, booking and payment.</p>
+        </div>
+        {paymentBookImportsEnabled() && <Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-800" href="/bookkeeping/payment-book">Payment Book import</Link>}
+      </div>
+      <nav aria-label="Invoice work queues" className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {[
+          {key:"attention" as const,name:"Needs attention",count:attention,
+            description:"Missing or not fully registered",tone:"border-amber-200 bg-amber-50"},
+          {key:"registered" as const,name:"Invoices registered",count:counts.registered??0,
+            description:"Still check, book and settle separately",tone:"border-emerald-200 bg-emerald-50"},
+          {key:null,name:"All imported deliveries",count:total,
+            description:"Selected stores and dates only",tone:"border-slate-200 bg-slate-50"},
+        ].map(card=><Link key={card.name} href={url(card.key)} aria-current={state===card.key?"page":undefined}
+          className={`rounded-lg border p-3 text-slate-900 ${card.tone} ${state===card.key?"ring-2 ring-inset ring-emerald-700":"hover:border-slate-400"}`}>
+          <span className="text-sm font-semibold">{card.name}</span>
+          <span className="mt-1 block text-xl font-semibold tabular-nums">{card.count}</span>
+          <span className="mt-1 block text-xs text-slate-600">{card.description}</span>
+        </Link>)}
+      </nav>
+    </section>
     {query.day && !parsedDay && <p role="alert">That date was invalid; showing the current UK business day.</p>}
-    <form className="my-5 flex flex-wrap items-end gap-3" action="/bookkeeping">
-      <div><label htmlFor="queue-day" className="block text-sm">Business date</label>
+    <form className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4" action="/bookkeeping">
+      <div><label htmlFor="queue-day" className="block text-sm">Ending on (UK)</label>
         <input id="queue-day" name="day" type="date" defaultValue={day} required className="rounded border p-2" /></div>
+      <div><label htmlFor="queue-days" className="block text-sm">Look back</label>
+        <select id="queue-days" name="days" defaultValue={days} className="rounded border p-2">
+          <option value="1">Selected day</option><option value="7">7 days</option><option value="14">14 days</option>
+        </select></div>
       <div><label htmlFor="queue-store" className="block text-sm">Store</label>
         <select id="queue-store" name="store" defaultValue={selected?.id ?? ""} className="rounded border p-2">
           <option value="">All permitted stores</option>{stores.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}
         </select></div>
-      {state && <input type="hidden" name="state" value={state} />}
-      <button className="rounded bg-emerald-800 px-4 py-2 text-white">Show deliveries</button>
+      <input type="hidden" name="state" value={state??"all"} />
+      <button className="rounded-lg bg-emerald-800 px-4 py-2 text-white">Show deliveries</button>
     </form>
-    <nav aria-label="Filter by invoice state" className="mb-5 flex flex-wrap gap-2">
-      <Link className="rounded border p-2" aria-current={!state ? "page" : undefined} href={url(null)}>All deliveries ({total})</Link>
-      {states.map(([key,label]) => <Link key={key} className="rounded border p-2"
+    <nav aria-label="Filter by invoice state" className="flex flex-wrap gap-2">
+      {states.slice(0,3).map(([key,label]) => <Link key={key} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm aria-[current=page]:border-emerald-800 aria-[current=page]:font-semibold"
         aria-current={state === key ? "page" : undefined} href={url(key)}>{label} ({counts[key] ?? 0})</Link>)}
     </nav>
-    {!rows.length ? <p role="status">{total ? "No deliveries match this filter or page." : "No qualifying delivery imports for this date. Import coverage is unknown; this does not mean no deliveries arrived."}</p> :
+    {!rows.length ? <p role="status">{total ? "No deliveries match this filter or page." : "No qualifying delivery imports in this period. Import coverage is unknown; this does not mean no deliveries arrived."}</p> :
       <WorkbookGrid title="Delivery invoice inbox" canExport={false}
-        scopeLabel={`Server page ${page+1} · ${day} · ${selected?.name ?? "All permitted stores"}`}
+        scopeLabel={`Server page ${page+1} · ${days===1?day:from+" to "+day} · ${selected?.name ?? "All permitted stores"}`}
         columns={[
-          {key:"store",label:"Store"}, {key:"supplier",label:"Supplier ID"}, {key:"delivery",label:"Delivery"},
-          {key:"day",label:"Business date",kind:"date"}, {key:"source",label:"Import source"},
-          {key:"observed",label:"Observed lines",kind:"number"}, {key:"invoices",label:"Invoice references"},
-          {key:"state",label:"Registration state"}, {key:"next",label:"Next action"},
+          {key:"store",label:"Store"}, {key:"delivery",label:"Delivery"}, {key:"day",label:"Business date",kind:"date"},
+          {key:"state",label:"Registration state"}, {key:"next",label:"Next action"}, {key:"invoices",label:"Invoice references"},
+          {key:"supplier",label:"Supplier ID"}, {key:"source",label:"Import source"},
+          {key:"observed",label:"Observed lines",kind:"number"},
         ]} rows={gridRows}/>}
     <nav aria-label="Queue pages" className="mt-4 flex gap-4">
       {page > 0 && <Link className="underline" href={url(state,page-1)}>Previous page</Link>}

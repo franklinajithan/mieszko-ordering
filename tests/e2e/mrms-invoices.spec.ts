@@ -260,7 +260,7 @@ test("compares confirmed order prices without booking or leaking store data", as
 
 });
 
-test("prioritizes incomplete invoice references in the bookkeeping inbox", async ({ request }) => {
+test("prioritizes incomplete invoice references in the bookkeeping inbox", async ({ request, page }, info) => {
   const office = await account("queue.office.fixture", "office_manager", 1);
   const foreign = await account("queue.foreign.fixture", "office_manager", 2);
   const day = "2026-12-20";
@@ -306,6 +306,24 @@ test("prioritizes incomplete invoice references in the bookkeeping inbox", async
   expect(await filtered.text()).toContain("D-CLEAN");
   expect(await filtered.text()).not.toContain("D-NO-REF");
   expect((await request.get("/bookkeeping?day="+day+"&store=2",{headers:headers(office.token)})).status()).toBe(404);
+  // Repeated references on different dates must remain distinct; stores stay scoped.
+  await sql`
+    INSERT INTO mrms_delivery.observations (import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    SELECT id,7,'D-NO-REF','2026-12-18','004',1,'{"itemCode":"0001"}','{}'
+    FROM mrms_delivery.imports WHERE original_name='queue-revision.xlsx'
+  `;
+  await page.context().addCookies([{name:"mrms-local-session",value:office.token,url:origin}]);
+  await page.setViewportSize({width:1440,height:1040});
+  await page.goto("/bookkeeping?day="+day+"&days=7&state=attention");
+  const grid=page.getByRole("grid",{name:"Delivery invoice inbox"});
+  await expect(grid.getByRole("gridcell",{name:"D-NO-REF",exact:true})).toHaveCount(2);
+  await expect(grid.getByRole("gridcell",{name:"D-CLEAN",exact:true})).toHaveCount(0);
+  await expect(grid.getByRole("gridcell",{name:"D-FOREIGN",exact:true})).toHaveCount(0);
+  await expect(grid.locator("tbody tr").first().getByRole("gridcell",{name:"2026-12-18",exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("MRMS-Bookkeeping-Invoice-Desk.png"),animations:"disabled",fullPage:true});
+  await page.getByRole("link",{name:/Invoices registered/}).click();
+  await expect(grid.getByRole("gridcell",{name:"D-CLEAN",exact:true})).toBeVisible();
+  expect(page.url()).toContain("days=7");
   const empty = await request.get("/bookkeeping?day=2026-12-29", {headers:headers(office.token)});
   expect(await empty.text()).toContain("Import coverage is unknown");
 });

@@ -20,8 +20,9 @@ export function businessDay(value?: string) {
 
 const stateOptions = ["reference_missing", "not_registered", "partly_registered", "registered"] as const;
 export type QueueState = typeof stateOptions[number];
-export function queueState(input?: string): QueueState | null {
-  return stateOptions.find(value => value === input) ?? null;
+export type QueueFilter = QueueState | "attention";
+export function queueState(input?: string): QueueFilter | null {
+  return input === "attention" ? input : stateOptions.find(value => value === input) ?? null;
 }
 
 function permittedStores(digest: string, store: number | null = null) {
@@ -43,19 +44,19 @@ type QueueEntry = {
   state: QueueState; invoices: InvoiceLink[];
 };
 
-export async function bookkeepingQueue(input: { digest: string; store: number | null; day: string; state: QueueState | null; page: number }) {
-  const { digest, store, day, state, page } = input;
+export async function bookkeepingQueue(input: { digest: string; store: number | null; from: string; day: string; state: QueueFilter | null; page: number }) {
+  const { digest, store, from, day, state, page } = input;
   const [result] = await getDb().execute<{ counts: Record<QueueState, number>; rows: QueueEntry[] }>(sql`
     WITH allowed AS MATERIALIZED (${permittedStores(digest, store)}),
     latest AS (
-      SELECT DISTINCT ON (d.store_id, o.supplier_ref, o.delivery_ref)
+      SELECT DISTINCT ON (d.store_id, o.business_date, o.supplier_ref, o.delivery_ref)
         d.store_id, a.name AS store, o.supplier_ref, o.delivery_ref, o.business_date,
         d.id AS import_id, d.original_name AS source_name
       FROM mrms_delivery.observations o
       JOIN mrms_delivery.imports d ON d.id = o.import_id
       JOIN allowed a ON a.id = d.store_id
-      WHERE o.business_date = ${day}::date
-      ORDER BY d.store_id, o.supplier_ref, o.delivery_ref, d.id DESC
+      WHERE o.business_date BETWEEN ${from}::date AND ${day}::date
+      ORDER BY d.store_id, o.business_date, o.supplier_ref, o.delivery_ref, d.id DESC
     ), rollup AS (
       SELECT l.store_id, l.store, l.supplier_ref, l.delivery_ref, l.business_date, l.import_id, l.source_name,
         min(o.source_row) AS source_row, count(*)::integer AS observed_count,
@@ -84,10 +85,10 @@ export async function bookkeepingQueue(input: { digest: string; store: number | 
     )
     SELECT COALESCE((SELECT jsonb_object_agg(state, total) FROM
       (SELECT state, count(*)::integer AS total FROM classified GROUP BY state) c), '{}'::jsonb) AS counts,
-      COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.sort_key, p.store, p.store_id, p.supplier_ref, p.delivery_ref) FROM (
+      COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.sort_key, p.day, p.store, p.store_id, p.supplier_ref, p.delivery_ref) FROM (
         SELECT *, CASE WHEN state = 'registered' THEN 1 ELSE 0 END AS sort_key FROM classified
-        ${state ? sql`WHERE state = ${state}` : sql``}
-        ORDER BY sort_key, store, store_id, supplier_ref, delivery_ref
+        ${state === "attention" ? sql`WHERE state <> 'registered'` : state ? sql`WHERE state = ${state}` : sql``}
+        ORDER BY sort_key, day, store, store_id, supplier_ref, delivery_ref
         LIMIT ${queuePageSize + 1} OFFSET ${page * queuePageSize}
       ) p), '[]'::jsonb) AS rows
   `);
