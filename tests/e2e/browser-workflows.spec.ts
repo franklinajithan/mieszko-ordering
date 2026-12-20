@@ -15,7 +15,7 @@ test('browser: dashboard, live editing, supplier Excel and history',async({page,
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   const result=await (await request.post('/api/order-sheet/generate',{data:input})).json();expect(result.success).toBe(true);
   await page.goto('/');await expect(page.getByRole('heading',{name:'Dashboard',exact:true})).toBeVisible();
-  await expect(page.getByRole('heading',{name:'Trading overview'})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Store sales at a glance'})).toBeVisible();
   await page.goto(`/orders/${result.data.orderId}`);
   const quantity=page.getByRole('textbox',{name:'Order quantity for MLEKPOL Milk 1L at Hounslow'});
   await quantity.fill('13');
@@ -68,16 +68,18 @@ test('browser: manually queue Book Stock, run fixture downloader and worker, obs
   const milk=result.data.items.find((item:{storeProductId:number})=>item.storeProductId===11);expect(Number(milk.currentStock)).toBe(25);
 });
 
-test('browser: dashboard totals, freshness warnings and all primary screens render correctly',async({page})=>{
+test('browser: dashboard totals, relocated freshness warnings and primary screens',async({page})=>{
  await sql.unsafe(`TRUNCATE daily_sales,rtc_sales,wastage;
- INSERT INTO daily_sales(store_product_id,sales_date,sold_qty) VALUES(11,(now() AT TIME ZONE 'Europe/London')::date,100),(21,(now() AT TIME ZONE 'Europe/London')::date,200);
- INSERT INTO rtc_sales(store_product_id,rtc_date,rtc_qty) VALUES(11,(now() AT TIME ZONE 'Europe/London')::date,7);
- INSERT INTO wastage(store_product_id,wastage_date,wastage_qty) VALUES(11,(now() AT TIME ZONE 'Europe/London')::date,3);
- INSERT INTO data_import_runs(store_id,source_type,trigger_type,status,imported_at) VALUES(1,'normal_sales','nightly','success',now()-interval '3 days');`);
- await page.goto('/');const overview=page.getByRole('region',{name:'Trading overview'});
- for(const [label,value] of [['Active stores','7'],['Active products','3'],['Normal Sales units','300'],['RTC Sales units','7'],['Wastage units','3']]){
-  await expect(overview.getByText(label,{exact:true}).locator('..').getByText(value,{exact:true})).toBeVisible();
- }
+ INSERT INTO daily_sales(store_product_id,sales_date,sold_qty) VALUES(11,(now() AT TIME ZONE 'Europe/London')::date-1,100),(21,(now() AT TIME ZONE 'Europe/London')::date-1,200);
+ INSERT INTO rtc_sales(store_product_id,rtc_date,rtc_qty) VALUES(11,(now() AT TIME ZONE 'Europe/London')::date-1,7);
+ INSERT INTO wastage(store_product_id,wastage_date,wastage_qty) VALUES(11,(now() AT TIME ZONE 'Europe/London')::date-1,3);
+ INSERT INTO data_import_runs(store_id,source_type,trigger_type,status,source_start_date,source_end_date,imported_at)
+ VALUES(1,'normal_sales','manual','success',(now() AT TIME ZONE 'Europe/London')::date-1,(now() AT TIME ZONE 'Europe/London')::date-1,now());`);
+ await page.goto('/');const overview=page.getByRole('grid',{name:'Store sales summary'});
+ await expect(overview.getByRole('row',{name:/Hounslow/})).toContainText('100');
+ await expect(overview.getByRole('row',{name:/Perivale/})).toContainText('Not verified');
+ await expect(page.getByRole('region',{name:'Live data import monitoring'})).toHaveCount(0);
+ await page.goto('/operations');
  await expect(page.getByRole('region',{name:'Live data import monitoring'}).getByText('Report date is out of date',{exact:true}).first()).toBeVisible();
  await expect(page.getByText('No successful worker import recorded',{exact:true}).first()).toBeVisible();
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
@@ -90,7 +92,7 @@ test('browser: dashboard totals, freshness warnings and all primary screens rend
 test('browser: retry a failed nightly import and observe the successful linked attempt',async({page})=>{
   const [original]=await sql`INSERT INTO data_import_runs(store_id,source_type,trigger_type,status,source_start_date,source_end_date,error_message)
     VALUES(1,'normal_sales','nightly','failed','2026-10-07','2026-10-07','Fixture timeout') RETURNING id`;
-  await page.goto('/');const monitor=page.getByRole('region',{name:'Live data import monitoring'});
+  await page.goto('/operations');const monitor=page.getByRole('region',{name:'Live data import monitoring'});
   await monitor.getByRole('button',{name:'Retry normal sales import for Hounslow',exact:true}).click();
   await expect(monitor.getByRole('status')).toContainText('Import retry queued');
   const attempts=await sql`SELECT status,source_start_date::text AS start,source_end_date::text AS end,details FROM data_import_runs ORDER BY id`;

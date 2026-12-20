@@ -35,6 +35,9 @@ export function ControlCentreView(){
      <Link className="mt-3 block text-sm text-blue-700 underline" href={`/data-quality${store.id?`?storeId=${store.id}`:''}`}>{store.missingMappings} missing mappings · {store.missingPrices} missing prices · {store.qualityIssues} findings</Link>
     </section>;
    })}</div></>:null}
-  <DataOperationsStatus />
+  <section aria-label="Import monitoring and scheduling" className="space-y-3">
+   <Link href="/automation" className="inline-flex rounded-lg border bg-white px-3 py-2 text-sm font-medium">Open CRM scheduling settings</Link>
+   <DataOperationsStatus />
+  </section>
  </div>;
 }

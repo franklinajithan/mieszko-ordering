@@ -34,7 +34,6 @@ export const navGroups: NavGroup[] = [
     title: "Dashboard",
     items: [
       item("/", "Management Dashboard", Home),
-      item("/operations", "Office Operations", LayoutDashboard),
     ],
   },
   {
@@ -43,6 +42,14 @@ export const navGroups: NavGroup[] = [
       item("/bookkeeping", "Bookkeeping inbox", BookOpen),
       item("/invoices", "Supplier invoices", FileSpreadsheet),
       item("/bookkeeping/payment-book", "Payment Book import", FileSpreadsheet),
+    ],
+  },
+  {
+    title: "Delivery Management",
+    items: [
+      item("/deliveries", "Delivery imports", Truck),
+      item("/purchase-history", "Purchase history", FileSpreadsheet),
+      item("/delivery-quality", "Delivery data quality", AlertTriangle),
     ],
   },
   {
@@ -65,14 +72,6 @@ export const navGroups: NavGroup[] = [
       item("/promotion-verification", "Promotion Verification", BookOpen),
       item("/extraction-history", "Extraction History", FileSpreadsheet),
       item("/promotion-calendar", "Promotion Calendar", CalendarDays),
-    ],
-  },
-  {
-    title: "Delivery Management",
-    items: [
-      item("/deliveries", "Delivery imports", Truck),
-      item("/purchase-history", "Purchase history", FileSpreadsheet),
-      item("/delivery-quality", "Delivery data quality", AlertTriangle),
     ],
   },
   {
@@ -130,8 +129,9 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: "Scheduling and Automation",
+    title: "Automation & Operations",
     items: [
+      item("/operations", "Office Operations", LayoutDashboard),
       item("/automation", "CRM Downloads", FileSpreadsheet),
       item("/scheduled-activity", "Till Receive Activity", CalendarDays),
     ],

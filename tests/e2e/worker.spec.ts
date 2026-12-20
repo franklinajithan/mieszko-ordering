@@ -23,7 +23,7 @@ test('worker: seven-store scheduled Excel imports through dashboard, order and f
  }
  run(config,['--enqueue-date','2026-10-07']);expect(Number((await sql`SELECT count(*) FROM data_import_runs`)[0].count)).toBe(21);
  expect((await sql`SELECT count(*) FROM data_import_runs WHERE source_type='book_stock'`)[0].count).toBe('0');
- await page.goto('/');await expect(page.getByRole('heading',{name:'Trading overview'})).toBeVisible();
+ await page.goto('/');await expect(page.getByRole('heading',{name:'Store sales at a glance'})).toBeVisible();
  const generated=await request.post('/api/order-sheet/generate',{data:{storeIds:[1,2,3,4,5,6,7],supplierIds:[1,2,3],departmentIds:[1],orderDate:'2026-10-08',deliveryDate:'2026-10-10',includeBookStock:true,includeFutureDeliveries:false,includeRtc:true,includeWastage:true,soldQtyMethod:'average',comparisonPeriods:[{startDate:'2026-10-01',endDate:'2026-10-07'}],shortfallPeriods:[{startDate:'2026-10-10',endDate:'2026-10-12'}]}});
  expect(generated.status()).toBe(200);const order=(await generated.json()).data;
  const milk=order.items.find((row:{storeProductId:number})=>row.storeProductId===11);expect(Number(milk.suggestedOrderQty)).toBe(7.5);

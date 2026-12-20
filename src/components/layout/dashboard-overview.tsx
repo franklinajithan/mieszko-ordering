@@ -1,36 +1,85 @@
-import Link from 'next/link';
-import { db } from '@/db';
-import { sql } from 'drizzle-orm';
+import Link from "next/link";
+import { WorkbookGrid } from "@/components/grid/workbook-grid";
+import { salesCalendar, salesDay, salesPeriod, weekChange } from "@/lib/dashboard/sales-calendar";
+import { loadStoreSales } from "@/lib/dashboard/sales-data";
+import { todayIso } from "@/utils/order-sheet-form";
 
-async function loadOverview() {
-  try {
-    // Each feed is aggregated separately: joining raw movement rows multiplies totals.
-    const [totals, recent] = await Promise.all([
-      db.execute(sql`SELECT
-        (SELECT count(*) FROM stores WHERE is_active=true)::int AS stores,
-        (SELECT count(*) FROM products WHERE is_active=true)::int AS products,
-        (SELECT count(*) FROM crm_partial_publications WHERE report_date >= (now() AT TIME ZONE 'Europe/London')::date-6 AND report_date <= (now() AT TIME ZONE 'Europe/London')::date)::int AS partial_reports,
-        (SELECT coalesce(sum(sold_qty),0)::text FROM daily_sales WHERE sales_date >= (now() AT TIME ZONE 'Europe/London')::date-6 AND sales_date <= (now() AT TIME ZONE 'Europe/London')::date) AS normal_sales,
-        (SELECT coalesce(sum(rtc_qty),0)::text FROM rtc_sales WHERE rtc_date >= (now() AT TIME ZONE 'Europe/London')::date-6 AND rtc_date <= (now() AT TIME ZONE 'Europe/London')::date) AS rtc,
-        (SELECT coalesce(sum(wastage_qty),0)::text FROM wastage WHERE wastage_date >= (now() AT TIME ZONE 'Europe/London')::date-6 AND wastage_date <= (now() AT TIME ZONE 'Europe/London')::date) AS wastage`),
-      db.execute(sql`SELECT o.id, o.order_date, o.delivery_date, o.status,
-        count(i.id)::int AS lines, coalesce(sum(i.estimated_line_cost),0)::text AS cost,
-        count(i.id) FILTER (WHERE i.final_order_qty>0 AND i.price_status <> 'complete')::int AS needs_price_check
-        FROM orders o LEFT JOIN order_items i ON i.order_id=o.id
-        GROUP BY o.id ORDER BY o.created_at DESC LIMIT 12`),
-    ]);
-    return { totals, recent };
-  } catch { return null; }
-}
-export async function DashboardOverview() {
-  const data = await loadOverview();
-  if (!data) return <p role="status" className="rounded border border-amber-200 bg-amber-50 p-4 text-sm">Trading overview is unavailable. Check the database connection and pending migrations. No figures have been estimated.</p>;
-  const {totals, recent} = data;
-    const total = totals[0];
-    return <section className="space-y-4" aria-label="Trading overview">
-      <div><h3 className="text-lg font-semibold">Trading overview</h3><p className="text-xs text-zinc-500">Imported quantities for the last 7 calendar days, including today (London). Missing imports are not estimates.</p></div>
-      <>{Number(total.partial_reports)>0&&<p role="status" className="rounded border border-amber-300 bg-amber-50 p-3 text-sm">{Number(total.partial_reports)} partial reports in these totals: matching rows are saved, but unmatched products remain. <Link className="underline" href="/unmatched-products">Review unmatched products</Link></p>}</><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">{[['Active stores',total.stores],['Active products',total.products],['Normal Sales units',total.normal_sales],['RTC Sales units',total.rtc],['Wastage units',total.wastage]].map(([label,value])=><div key={String(label)} className="rounded-xl border bg-white p-4"><p className="text-xs text-zinc-500">{String(label)}</p><p className="text-2xl font-semibold">{Number(value).toLocaleString('en-GB',{maximumFractionDigits:2})}</p></div>)}</div>
-      <h3 className="font-semibold">Recent orders</h3>
-      {recent.length ? <div className="overflow-auto rounded-xl border"><table className="w-full text-left text-sm"><thead className="bg-zinc-50"><tr>{['Order','Order date','Delivery','Lines','Priced value','Review'].map(label=><th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{recent.map(row=><tr key={Number(row.id)} className="border-t"><td className="p-3"><Link className="text-blue-700 underline" href={`/orders/${row.id}`}>#{String(row.id)}</Link></td><td className="p-3">{String(row.order_date)}</td><td className="p-3">{String(row.delivery_date)}</td><td className="p-3">{String(row.lines)}</td><td className="p-3">£{Number(row.cost).toFixed(2)}</td><td className="p-3">{Number(row.needs_price_check)>0?`${row.needs_price_check} price checks`:String(row.status)}</td></tr>)}</tbody></table></div> : <p className="text-sm text-zinc-500">No saved orders yet.</p>}
-    </section>;
+const dateLabel=(day:string)=>new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",timeZone:"UTC"}).format(new Date(day+"T00:00:00Z"));
+const rangeLabel=(p:{from:string;until:string})=>dateLabel(p.from)+" to "+dateLabel(p.until);
+const cell=(text:string|null)=>({text:text??""});
+const number=(key:string,label:string)=>({key,label,kind:"number" as const});
+const storeColumn={key:"store",label:"Store"};
+const dateColumn=(key:string,label:string)=>({key,label,kind:"date" as const});
+const periodCell=(p:ReturnType<typeof salesPeriod>)=>p.total??(p.eligible?`${p.verified}/${p.eligible} verified`:"No closed days");
+
+export async function DashboardOverview({params}:{params:{view?:string|string[];store?:string|string[]}}) {
+  const today=todayIso();
+  const period=salesCalendar(today);
+  let stores:Awaited<ReturnType<typeof loadStoreSales>>;
+  try { stores=await loadStoreSales(period.from,period.until); }
+  catch {
+    return <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">Sales totals are unavailable. No values have been estimated.</p>;
+  }
+  const view=params.view==="daily"?"daily":params.view==="weekly"?"weekly":"summary";
+  const store=stores.find(s=>String(s.id)===params.store);
+  const selected=store?[store]:stores;
+  const next=(section:string)=>"/?"+new URLSearchParams({view:section,...(store?{store:String(store.id)}:{})});
+  const ready=selected.filter(s=>salesDay(s.days.get(period.yesterday)).verified).length;
+  return <div className="space-y-5">
+    <section aria-label="Sales period overview" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">Sales performance</p>
+      <h2 className="mt-1 text-2xl font-semibold text-slate-900">Store sales at a glance</h2>
+      <p className="mt-2 max-w-3xl text-sm leading-relaxed text-slate-600">Normal Sales quantities only. Today is excluded until the trading day closes. RTC and wastage are not included.</p>
+      <dl className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Yesterday",dateLabel(period.yesterday)],
+          ["Yesterday verified",`${ready} / ${selected.length} stores`],
+          ["Last 7 closed days",rangeLabel(period.rolling)],
+          ["Last Mon–Sun",rangeLabel(period.weekly[0])],
+        ].map(([label,value])=><div key={label} className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <dt className="text-xs text-slate-600">{label}</dt><dd className="mt-1 text-sm font-semibold text-slate-900 sm:text-base">{value}</dd>
+        </div>)}
+      </dl>
+    </section>
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <nav aria-label="Sales periods" className="flex flex-wrap gap-2">
+        {([["summary","Store summary"],["daily","Daily sales"],["weekly","Weekly sales"]] as const).map(([key,label])=><Link key={key} href={next(key)}
+          aria-current={view===key?"page":undefined} className={`rounded-lg border px-3 py-2 text-sm font-medium ${view===key?"border-emerald-800 bg-emerald-800 text-white":"border-slate-200 bg-white text-slate-800 hover:bg-slate-100"}`}>{label}</Link>)}
+      </nav>
+      <form action="/" method="get" className="flex flex-wrap items-end gap-2">
+        <input type="hidden" name="view" value={view}/>
+        <div className="grid gap-1 text-xs font-medium text-slate-600">
+          <label htmlFor="dashboard-store">Store</label>
+          <select id="dashboard-store" name="store" defaultValue={store?.id??""} className="min-w-36 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900">
+            <option value="">All active stores</option>
+            {stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        </div>
+        <button className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium">Apply</button>
+      </form>
+    </div>
+    <p className="text-sm text-slate-600">Missing reports are not zero sales. Totals and week-on-week changes appear only when all days in the comparison are verified. Partial daily figures are labelled.</p>
+    {view==="summary"&&<WorkbookGrid title="Store sales summary" scopeLabel="Per store · imported sales quantities"
+      columns={[storeColumn,number("yesterday","Yesterday"),{key:"status",label:"Yesterday report"},number("rolling","Last 7 closed days"),
+        number("previousWeek","Last Mon–Sun"),number("weekToDate","This week to date"),number("change","7-day change (%)")]}
+      rows={selected.map(s=>{
+        const yesterday=salesDay(s.days.get(period.yesterday)),rolling=salesPeriod(s.days,period.rolling),prior=salesPeriod(s.days,period.prior);
+        return{id:String(s.id),cells:{store:cell(s.name),yesterday:cell(yesterday.units),status:cell(yesterday.label),
+          rolling:cell(periodCell(rolling)),previousWeek:cell(periodCell(salesPeriod(s.days,period.weekly[0]))),
+          weekToDate:cell(periodCell(salesPeriod(s.days,period.weekToDate))),change:cell(weekChange(rolling.total,prior.total))}};
+      })}/>}
+    {view==="daily"&&<WorkbookGrid title="Daily sales by store" scopeLabel="Last 14 closed dates · imported quantities"
+      columns={[storeColumn,dateColumn("day","Trading date"),number("units","Sales quantity"),{key:"status",label:"Report status"}]}
+      rows={period.daily.flatMap(day=>selected.map(s=>{
+        const value=salesDay(s.days.get(day));
+        return{id:s.id+":"+day,cells:{store:cell(s.name),day:cell(day),units:cell(value.units),status:cell(value.label)}};
+      }))}/>}
+    {view==="weekly"&&<WorkbookGrid title="Weekly sales by store" scopeLabel="Last four completed Monday–Sunday weeks"
+      columns={[storeColumn,dateColumn("from","Week starts"),dateColumn("until","Week ends"),number("total","Verified sales quantity"),{key:"coverage",label:"Coverage"}]}
+      rows={period.weekly.flatMap(w=>selected.map(s=>{
+        const value=salesPeriod(s.days,w);
+        return{id:s.id+":"+w.from,cells:{store:cell(s.name),from:cell(w.from),until:cell(w.until),
+          total:cell(value.total),coverage:cell(`${value.verified}/7 days verified`)}};
+      }))}/>}
+  </div>;
 }

@@ -144,7 +144,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
   }
 
   return (
-    <nav aria-label="Main navigation" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-3">
+    <nav aria-label="Main navigation" tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-2 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-400">
       {!compact && (
         <input type="search" aria-label="Search navigation" placeholder="Search menu…" value={query}
           onChange={event => setQuery(event.target.value)}
