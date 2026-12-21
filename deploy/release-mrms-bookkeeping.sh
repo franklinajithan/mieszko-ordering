@@ -43,6 +43,7 @@ fi
   migrations+=(2026-12-19-mrms-payment-book-reviews.sql)
 migrations+=(2026-12-19-mrms-payment-book-handoffs.sql)
 migrations+=(2026-12-21-mrms-manual-booking-evidence.sql)
+migrations+=(2026-12-21-mrms-line-allocations.sql)
 # Never silently omit a new bookkeeping migration from an approved release.
 known=$(printf '%s\n' "${migrations[@]}" | sort)
 seen=$(git -C "$checkout" ls-tree --name-only "$release" migrations/manual/ |

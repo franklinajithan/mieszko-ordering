@@ -14,7 +14,14 @@ export async function bookingEvidenceView(digest:string,id:string){
  LEFT JOIN mrms_invoice.settlement_invoice_totals t ON t.invoice_id=i.id
  WHERE i.id=${id} AND mrms_identity.store_session_allows(${digest},'invoice','view',i.store_id)
  AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)`);
- return r;
+ if(!r)return r;
+ const [schema]=await getDb().execute<{present:boolean}>(sql`SELECT to_regclass('mrms_invoice.allocation_revisions') IS NOT NULL AS present`);
+ let allocation_hold=false;
+ if(schema?.present){
+  const [allocation]=await getDb().execute<{active:boolean}>(sql`SELECT EXISTS(SELECT 1 FROM mrms_invoice.allocation_revisions WHERE invoice_id=${id} AND status='approved') AS active`);
+  allocation_hold=Boolean(allocation?.active);
+ }
+ return {...r,allocation_hold,ready:r.ready&&!allocation_hold};
 }
 export async function recordBookingEvidence(digest:string,id:string,input:{review:number;version:number;outcome:BookingOutcome;ref:string|null;gross:string;note:string}){
  try{
@@ -28,6 +35,11 @@ export async function recordBookingEvidence(digest:string,id:string,input:{revie
     WHERE i.id=${id} AND mrms_identity.store_session_allows(${digest},'invoice','approve',i.store_id)
     AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id) FOR UPDATE OF i`);
    if(!i)return "forbidden";
+   const [schema]=await tx.execute<{present:boolean}>(sql`SELECT to_regclass('mrms_invoice.allocation_revisions') IS NOT NULL AS present`);
+   if(schema?.present){
+     const [allocation]=await tx.execute<{active:boolean}>(sql`SELECT EXISTS(SELECT 1 FROM mrms_invoice.allocation_revisions WHERE invoice_id=${id} AND status='approved') AS active`);
+     if(allocation?.active)return "conflict";
+   }
    const [prior]=await tx.execute<{version:number;outcome:BookingOutcome}>(sql`SELECT version,outcome FROM mrms_invoice.booking_evidence WHERE invoice_id=${id} ORDER BY version DESC LIMIT 1`);
    if(!i.ready||!i.gross_matches||i.review_version!==input.review||(prior?.version??0)!==input.version||!bookingTransition(prior?.outcome??null,input.outcome))return "conflict";
    await tx.execute(sql`INSERT INTO mrms_invoice.booking_evidence(invoice_id,store_id,version,review_version,outcome,external_ref,gross_amount,note,actor)

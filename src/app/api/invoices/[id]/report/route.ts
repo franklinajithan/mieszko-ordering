@@ -26,10 +26,10 @@ export const GET=guardApi(async(request:Request,{params}:{params:Promise<{id:str
   if(!invoice?.can_export) return error(404,"Invoice unavailable.");
   const query=new URL(request.url).searchParams;
   const format=query.get("format"), scope=query.get("scope"), delivery=query.get("delivery");
-  if((format!=="pdf"&&format!=="xlsx")||(scope!==null&&scope!=="exceptions")) return error(400,"Select a report type.");
+  if((format!=="pdf"&&format!=="xlsx")||(scope!==null&&!["exceptions","missing","prices"].includes(scope))) return error(400,"Select a report type.");
   const evidence=delivery ? (await invoiceEvidenceOptions(digest,id)).find(item=>item.id===delivery) : undefined;
   if((delivery||scope)&&!evidence) return error(400,"Select an available delivery workbook.");
-  const report=await invoiceReportRows(digest,id,evidence?.id??null,scope==="exceptions");
+  const report=await invoiceReportRows(digest,id,evidence?.id??null,scope==="exceptions",scope==="missing"||scope==="prices"?scope:"all");
   if(!report) return error(404,"Invoice unavailable.");
   if(report.rows.length>2000) return error(422,"This report exceeds 2,000 rows. Use a narrower source workbook.");
   const meta=[

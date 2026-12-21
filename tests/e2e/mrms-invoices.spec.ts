@@ -83,6 +83,25 @@ test("registers invoices once, compares one matching delivery workbook and restr
   await expect(matched).toContainText("Reported price differs");
   await expect(page.getByRole("row").filter({ hasText: "000124" })).toContainText("Invoice only");
   await expect(page.getByRole("row").filter({ hasText: "000125" })).toContainText("Delivery only");
+  const deliveryOffice=await account("invoice.deliverytabs.fixture","office_manager",1);
+  await page.context().addCookies([{name:"mrms-local-session",value:deliveryOffice.token,url:origin}]);
+  for(const [tab,label,expected,excluded] of [
+    ["missing","Reported missing products",["000123","000124"],["000125"]],
+    ["prices","Reported price changes",["000123"],["000124","000125"]],
+  ] as const){
+    await page.goto(`/deliveries/${delivery.id}?tab=${tab}&invoice=${invoiceId}&basis=confirmed`);
+    const grid=page.getByRole("grid",{name:label});
+    for(const code of expected)await expect(grid.getByRole("gridcell",{name:code,exact:true})).toBeVisible();
+    for(const code of excluded)await expect(grid.getByRole("gridcell",{name:code,exact:true})).toHaveCount(0);
+    const report=await request.get(`/api/invoices/${invoiceId}/report?format=xlsx&scope=${tab}&delivery=${delivery.id}`,{headers:headers(finance.token)});
+    expect(report.status()).toBe(200);
+    const book=new ExcelJS.Workbook();await book.xlsx.load(await report.body() as unknown as Parameters<typeof book.xlsx.load>[0]);
+    const items:string[]=[];book.getWorksheet("Comparison")!.eachRow((row,n)=>{if(n>1)items.push(String(row.getCell(1).value));});
+    expect(items).toEqual([...expected]);
+    const pdf=await request.get(`/api/invoices/${invoiceId}/report?format=pdf&scope=${tab}&delivery=${delivery.id}`,{headers:headers(finance.token)});
+    expect(pdf.status()).toBe(200);expect((await pdf.body()).subarray(0,4).toString()).toBe("%PDF");
+  }
+  await page.context().addCookies([{name:"mrms-local-session",value:finance.token,url:origin}]);
   await page.goto(`${url}?delivery=${otherStoreEvidence.id}`);
   await expect(page.getByRole("main").getByRole("alert")).toHaveText("The selected workbook is unavailable for this invoice.");
   await expect(page.getByText("99", { exact: true })).toHaveCount(0);
@@ -184,6 +203,8 @@ test("compares confirmed order prices without booking or leaking store data", as
   const docs=await request.get(workspace+"?tab=documents",{headers:headers(office.token)});
   expect(await docs.text()).toContain("Download original invoice");
   const claims=await request.get(workspace+"?tab=claims",{headers:headers(office.token)});
+  const shopTab=await request.get(workspace+"?tab=evidence&invoice="+invoice.id,{headers:headers(office.token)});
+  expect(shopTab.status()).toBe(200);expect(await shopTab.text()).toContain("Recorded shop issues and photos");
   expect(await claims.text()).toContain("Open receiving evidence and claims");
   expect((await request.get(workspace+"?tab=documents",{headers:headers(foreign.token)})).status()).toBe(404);
   const route = `/api/invoices/${invoice.id}/order-evidence`;
@@ -584,6 +605,9 @@ test("allocates verified bank payments and credit without reusing evidence",asyn
   for(const text of ["Fully allocated","Open balance","No verified gross amount","SET-PENDING","50.10","4.90","10.10"]) expect(overviewHtml).toContain(text);
   expect(overviewHtml).not.toContain(`href="/invoices/${foreign}?delivery=${delivery.id}"`);
   expect(overviewHtml.split(`href="/invoices/${one}?delivery=${delivery.id}"`)).toHaveLength(2);
+  const creditTab=await request.get(`/deliveries/${delivery.id}?tab=credits&invoice=${one}`,{headers:headers(office.token)});
+  expect(creditTab.status()).toBe(200);expect(await creditTab.text()).toContain("CR-001");
+  expect((await request.get(`/deliveries/${delivery.id}?tab=credits&invoice=${one}`,{headers:headers(other.token)})).status()).toBe(404);
   expect((await request.get(`/deliveries/${delivery.id}`,{headers:headers(other.token)})).status()).toBe(404);
   const [claim]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations a WHERE invoice_id=${one}`;
   expect(claim.n).toBe(2);
@@ -612,7 +636,100 @@ test("manual booking evidence recovers uncertain results without submission or d
   const events=await sql`SELECT outcome,external_ref FROM mrms_invoice.booking_evidence WHERE invoice_id=${invoice.id} ORDER BY version`;
   expect(events).toEqual([{outcome:"unknown",external_ref:null},{outcome:"not_found",external_ref:null},{outcome:"confirmed",external_ref:"BOOK-00001"}]);
   expect(await (await request.get("/invoices/"+invoice.id,{headers:headers(office.token)})).text()).toContain("BOOK-00001");
+  const bookingTab=await request.get(`/deliveries/${delivery.id}?tab=booking&invoice=${invoice.id}`,{headers:headers(office.token)});
+  expect(bookingTab.status()).toBe(200);expect(await bookingTab.text()).toContain("BOOK-00001");
   expect((await request.get("/invoices/"+invoice.id,{headers:headers(foreign.token)})).status()).toBe(404);
   const [payment]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations WHERE invoice_id=${invoice.id}`;
   expect(payment.n).toBe(0);
+});
+
+test("Hayes allocation revisions share receipts safely across invoices and split deliveries",async({page,request})=>{
+ const office=await account("allocate.hayes.fixture","office_manager",4),foreign=await account("allocate.watford.fixture","office_manager",6);
+ const make=async(ref:string,quantity:string)=>{
+   const [i]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+   VALUES(4,${office.id},'ALLOC-SUP',${ref},'2026-12-21','invoice.xlsx',${createHash("sha256").update(ref).digest("hex")},decode('504b','hex')) RETURNING id`;
+   await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost) VALUES(${i.id},2,'ALLOC-ITEM',${quantity},1.25)`;return i.id;
+ };
+ const a=await make("ALLOC-HAY-A","12"),b=await make("ALLOC-HAY-B","10");
+ const [d]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+ VALUES(4,${office.id},'alloc.xlsx',${createHash("sha256").update("alloc delivery").digest("hex")},decode('504b','hex'),'{}',2) RETURNING id`;
+ await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+ VALUES(${d.id},2,'ALLOC-D1','2026-12-21','ALLOC-SUP',15,'{"itemCode":"ALLOC-ITEM"}','{}'),
+ (${d.id},3,'ALLOC-D2','2026-12-21','ALLOC-SUP',5,'{"itemCode":"ALLOC-ITEM"}','{}')`;
+ const submit=(id:string,token:string,version:number,review:number,mode:string,edges="")=>request.post("/api/invoices/"+id+"/allocations",
+ {headers:headers(token),maxRedirects:0,multipart:{version:String(version),review:String(review),mode,edges,note:"Synthetic Hayes verification",basis:"yes"}});
+ expect((await submit(a,foreign.token,0,0,"draft",`2 ${d.id} 2 12`)).status()).toBe(403);
+ expect((await submit(a,office.token,0,0,"draft",`2 ${d.id} 2 13`)).status()).toBe(409);
+ expect((await submit(a,office.token,0,0,"draft",`2 ${d.id} 2 6\n2 ${d.id} 2 6`)).status()).toBe(409);
+ await page.context().addCookies([{name:"mrms-local-session",value:office.token,url:origin}]);
+ await page.goto("/invoices/"+a+"/allocations");
+ await expect(page.getByRole("heading",{name:"Delivery line allocations · ALLOC-HAY-A"})).toBeVisible();
+ await page.getByLabel("Allocation rows").fill(`2 ${d.id} 2 12`);
+ await page.getByLabel("Reason for changes").fill("First allocation");
+ await page.getByLabel("I verified identical quantity units against both original documents.").check();
+ await page.getByRole("button",{name:"Save allocation draft"}).click();
+ await expect(page.getByRole("button",{name:"Approve saved draft"})).toBeVisible();
+ // competing draft is allowed before approval but must revalidate on approval
+ expect((await submit(b,office.token,0,0,"draft",`2 ${d.id} 2 5\n2 ${d.id} 3 5`)).status()).toBe(303);
+ await page.getByLabel("Approval note").fill("Verified first invoice");
+ await page.getByLabel("I checked the saved draft and verified identical quantity units.").check();
+ await page.getByRole("button",{name:"Approve saved draft"}).click();
+ await expect(page.getByText("Approved revision 2",{exact:false})).toBeVisible();
+ expect((await submit(b,office.token,1,0,"approved")).status()).toBe(409);
+ expect((await submit(b,office.token,1,0,"draft",`2 ${d.id} 2 3\n2 ${d.id} 3 5`)).status()).toBe(303);
+ expect((await submit(b,office.token,2,0,"approved")).status()).toBe(303);
+ expect((await submit(b,office.token,2,0,"approved")).status()).toBe(409);
+ const html=await (await request.get("/invoices/"+b+"/allocations",{headers:headers(office.token)})).text();
+ expect(html).toContain("2.500000");
+ expect(html).toContain("10.000000");
+ const deliveryView=await (await request.get("/deliveries/"+d.id,{headers:headers(office.token)})).text();
+ expect(deliveryView).toContain("Approved line allocations to this workbook");
+ expect(deliveryView).toContain("ALLOC-HAY-A");
+ expect(deliveryView).toContain("ALLOC-HAY-B");
+ expect((await request.get("/invoices/"+b+"/allocations",{headers:headers(foreign.token)})).status()).toBe(404);
+ // Immutable correction frees shared capacity without rewriting the first approval.
+ expect((await submit(a,office.token,2,1,"draft",`2 ${d.id} 2 10.5`)).status()).toBe(303);
+ expect((await submit(a,office.token,3,1,"approved")).status()).toBe(303);
+ const revisions=await sql`SELECT version,status FROM mrms_invoice.allocation_revisions WHERE invoice_id=${a} ORDER BY version`;
+ expect(revisions).toEqual([{version:1,status:"draft"},{version:2,status:"approved"},{version:3,status:"draft"},{version:4,status:"approved"}]);
+ const [old]=await sql`SELECT quantity::text FROM mrms_invoice.allocation_lines WHERE invoice_id=${a} AND version=2`;
+ expect(old.quantity).toBe("12.000000");
+ const [review]=await sql`SELECT i.review_version,r.outcome FROM mrms_invoice.invoices i JOIN mrms_invoice.reviews r ON r.invoice_id=i.id AND r.review_version=i.review_version WHERE i.id=${a}`;
+ expect(review).toEqual({review_version:2,outcome:"needs_review"});
+});
+
+test("Watford pilot allocates 20 units over two loads and preserves decimal weight remainder",async({request})=>{
+ const office=await account("allocate20.watford.fixture","office_manager",6);
+ const make=async(ref:string,quantity:string,cost:string)=>{
+   const [i]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+   VALUES(6,${office.id},'ALLOC-WAT-SUP',${ref},'2026-12-21','invoice.xlsx',${createHash("sha256").update(ref).digest("hex")},decode('504b','hex')) RETURNING id`;
+   await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost) VALUES(${i.id},2,${ref},${quantity},${cost})`;return i.id;
+ };
+ const a=await make("WAT20","20","2"),b=await make("WATWEIGHT","10.5","4");
+ const delivery=async(ref:string,item:string,quantity:string)=>{
+   const [d]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+   VALUES(6,${office.id},'alloc.xlsx',${createHash("sha256").update(ref).digest("hex")},decode('504b','hex'),'{}',1) RETURNING id`;
+   await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+   VALUES(${d.id},2,${ref},'2026-12-21','ALLOC-WAT-SUP',${quantity},jsonb_build_object('itemCode',${item}::text),'{}')`;return d.id;
+ };
+ const d1=await delivery("WAT-LOAD-1","WAT20","12"),d2=await delivery("WAT-LOAD-2","WAT20","8"),weight=await delivery("WAT-WEIGHT","WATWEIGHT","10");
+ const submit=(id:string,version:number,review:number,mode:string,edges="")=>request.post("/api/invoices/"+id+"/allocations",
+ {headers:headers(office.token),maxRedirects:0,multipart:{version:String(version),review:String(review),mode,edges,note:"Watford acceptance fixture, verified identical units",basis:"yes"}});
+ expect((await submit(a,0,0,"draft",`2 ${d1} 2 12`)).status()).toBe(303);
+ expect((await submit(a,1,0,"approved")).status()).toBe(303);
+ const first=await (await request.get("/invoices/"+a+"/allocations",{headers:headers(office.token)})).text();
+ expect(first).toContain("16.000000");
+ expect((await submit(a,2,1,"draft",`2 ${d1} 2 12\n2 ${d2} 2 8`)).status()).toBe(303);
+ expect((await submit(a,3,1,"approved")).status()).toBe(303);
+ const [balance]=await sql`SELECT sum(quantity)::text AS total FROM mrms_invoice.allocation_lines WHERE invoice_id=${a} AND version=4`;
+ expect(balance.total).toBe("20.000000");
+ const [claims]=await sql`SELECT count(*)::int AS count FROM mrms_invoice.receiving_issues WHERE invoice_id=${a}`;
+ expect(claims.count).toBe(0);
+ expect((await submit(b,0,0,"draft",`2 ${weight} 2 10`)).status()).toBe(303);
+ expect((await submit(b,1,0,"approved")).status()).toBe(303);
+ const weighted=await (await request.get("/invoices/"+b+"/allocations",{headers:headers(office.token)})).text();
+ expect(weighted).toContain("2.000000");
+ expect(weighted).toContain("0.5");
+ const booking=await request.get("/invoices/"+b,{headers:headers(office.token)});
+ expect(await booking.text()).toContain("Booking held: approved split allocations");
 });

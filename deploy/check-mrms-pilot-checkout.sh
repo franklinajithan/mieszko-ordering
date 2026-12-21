@@ -23,6 +23,7 @@ for path in package-lock.json \
   migrations/manual/2026-12-19-mrms-claim-dispatch-evidence.sql \
   migrations/manual/2026-12-19-mrms-settlement-review.sql \
   migrations/manual/2026-12-21-mrms-manual-booking-evidence.sql \
+  migrations/manual/2026-12-21-mrms-line-allocations.sql \
   'src/app/invoices/[id]/settlement/page.tsx' \
   'src/app/invoices/[id]/receiving-issues/page.tsx' \
   'src/app/invoices/[id]/order-check/page.tsx'; do

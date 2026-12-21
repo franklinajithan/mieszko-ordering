@@ -143,10 +143,16 @@ function comparisonCtes(digest: string, id: string, evidence: string | null) {
     )`;
 }
 
-export async function invoiceComparison(digest: string, id: string, evidence: string | null, after: string) {
+export type ComparisonSubset = "all" | "missing" | "prices";
+function comparisonSubset(subset:ComparisonSubset){
+  if(subset==="missing")return sql`AND invoice_qty IS NOT NULL AND (delivery_qty IS NULL OR delivery_qty::numeric < invoice_qty::numeric)`;
+  if(subset==="prices")return sql`AND reported_price_difference IS TRUE`;
+  return sql``;
+}
+export async function invoiceComparison(digest: string, id: string, evidence: string | null, after: string, subset:ComparisonSubset="all") {
   const [result] = await getDb().execute<{ unkeyed: number; rows: ReconciliationRow[] }>(sql`
     ${comparisonCtes(digest, id, evidence)}, page AS (
-      SELECT * FROM compared WHERE code > ${after} ORDER BY code LIMIT 51
+      SELECT * FROM compared WHERE code > ${after} ${comparisonSubset(subset)} ORDER BY code LIMIT 51
     )
     SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
       COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY code) FROM page), '[]'::jsonb) AS rows
@@ -155,11 +161,11 @@ export async function invoiceComparison(digest: string, id: string, evidence: st
   return result;
 }
 
-export async function invoiceReportRows(digest: string, id: string, evidence: string|null, exceptions: boolean) {
+export async function invoiceReportRows(digest: string, id: string, evidence: string|null, exceptions: boolean, subset:ComparisonSubset="all") {
   const [result]=await getDb().execute<{unkeyed:number;rows:ReconciliationRow[]}>(sql`
     ${comparisonCtes(digest,id,evidence)}, report AS (
       SELECT * FROM compared
-      WHERE ${!exceptions} OR quantity_status <> 'Quantity agrees' OR reported_price_difference IS DISTINCT FROM FALSE
+      WHERE (${!exceptions} OR quantity_status <> 'Quantity agrees' OR reported_price_difference IS DISTINCT FROM FALSE) ${comparisonSubset(subset)}
       ORDER BY code LIMIT 2001
     )
     SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,

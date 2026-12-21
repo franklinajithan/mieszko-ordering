@@ -8,6 +8,7 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoiceReviews, invoicesEnabled } from "@/lib/invoices/register";
 
 import {bookingEvidenceView,bookingEvidenceEnabled} from "@/lib/invoices/booking-evidence";
+import {allocationsEnabled} from "@/lib/invoices/allocation-register";
 import { orderEvidenceEnabled } from "@/lib/invoices/order-evidence";
 
 import { receivingIssuesEnabled } from "@/lib/invoices/receiving-issues";
@@ -48,6 +49,7 @@ export default async function InvoiceDetail({ params, searchParams }: {
       <Link href="/invoices" className="text-sm font-medium text-emerald-800 underline">Supplier invoices</Link>
       <h1 className="mt-2 text-2xl font-semibold">Invoice {invoice.invoice_ref}</h1>
       <Link className="mt-2 block underline" href={`/invoices/${id}/settlement`}>Payment and credit review</Link>
+      {allocationsEnabled() && <Link className="mt-2 block underline" href={`/invoices/${id}/allocations`}>Delivery line allocations</Link>}
       <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · {invoice.day}</p>
       {receivingIssuesEnabled() && <Link className="mt-3 block underline" href={`/invoices/${id}/receiving-issues`}>Receiving issues and evidence</Link>}
       {query.created === "1" && <p role="status" className="mt-3">Invoice imported.</p>}
@@ -109,6 +111,7 @@ export default async function InvoiceDetail({ params, searchParams }: {
       {booking&&<section id="booking-evidence" className="my-5 space-y-3 rounded border p-4">
         <h2 className="font-semibold">Manual booking evidence</h2>
         <p className="text-sm">MRMS never submits a booking. Record only an observed external result for this exact invoice. Unknown means check the external system before attempting anything again.</p>
+        {booking.allocation_hold&&<p role="status">Booking held: approved split allocations require integrated financial review before booking evidence can be recorded.</p>}
         <p>Current review: {booking.ready?"Reconciled":"Blocked — review required"} · Latest manual evidence: {previous?.outcome??"Not recorded"}</p>
         {booking.events.map(e=><p key={e.version} className="text-sm">v{e.version} · {e.outcome} · {e.external_ref??"No reference"} · £{e.gross} · {e.actor} · {e.at} · {e.note}</p>)}
         {booking.can_approve&&booking.ready&&previous?.outcome!=="confirmed"&&<form method="post" encType="multipart/form-data" action={`/api/invoices/${id}/booking-evidence`} className="grid max-w-xl gap-2">
