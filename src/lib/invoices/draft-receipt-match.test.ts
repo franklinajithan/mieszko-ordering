@@ -25,4 +25,18 @@ describe("draft v receipt evidence",()=>{
     expect(r.rows.every(x=>x.quantityCheck===null)).toBe(true);
     expect(r.unpaired).toEqual([evidence]);
   });
+  it("explains £7 reported net gap as £5 quantity and £2 cost, not a claim",()=>{
+    const billed={...line,unit:"each",quantity:"12",netUnitCost:"2.50",netLineTotal:"30.00"};
+    const scan={...evidence,unit:"each",quantity:"10",unit_cost:"2.30"};
+    expect(matchDraftToReceipt([billed],[scan],true).rows[0].netEffects).toEqual({
+      invoiceNet:"30",scannedNet:"23",gap:"7",quantityEffect:"5",costEffect:"2",residual:"0"});
+    expect(matchDraftToReceipt([billed],[scan]).rows[0].netEffects).toBeNull();
+    expect(matchDraftToReceipt([{...billed,netLineTotal:null}],[scan],true).rows[0].netEffects).toBeNull();
+    expect(matchDraftToReceipt([billed,billed],[scan],true).rows.every(x=>x.netEffects===null)).toBe(true);
+  });
+  it("preserves decimal weights and printed residual",()=>{
+    expect(matchDraftToReceipt([{...line,quantity:"10.5",netUnitCost:"4",netLineTotal:"41.90"}],
+      [{...evidence,quantity:"10000",unit_cost:"0.004"}],true).rows[0].netEffects).toMatchObject({
+      gap:"1.9",quantityEffect:"2",costEffect:"0",residual:"-0.1"});
+  });
 });

@@ -331,10 +331,16 @@ test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross
   const [posted] = await sql`SELECT count(*)::int AS count FROM mrms_invoice.invoices WHERE invoice_ref='fixture-scan'`;
   expect(posted.count).toBe(0);
   const draftId=new URL(location).searchParams.get("scan");
+  // Disabled external processing must not change the saved original or state.
+  const retry=await request.post(endpoint,{maxRedirects:0,headers:{origin,cookie:`mrms-local-session=${office}`},multipart:{retryScan:draftId!}});
+  expect(retry.headers().location).toContain("error=retry");
+  const [unchanged]=await sql`SELECT status,extracted FROM mrms_invoice.delivery_scans WHERE id=${draftId}`;
+  expect(unchanged).toEqual({status:"unscanned",extracted:null});
+
   await sql`UPDATE mrms_delivery.observations SET normalised_values=normalised_values || '{"unitOfMeasure":"each"}'
     WHERE import_id=${entry.import_id} AND source_row=${entry.source_row}`;
   const draftLine={description:"Synthetic matched line",barcode:"0000000123",supplierProductCode:"00073",quantity:"2",unit:"each",
-    netUnitCost:"1.235600",vatRate:null,netLineTotal:null};
+    netUnitCost:"1.235600",vatRate:null,netLineTotal:"2.471200",packSize:"12",sourcePage:"2"};
   const extraction={supplierName:null,supplierId:"0004",invoiceNumber:null,invoiceDate:null,currency:"GBP",
     netTotal:null,vatTotal:null,grossTotal:null,lines:[draftLine,{...draftLine,barcode:"00222"}]};
   await sql`UPDATE mrms_invoice.delivery_scans SET status='review',extracted=${sql.json(extraction)} WHERE id=${draftId}`;
@@ -344,6 +350,36 @@ test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross
   expect(html).toContain("Barcode and supplier code do not agree");
   expect(html).not.toContain("Reported quantity differs");
   const verified=await request.get(location+"&basis=confirmed",{headers:{cookie:`mrms-local-session=${office}`}});
-  expect(await verified.text()).toContain("Reported quantity differs");
+  const verifiedHtml=await verified.text();
+  expect(verifiedHtml).toContain("Reported quantity differs");
+  expect(verifiedHtml).toContain("Reported net difference breakdown");
+  expect(verifiedHtml).toContain("Unexplained residual");
+  expect(verifiedHtml).toContain("Printed pack size");
 
+});
+
+test("Hayes and Watford pilot imports never share a document or duplicate a receipt", async ({request})=>{
+  const pilot=[{store:4,name:"Hayes"},{store:6,name:"Watford"}];
+  const tokens=await Promise.all(pilot.map(p=>fixtureSession("pilot."+p.name.toLowerCase(),p.store,"office_manager")));
+  const routes:string[]=[];
+  for(const [i,p] of pilot.entries()){
+    const headers={origin,cookie:`mrms-local-session=${tokens[i]}`};
+    const bytes=await workbook(p.name,"pilot-shared-delivery","0012","2026-12-21");
+    const first=await request.post("/api/delivery-imports",{headers,multipart:multipart(bytes,p.store),maxRedirects:0});
+    expect(first.status()).toBe(303);
+    const duplicate=await request.post("/api/delivery-imports",{headers,multipart:multipart(bytes,p.store),maxRedirects:0});
+    expect(duplicate.headers().location).toContain("result=duplicate");
+    const [entry]=await sql`SELECT d.id,o.source_row FROM mrms_delivery.imports d
+      JOIN mrms_delivery.observations o ON o.import_id=d.id
+      WHERE d.store_id=${p.store} AND o.delivery_ref='pilot-shared-delivery'`;
+    const route=`/api/delivery-imports/${entry.id}/invoice-scan/${entry.source_row}`;
+    const attachment={invoice:{name:"pilot.pdf",mimeType:"application/pdf",buffer:Buffer.from("%PDF-1.4\nshared synthetic invoice")}};
+    const scan=await request.post(route,{headers,multipart:attachment,maxRedirects:0});
+    expect(scan.headers().location).toContain("?scan=");
+    routes.push(route+"?original="+new URL(scan.headers().location).searchParams.get("scan"));
+  }
+  for(const i of [0,1]){
+    expect((await request.get(routes[i],{headers:{cookie:`mrms-local-session=${tokens[i]}`}})).status()).toBe(200);
+    expect((await request.get(routes[1-i],{headers:{cookie:`mrms-local-session=${tokens[i]}`}})).status()).toBe(404);
+  }
 });

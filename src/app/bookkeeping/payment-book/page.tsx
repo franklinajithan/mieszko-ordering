@@ -47,7 +47,7 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
       <label htmlFor="pb-mapping">Worksheet and column mapping</label>
       <textarea id="pb-mapping" name="mapping" defaultValue={JSON.stringify(paymentBookDefaultMapping,null,2)} rows={9} maxLength={8192}
         required className="rounded border p-2 font-mono text-sm" />
-      <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings. Use additionalInvoiceNumbers for up to three separately verified invoice headings. Do not map a booking or claim amount as gross.</p>
+      <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings. Use additionalInvoiceNumbers for up to three separately verified invoice headings. Do not map a booking or claim amount as gross. For a verified numeric supplier ID that uses number/LON/MM/YYYY, optionally add verifiedLonReferenceSupplierIds to the mapping; leave this unset for unverified accounts.</p>
       <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Import a copy</button>
     </form>}
     <WorkbookGrid title="Recent Payment Book imports" scopeLabel="Latest scoped snapshots"
@@ -62,9 +62,11 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
         rows={detail.rows.map(row=>{
           const invoices=row.invoices.length?row.invoices.map(link=>({text:(link.invoice_id?"Exact invoice reference: ":"No exact register match: ")+link.reference,
             ...(link.invoice_id?{href:"/invoices/"+link.invoice_id}:{})})):[{text:"No invoice reference supplied"}];
+          if(row.formatted_candidate)invoices.push({text:"Possible formatted invoice reference · review only: "+row.formatted_candidate.full_ref,href:"/invoices/"+row.formatted_candidate.invoice_id});
           if(row.repeated_references.length)invoices.push({text:"Repeated reference in workbook · review: "+row.repeated_references.join(", ")});
-          const receipts=[{text:row.exact.length===1?"Exact receipt reference":row.exact.length>1?"Multiple exact receipts · review":
+          const receipts:{text:string;href?:string}[]=[{text:row.exact.length===1?"Exact receipt reference":row.exact.length>1?"Multiple exact receipts · review":
             row.candidates.length?"Candidate only · review":"No same-day receipt found"}];
+          if(row.formatted_candidate)receipts.push({text:"Possible formatted reference · original retained: "+row.formatted_candidate.full_ref,href:"/deliveries/"+row.formatted_candidate.import_id});
           if(row.exact.length&&row.references.some(ref=>!row.exact.some(r=>r.matches.includes(ref))))receipts.push({text:"Some invoice references have no exact receipt · review"});
           const working=row.review?[{text:"Draft v"+row.review.version+" · not submitted"},{text:row.review.note}]:[{text:"No internal draft"}];
           if(row.handoff) working.push({text:"Internal handoff v"+row.handoff.version+" · no external writes"});

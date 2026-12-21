@@ -333,7 +333,7 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   const foreign = await account("pb.foreign.fixture","office_manager",2);
   const [store] = await sql`SELECT code FROM public.stores WHERE id=1`;
   const [source] = await sql`INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
-    VALUES (1,${office.id},'payment-delivery.xlsx',repeat('c',64),decode('504b','hex'),'{}',3) RETURNING id`;
+    VALUES (1,${office.id},'payment-delivery.xlsx',repeat('c',64),decode('504b','hex'),'{}',10) RETURNING id`;
   const day = "2026-12-23";
   await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
     VALUES (${source.id},2,'PB-RECEIPT',${day},'0004',1,'{"invoiceNumber":"00041","itemCode":"0001"}','{}'),
@@ -343,7 +343,26 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
     VALUES (1,${office.id},'0004','00041',${day},'pb-invoice.xlsx',repeat('c',64),decode('504b','hex')) RETURNING id`;
   const [second] = await sql`INSERT INTO mrms_invoice.invoices (store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
     VALUES (1,${office.id},'0004','00043',${day},'pb-second-invoice.xlsx',repeat('d',64),decode('504b','hex')) RETURNING id`;
-  const mapping = {worksheet:"December",headerRow:2,columns:{storeCode:"Shop",supplierId:"Vendor",date:"Day",invoiceNumber:"Doc",additionalInvoiceNumbers:["Doc 2","Doc 3"],gross:"Amount",paymentStatus:"Memo"}};
+  // Synthetic legacy-format evidence: one unique verified account match, a collision,
+  // a different account, and a prefixed reference that must never match by substring.
+  for (const [index,supplier,ref] of [
+    [5,"0004","008001/LON/12/2026"],[6,"0004","008002/LON/12/2026"],
+    [7,"0004","008002/OTHER/12/2026"],[8,"0005","008003/LON/12/2026"],
+    [9,"0004","X008004/LON/12/2026"],[10,"0004","008005/LON/12/2026"],
+    [11,"0005","008006/LON/12/2026"]
+  ] as const) {
+    await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+      VALUES (${source.id},${index},${"PB-FORMAT-"+index},${day},${supplier},1,${sql.json({invoiceNumber:ref,itemCode:"0001"})},'{}')`;
+    await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+      VALUES(1,${office.id},${supplier},${ref},${day},'fixture.xlsx',${String(index).padStart(64,"0")},decode('504b','hex'))`;
+  }
+  const [foreignSource]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES (2,${foreign.id},'foreign-format.xlsx',repeat('ab',32),decode('504b','hex'),'{}',1) RETURNING id`;
+  await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES (${foreignSource.id},2,'PB-FOREIGN-FORMAT',${day},'0004',1,'{"invoiceNumber":"008007/LON/12/2026"}','{}')`;
+  await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+    VALUES (2,${foreign.id},'0004','008007/LON/12/2026',${day},'foreign-fixture.xlsx',repeat('ab',32),decode('504b','hex'))`;
+  const mapping = {worksheet:"December",headerRow:2,verifiedLonReferenceSupplierIds:["0004"],columns:{storeCode:"Shop",supplierId:"Vendor",date:"Day",invoiceNumber:"Doc",additionalInvoiceNumbers:["Doc 2","Doc 3"],gross:"Amount",paymentStatus:"Memo"}};
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("December");
   sheet.addRow(["Export"]);
@@ -351,6 +370,10 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   sheet.addRow([store.code,"0004",day,"00041","180.00","Paid","00043","00044"]);
   sheet.addRow([store.code,"0004",day,"00041","16.00","Paid"]);
   sheet.addRow([store.code,"0004",day,"00042","8.00",""]);
+  for (const ref of ["008001","008002","008003","008004","008005","008005/LON/12/2026","008007"]) {
+    sheet.addRow([store.code,"0004",day,ref,"",""]);
+  }
+  sheet.addRow([store.code,"0005",day,"008006","",""]);
   const bytes = Buffer.from(await book.xlsx.writeBuffer());
   const form = {store:"1",mapping:JSON.stringify(mapping),workbook:{name:"synthetic-payment-book.xlsx",mimeType,buffer:bytes}};
   const submit = (token: string) => request.post("/api/bookkeeping/payment-book",{headers:headers(token),multipart:form,maxRedirects:0});
@@ -365,6 +388,10 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   for (const label of ["00041","Exact invoice reference","Exact receipt reference","Repeated reference in workbook","Candidate only","not proof of settlement"]) expect(html).toContain(label);
   expect((await request.get(link,{headers:headers(foreign.token)})).status()).toBe(404);
   expect(html).toContain("Multiple exact receipts");
+  expect(html).toContain("Possible formatted invoice reference · review only: 008001/LON/12/2026");
+  for(const ref of ["008002","008003","008004","008005","008006","008007"]) {
+    expect(html).not.toContain("Possible formatted invoice reference · review only: "+ref);
+  }
   expect(html).toContain("Some invoice references have no exact receipt");
   expect(html).toContain("/invoices/"+second.id);
   const copyId = new URL(link).searchParams.get("import");
@@ -387,6 +414,7 @@ test("imports an isolated Payment Book copy without marking invoices paid", asyn
   const parsedRows = await sql`SELECT rows FROM mrms_invoice.payment_book_imports WHERE store_id=1 ORDER BY id DESC LIMIT 1`;
   expect(parsedRows[0].rows[0]).toMatchObject({gross:"180.00",references:["00041","00043","00044"]});
   expect(parsedRows[0].rows.filter((row:{gross:string})=>row.gross==="180.00")).toHaveLength(1);
+  expect(parsedRows[0].rows[3]).toMatchObject({references:["008001"],reference:"008001"});
   book.addWorksheet("Other store").state="hidden";
   const multitab=await request.post("/api/bookkeeping/payment-book",{headers:headers(office.token),maxRedirects:0,
     multipart:{...form,workbook:{...form.workbook,buffer:Buffer.from(await book.xlsx.writeBuffer())}}});
@@ -485,6 +513,29 @@ test("records separate receiving reasons and restricts photo access",async({requ
   const [proof]=await sql`SELECT (SELECT count(*)::int FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoice.id}) AS issues,
     (SELECT review_version FROM mrms_invoice.invoices WHERE id=${invoice.id}) AS review_version`;
   expect(proof).toEqual({issues:2,review_version:0});
+  const [workbook]=await sql`INSERT INTO mrms_delivery.imports
+    (store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES(1,${office.id},'history-source.xlsx',repeat('ca',32),decode('504b','hex'),'{}',1) RETURNING id`;
+  await sql`INSERT INTO mrms_delivery.observations
+    (import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES(${workbook.id},2,'HISTORY-1','2026-12-19','004',8,'{"invoiceNumber":"ISSUE-FIXTURE","itemCode":"000012"}','{}')`;
+  const allocation=(evidenceType:string,ref:string,amount:string)=>request.post(`/api/invoices/${invoice.id}/settlement`,{
+    headers:headers(office.token),multipart:{ref,sourceAmount:amount,invoiceAmount:"96.00",allocate:amount,evidenceType,verified:"yes"},
+  });
+  expect((await allocation("credit_note","HISTORY-CREDIT","19.20")).status()).toBe(201);
+  expect((await allocation("bank_payment","HISTORY-BANK","76.80")).status()).toBe(201);
+  const history=`/deliveries/${workbook.id}?tab=history`;
+  const discrepancy=await request.get(`/deliveries/${workbook.id}?tab=discrepancies&invoice=${invoice.id}`,{headers:headers(office.token)});
+  expect(await discrepancy.text()).toContain(`?tab=history&amp;invoice=${invoice.id}`);
+  const viewed=await request.get(history,{headers:headers(office.token)});
+  expect(viewed.status()).toBe(200);
+  const timeline=await viewed.text();
+  for (const label of ["Invoice registered","Receipt count recorded","Claim draft prepared","External claim send recorded",
+    "Gross total verified","Credit note allocated","Bank payment allocated","not mapped to a claim","76.80"]) expect(timeline).toContain(label);
+  expect((await request.get(history,{headers:headers(foreign.token)})).status()).toBe(404);
+  const unavailable=await request.get(history+"&invoice=999999",{headers:headers(office.token)});
+  expect(await unavailable.text()).not.toContain("Bank payment allocated");
+
 });
 
 test("allocates verified bank payments and credit without reusing evidence",async({request})=>{

@@ -8,7 +8,7 @@ Source: [Ajithan’s saved MRMS 2.0 requirements](https://chatgpt.com/space/page
 | BK-02 | Partial | Immutable Payment Book export copies, up to four explicit invoice references, exact/candidate distinction and no duplication of combined amounts. Live Sheet mapping and confirmed multi-invoice linkage still need verification. |
 | BK-03 | Dev | PDF/JPEG/PNG delivery attachment without Payment Book or shop link, original kept and scoped. |
 | BK-04 | Partial | Opt-in extraction/review, file-level duplicate checks and register reference warnings. Live AI, equivalent different images and cross-source duplicate resolution not qualified. |
-| BK-05 | Partial | Overview, Discrepancies, Documents, Receiving & claims; Excel review. Overview lists exact referenced invoices with verified gross, allocated payments/credits and open balance; no inferred VAT, booking or whole-delivery total. |
+| BK-05 | Partial | Overview, Discrepancies, Documents, Receiving & claims; Excel review. Overview lists exact referenced invoices with verified gross, allocated payments/credits and open balance. Invoice history adds dated review, claim and settlement evidence; no inferred VAT, booking or whole-delivery total. |
 | BK-06 | Partial | Exact ItemCode/barcode/supplier-scoped candidate logic and explicit conflicts. Name-only/catalogue suggestions still require approved mapping input; nothing writes automatically. |
 | BK-07 | Partial | Confirmed each and g/kg rules, unit/price attestation and separate supplier issue evidence. General verified case-to-each conversion across the reconciliation screen not complete. |
 | BK-08 | Partial | Unit-based claim draft with net/VAT/ref, and internal XLSX/PDF reports. No automatic send; consolidated per-delivery commercial report and supplier-address rules not complete. |
@@ -41,8 +41,8 @@ Source: [Ajithan’s saved MRMS 2.0 requirements](https://chatgpt.com/space/page
 | PAY-02 | Partial | Approved evidence can be prepared from local CSV and manually matched. No official live bank, statement or credit feed. |
 | PAY-03 | Partial | Same-store/supplier payment and credit allocation, cap and uniqueness guards; cross-store, reversals, refunds and overpayments still need review. |
 | PAY-04 | Partial | Invoice open balance and settlement history; supplier-wide period closeout, bank/statement matching and full VAT/due-date report remain open. |
-| WF-01 | Partial | Daily issue inbox and filters; true booking, claim and cash states are not yet unified on each delivery row. |
-| WF-02 | Partial | Draft plus version-specific manual sent evidence and separate credit allocation; supplier reply and credit trail not fully linked to claim. |
+| WF-01 | Partial | Invoice Desk defaults to seven days, oldest registration exceptions first, with store and 1/7/14-day filters. True booking, claim and cash states are not yet unified on every row. |
+| WF-02 | Partial | Draft, version-specific manual send evidence and invoice-level credit appear together in the delivery history. A supplier reply or credit-to-claim allocation is not inferred. |
 | WF-03 | Partial | Versioned draft/evidence, named reviewers, source links, and scoped quality review. Organisation-wide case ownership and bulk review incomplete. |
 | WF-04 | Partial | Order preflight and invoice open balances. Weekly/monthly cross-supplier closeout view, automated digests and external checks not active. |
 | EV-01 | Hold | Management approval needed before external store links. Office path works without them. |
@@ -56,7 +56,7 @@ Source: [Ajithan’s saved MRMS 2.0 requirements](https://chatgpt.com/space/page
 | SUB-02 | Partial | Internal versioned working copy preserves original imported values. Live source conflicts, source cell identity and linked attachments not fully connected. |
 | SUB-03 | Partial | Explicit internal review/handoff of exact delivery and working-copy revision, duplicate/stale protection. No actual Mieszko or Payment Book write, confirmation or partial external retry. |
 | SUB-04 | Partial | Unsent claim text and recorded external sent evidence; no emailing by MRMS. Supplier-specific recipient/attachment presets still need source and approval. |
-| SUB-05 | Partial | Source, discrepancy, claim and handoff versions retained, named and timed. One complete unified cross-system timeline remains open. |
+| SUB-05 | Partial | Delivery Invoice history shows registered invoice, this-workbook review versions, confirmed receipt counts, claim draft versions, recorded sends and allocations. Original documents, handoffs, supplier replies and external destination results are not unified here. |
 | PR-01 | Hold | Promotion code not changed or requalified in this pass. |
 | PR-02 | Hold | Promotion posters/leaflets unchanged. |
 | PR-03 | Hold | Promotion history unchanged. |
@@ -70,4 +70,22 @@ Source: [Ajithan’s saved MRMS 2.0 requirements](https://chatgpt.com/space/page
 ## Release gates
 The pinned checkout and synthetic build do not authorize office deployment. Confirm the dedicated office service, approved database and TLS, authenticated smoke testing, real example files/quotes and destination mappings. Keep live integrations off until verified. No supplier order, payment, email, stock or promotion action is performed by this audit.
 
-Latest CRM request (after the numbered record): the tested receipt, bookkeeping, invoice, purchase history and saved-order views share the searchable, sortable Excel-style grid with scoped export, and delivery opens the tabbed discrepancy workspace. Editable entry grids and remaining report/admin tables are not converted; the promotion area stays untouched.
+## Later requests, rechecked separately
+
+All 62 canonical numbered items match this ledger exactly (14 Dev, 32 Partial, 10 Blocked, 6 Hold). The counts are not a completion percentage. Later requests below are not included in the 62.
+
+| Later request | Status | Checked result |
+|---|---|---|
+| Sales-only dashboard | Dev | Yesterday, last 7 closed days, last Mon–Sun, week-to-date, 14-day daily view and four full weeks by store. Missing/unverified data is distinct from zero. |
+| Automation separate from dashboard | Dev | Import monitoring and recovery in Office Operations; CRM scheduling settings in the same navigation area. No office worker was started. |
+| Prioritize and fix sidebar | Dev | Dashboard → Bookkeeping → Deliveries → Orders; 47 configured routes retained with existing role/flag rules and independent keyboard scrolling. |
+| Click delivery into discrepancy workspace | Dev | Invoice Desk links into Discrepancies with a matching invoice preselected when known; documents, claims and history remain separate tabs. |
+| Excel-like site tables | Partial | Key bookkeeping, invoice, delivery, sales, purchase and saved-order review tables share the workbook grid. Specialist entry forms and remaining admin/report grids are not all converted. |
+| Whole-site redesign | Partial | [Workspace design](MRMS_OFFICE_WORKSPACE_DESIGN.md) retained; sales dashboard and Invoice Desk are implemented slices. Delivery closeout and order readiness each need additional workflow coverage. |
+
+### Next unresolved gates
+
+- Keep live Payment Book images, booking writes, external email and real-invoice OCR off until source mappings, permissions and sample workflows are verified. Preserve human approval and separate delivery, booking and paid states.
+- For live ordering, validate supplier portals, pack/availability, minimum order and delivery charges. Historical/local quotes are not current portal prices.
+- Preserve the existing 100g tolerance; leave above-threshold claim amount for an explicit decision. Shop links require management approval; Promotions remain held, and Deli Labels require the agreed source formats, prior-issued snapshot and layout.
+- A production approval, verified office service/database/TLS and authenticated smoke test are required before office rollout. No live records were changed in development.

@@ -14,7 +14,7 @@ export async function deliveryWorkspaceSummary(digest:string,id:string){
 function scopedWorkspaceInvoices(digest:string,id:string){
   return sql`
     SELECT inv.id,inv.invoice_ref AS reference,inv.supplier_ref AS supplier,inv.invoice_date,
-      inv.store_id,inv.review_version,
+      inv.store_id,inv.review_version,inv.imported_at,
       mrms_identity.store_session_allows(${digest},'invoice','export',d.store_id) AS can_export
     FROM mrms_delivery.imports d JOIN mrms_invoice.invoices inv ON inv.store_id=d.store_id
     WHERE d.id=${id} AND mrms_identity.store_session_allows(${digest},'delivery','view',d.store_id)
@@ -59,4 +59,51 @@ export function deliveryWorkspaceDocumentGroups(digest:string,id:string,after:nu
       AND mrms_identity.store_session_allows(${digest},'invoice','view',i.store_id)
     GROUP BY o.delivery_ref,o.supplier_ref,o.business_date HAVING min(o.source_row)>${after}
     ORDER BY min(o.source_row) LIMIT 31`);
+}
+
+export function deliveryInvoiceTimeline(digest:string,delivery:string,invoice:string,includeClaims:boolean){
+  return getDb().execute<{
+    key:string; at:string; event:string; detail:string; amount:string|null; destination:string;
+  }>(sql`
+    WITH scope AS MATERIALIZED (
+      SELECT * FROM (${scopedWorkspaceInvoices(digest,delivery)}) linked WHERE linked.id=${invoice}
+    ), events AS (
+      SELECT 'invoice' AS key,i.imported_at AS at,'Invoice registered' AS event,
+        'Stored in MRMS; not proof of external booking' AS detail,NULL::numeric AS amount,'invoice' AS destination
+      FROM scope i
+      UNION ALL
+      SELECT 'review:'||r.review_version,r.reviewed_at,
+        CASE WHEN r.outcome='reconciled' THEN 'Receipt review reconciled' ELSE 'Receipt needs review' END,
+        'Review v'||r.review_version||' · this workbook',NULL::numeric,'invoice'
+      FROM scope i JOIN mrms_invoice.reviews r ON r.invoice_id=i.id AND r.delivery_import_id=${delivery}
+      ${includeClaims?sql`
+      UNION ALL
+      SELECT 'count:'||c.id,c.confirmed_at,'Receipt count recorded',
+        'Invoice line '||c.line_row||' · '||c.actual_qty||' '||c.basis,NULL::numeric,'claims'
+      FROM scope i JOIN mrms_invoice.receipt_confirmations c ON c.invoice_id=i.id
+      UNION ALL
+      SELECT 'claim:'||d.id,d.prepared_at,'Claim draft prepared',
+        'Invoice line '||r.line_row||' · draft v'||d.version,d.net_value+d.vat_value,'claims'
+      FROM scope i JOIN mrms_invoice.receiving_issues r ON r.invoice_id=i.id
+      JOIN mrms_invoice.claim_drafts d ON d.issue_id=r.id
+      UNION ALL
+      SELECT 'dispatch:'||e.issue_id||':'||e.version,e.recorded_at,'External claim send recorded',
+        'Draft v'||e.version||' · sent date '||e.sent_date,NULL::numeric,'claims'
+      FROM scope i JOIN mrms_invoice.receiving_issues r ON r.invoice_id=i.id
+      JOIN mrms_invoice.claim_dispatch_evidence e ON e.issue_id=r.id
+      `:sql``}
+      UNION ALL
+      SELECT 'gross',t.verified_at,'Gross total verified','Whole invoice',t.gross_amount,'settlement'
+      FROM scope i JOIN mrms_invoice.settlement_invoice_totals t ON t.invoice_id=i.id
+      UNION ALL
+      SELECT 'allocation:'||e.id,a.allocated_at,
+        CASE WHEN e.evidence_type='credit_note' THEN 'Credit note allocated' ELSE 'Bank payment allocated' END,
+        CASE WHEN e.evidence_type='credit_note' THEN 'Invoice-level credit; not mapped to a claim' ELSE 'Recorded payment evidence; no money moved by MRMS' END,
+        a.gross_amount,'settlement'
+      FROM scope i JOIN mrms_invoice.settlement_allocations a ON a.invoice_id=i.id
+      JOIN mrms_invoice.settlement_evidence e ON e.id=a.evidence_id AND e.store_id=i.store_id AND e.supplier_ref=i.supplier
+    )
+    SELECT key,to_char(at AT TIME ZONE 'Europe/London','YYYY-MM-DD HH24:MI:SS') AS at,event,detail,amount::text,destination
+    FROM events ORDER BY events.at DESC,events.key DESC LIMIT 101
+  `);
 }

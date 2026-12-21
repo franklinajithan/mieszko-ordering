@@ -5,6 +5,8 @@ import { DeliveryInputError, loadCheckedWorkbook } from "@/lib/deliveries/upload
 const heading = z.string().trim().min(1).max(160);
 const mappingShape = z.strictObject({
   worksheet: z.string().trim().min(1).max(31), headerRow: z.number().int().min(1).max(100),
+  // Only explicitly verified supplier IDs for this store export; never infer from group branding.
+  verifiedLonReferenceSupplierIds: z.array(z.string().regex(/^\d{1,100}$/)).max(30).optional(),
   columns: z.strictObject({ storeCode: heading, supplierId: heading, date: heading, invoiceNumber: heading,
     additionalInvoiceNumbers: z.array(heading).max(3).optional(), gross: heading.optional(), paymentStatus: heading.optional() }),
 });
@@ -16,6 +18,7 @@ export function paymentBookMapping(raw: string) {
   try {
     const parsed = mappingShape.parse(JSON.parse(raw));
     const headings = Object.values(parsed.columns).flat();
+    if (new Set(parsed.verifiedLonReferenceSupplierIds).size !== (parsed.verifiedLonReferenceSupplierIds?.length ?? 0)) throw new Error("Repeated supplier ID");
     if (new Set(headings).size !== headings.length) throw new Error("Repeated heading");
     return parsed;
   } catch { throw new DeliveryInputError("Check the Payment Book worksheet, header row and distinct column mappings."); }

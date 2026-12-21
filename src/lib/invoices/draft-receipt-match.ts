@@ -27,8 +27,9 @@ const label = {
   match:"Exact identifier match",
 } as const;
 type State = keyof typeof label;
+type NetEffects = { invoiceNet:string; scannedNet:string; gap:string; quantityEffect:string; costEffect:string; residual:string };
 type Match = { invoiceRow:number; line:DraftLine; receipt:ReceiptEvidenceLine|null; state:State; label:string;
-  quantityCheck:string|null; costCheck:string|null };
+  quantityCheck:string|null; costCheck:string|null; netEffects:NetEffects|null };
 
 function indexed(list:ReceiptEvidenceLine[], key:"barcode"|"supplier_code") {
   const map=new Map<string,ReceiptEvidenceLine[]>();
@@ -66,7 +67,7 @@ export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidence
       if(found.length===1) {candidate=found[0];state="match";}
       else if(found.length>1) state="ambiguous";
     }
-    return {invoiceRow:index+1,line,receipt:candidate,state,label:label[state],quantityCheck:null,costCheck:null};
+    return {invoiceRow:index+1,line,receipt:candidate,state,label:label[state],quantityCheck:null,costCheck:null,netEffects:null};
   });
   const uses=new Map<number,number>();
   for(const m of matches) if(m.receipt && m.state==="match") uses.set(m.receipt.row,(uses.get(m.receipt.row)??0)+1);
@@ -93,6 +94,17 @@ export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidence
     const perKg=(cost:Decimal,unit:string)=>unit==="g"?cost.mul(1000):cost;
     m.costCheck=!invoiceCost||!receiptCost?"Reported cost unavailable":
       perKg(invoiceCost,a).eq(perKg(receiptCost,b))?"Reported costs agree":"Reported cost differs";
+    // Don't invent a printed net line total or imply a confirmed physical shortage.
+    const printedNet=decimal(m.line.netLineTotal);
+    if(iq&&rq&&invoiceCost&&receiptCost&&printedNet) {
+      const billed=asKg(iq,a), scanned=asKg(rq,b), invoiceRate=perKg(invoiceCost,a), scanRate=perKg(receiptCost,b);
+      const scannedNet=scanned.mul(scanRate), gap=printedNet.minus(scannedNet);
+      const quantityEffect=billed.minus(scanned).mul(invoiceRate);
+      const costEffect=scanned.mul(invoiceRate.minus(scanRate));
+      m.netEffects={invoiceNet:printedNet.toFixed(),scannedNet:scannedNet.toFixed(),gap:gap.toFixed(),
+        quantityEffect:quantityEffect.toFixed(),costEffect:costEffect.toFixed(),
+        residual:gap.minus(quantityEffect).minus(costEffect).toFixed()};
+    }
   }
   return { rows:matches, unpaired:evidence.filter(line=>!used.has(line.row)) };
 }

@@ -7,14 +7,14 @@ import {userId} from "@/lib/auth/admin-form";
 import {digestSessionToken} from "@/lib/auth/credentials";
 import {readSession} from "@/lib/auth/session";
 import {deliveryImportDetails,deliveryImportsEnabled} from "@/lib/deliveries/imports";
-import {deliveryWorkspaceDocumentGroups,deliveryWorkspaceInvoiceOverview,deliveryWorkspaceInvoices,deliveryWorkspaceSummary} from "@/lib/deliveries/workspace";
+import {deliveryInvoiceTimeline,deliveryWorkspaceDocumentGroups,deliveryWorkspaceInvoiceOverview,deliveryWorkspaceInvoices,deliveryWorkspaceSummary} from "@/lib/deliveries/workspace";
 import {scanEnabled} from "@/lib/invoices/delivery-scans";
 import {invoiceComparison,invoicesEnabled} from "@/lib/invoices/register";
 import {receivingIssuesEnabled} from "@/lib/invoices/receiving-issues";
 import {orderEvidenceEnabled} from "@/lib/invoices/order-evidence";
 
 const tabs=[{key:"overview",label:"Overview"},{key:"discrepancies",label:"Discrepancies"},
-  {key:"documents",label:"Documents"},{key:"claims",label:"Receiving & claims"}] as const;
+  {key:"documents",label:"Documents"},{key:"claims",label:"Receiving & claims"},{key:"history",label:"Invoice history"}] as const;
 const cursor=(value:string|undefined)=>typeof value==="string"&&/^\d{1,5}$/.test(value)?Number(value):0;
 const cell=(text:string|number|null|undefined,href?:string)=>({text:text==null?"":String(text),...(href?{href}:{})});
 const receiptColumns=[{key:"row",label:"Source row",kind:"number" as const},{key:"delivery",label:"Delivery"},
@@ -44,10 +44,12 @@ export default async function DeliveryImportPage({params,searchParams}:{
     invoiceAccess&&tab==="overview"?deliveryWorkspaceInvoiceOverview(digest,id):[],
   ]);
   const invoiceId=typeof q.invoice==="string"?userId(q.invoice):null;
-  const selected=tab==="discrepancies"?(exact.slice(0,50).find(i=>i.id===invoiceId)??(!q.invoice&&exact.length===1?exact[0]:null)):null;
+  const selected=tab==="discrepancies"||tab==="history"?(exact.slice(0,50).find(i=>i.id===invoiceId)??(!q.invoice&&exact.length===1?exact[0]:null)):null;
   const verified=q.basis==="confirmed";
   const itemCursor=typeof q.itemAfter==="string"?q.itemAfter.replaceAll("\0","").slice(0,512):"";
-  const comparison=selected?await invoiceComparison(digest,selected.id,id,itemCursor):null;
+  const comparison=selected&&tab==="discrepancies"?await invoiceComparison(digest,selected.id,id,itemCursor):null;
+  const timeline=selected&&tab==="history"?await deliveryInvoiceTimeline(digest,id,selected.id,receivingIssuesEnabled()):[];
+  const invoicePath=selected?`/invoices/${selected.id}`:"";
   const receiptRows=detail.rows.slice(0,30), comparisonRows=comparison?.rows.slice(0,50)??[];
   const comparisonQuery=(itemAfter?:string)=>"?"+new URLSearchParams({tab:"discrepancies",invoice:selected!.id,
     ...(itemAfter?{itemAfter}:{}),...(verified?{basis:"confirmed"}:{})});
@@ -59,7 +61,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
       {detail.can_export&&<a href={`/api/delivery-imports/${id}`} className="mt-2 inline-block text-sm font-medium text-emerald-800 underline">Download original workbook</a>}
     </header>
     <nav aria-label="Delivery workspace sections" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-      {tabs.map(t=><Link key={t.key} href={"?tab="+t.key} aria-current={tab===t.key?"page":undefined}
+      {tabs.filter(t=>t.key!=="history"||invoiceAccess).map(t=><Link key={t.key} href={"?tab="+t.key+(selected&&(t.key==="history"||t.key==="discrepancies")?"&invoice="+selected.id:"")} aria-current={tab===t.key?"page":undefined}
         className={"rounded-md px-3 py-2 text-sm font-medium "+(tab===t.key?"bg-emerald-800 text-white":"bg-white text-slate-800 hover:bg-slate-100")}>{t.label}</Link>)}
     </nav>
     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -144,6 +146,32 @@ export default async function DeliveryImportPage({params,searchParams}:{
         columns={[{key:"ref",label:"Invoice reference"},{key:"supplier",label:"Supplier"},{key:"original",label:"Original"}]}
         rows={exact.slice(0,50).map(i=>({id:i.id,cells:{ref:cell(i.reference,`/invoices/${i.id}?delivery=${id}`),supplier:cell(i.supplier),
           original:i.can_export?cell("Download original invoice",`/api/invoices/${i.id}/original`):cell("Unavailable")}}))}/>}
+    </section>}
+    {tab==="history"&&<section aria-label="Invoice history" className="space-y-3">
+      <h2 className="text-lg font-semibold">Invoice and settlement timeline</h2>
+      <p className="text-sm text-slate-700">Read-only MRMS evidence. Receipt reviews refer to this workbook; claims and settlement belong to the whole invoice. A credit does not prove a claim was settled. External booking and supplier replies are not tracked here.</p>
+      {!invoiceAccess?<p>Invoice history is not available for this account.</p>:exact.length===0?
+        <p>No exactly referenced registered invoice is available.</p>:<>
+        <form method="get" className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-white p-4">
+          <input type="hidden" name="tab" value="history"/>
+          <div className="grid gap-1">
+            <label htmlFor="history-invoice">Registered invoice</label>
+            <select id="history-invoice" name="invoice" defaultValue={selected?.id??""} required className="rounded border p-2">
+              <option value="">Choose invoice</option>
+              {exact.slice(0,50).map(i=><option key={i.id} value={i.id}>{i.reference} · Supplier {i.supplier}</option>)}
+            </select>
+          </div>
+          <button className="rounded bg-emerald-800 px-3 py-2 text-white">Show invoice history</button>
+        </form>
+        {q.invoice&&!selected&&<p role="alert">That invoice is not an available exact reference for this workbook.</p>}
+        {selected&&<WorkbookGrid key={selected.id} title="Invoice evidence timeline" scopeLabel="Selected invoice · latest 100 recorded events · UK time"
+          columns={[{key:"at",label:"Recorded (UK)"},{key:"event",label:"Event"},{key:"detail",label:"What it shows"},
+            {key:"amount",label:"Amount £",kind:"number"}]}
+          rows={timeline.slice(0,100).map(e=>({id:e.key,cells:{at:cell(e.at),
+            event:cell(e.event,e.destination==="claims"?invoicePath+"/receiving-issues":e.destination==="settlement"?invoicePath+"/settlement":invoicePath+"?delivery="+id),
+            detail:cell(e.detail),amount:cell(e.amount)}}))}/>}
+        {timeline.length>100&&<p className="text-sm">Older records are available in the invoice evidence screens.</p>}
+      </>}
     </section>}
     {tab==="claims"&&<section aria-label="Receiving and claims" className="space-y-3">
       <p className="text-sm">Record verified counts, damage or a short date on the registered invoice. MRMS does not send claims automatically.</p>

@@ -75,6 +75,23 @@ export async function saveDeliveryScan(digest: string, id: string, row: number, 
   return result;
 }
 
+// Reuse the immutable original. One concurrent request can acquire the scan;
+ // completed results and in-flight attempts cannot be submitted again.
+export async function acquireDeliveryScanRetry(digest: string, id: string, row: number, scanId: string) {
+  if (!providerReady()) return null;
+  const [attempt] = await getDb().execute<{id:string; original_file:Buffer; mime_type:ScanMime}>(sql`
+    WITH target AS (${targetCte(digest,id,row)})
+    UPDATE mrms_invoice.delivery_scans x SET status='scanning'
+    FROM target t, mrms_delivery.observations o
+    WHERE x.id=${scanId} AND x.store_id=t.store_id AND t.can_upload
+      AND x.document_kind='invoice' AND x.status IN ('unscanned','failed')
+      AND o.import_id=x.import_id AND o.source_row=x.source_row
+      AND (o.delivery_ref,o.supplier_ref,o.business_date)=(t.delivery_ref,t.supplier_ref,t.business_date)
+    RETURNING x.id::text,x.original_file,x.mime_type
+  `);
+  return attempt ?? null;
+}
+
 export async function finishDeliveryScan(id: string, bytes: Buffer, mime: ScanMime) {
   let extracted: ExtractedInvoice | null = null;
   try {

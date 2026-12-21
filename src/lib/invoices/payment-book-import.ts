@@ -49,14 +49,15 @@ type MatchedRow = PaymentBookRow & {
   handoff:{version:number;deliveryImportId:string;deliveryRef:string;reviewer:string;at:string}|null;
   references:string[]; invoices:{reference:string;invoice_id:string|null}[];
   exact:LinkedReceipt[]; candidates:LinkedReceipt[]; repeated_references:string[];
+  formatted_candidate:{reference:string;import_id:string;full_ref:string;invoice_id:string}|null;
 };
 export async function paymentBookPreview(digest: string, id: string, db: Pick<ReturnType<typeof getDb>,"execute"> = getDb()) {
   const [detail] = await db.execute<{name:string;store:string;can_review:boolean;rows:MatchedRow[]}>(sql`
     WITH stores AS (${allowed(digest)}), chosen AS MATERIALIZED (
-      SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows, s.can_review FROM stores s
+      SELECT p.id, p.store_id, s.name AS store, p.file_name AS name, p.rows, p.mapping, s.can_review FROM stores s
       JOIN mrms_invoice.payment_book_imports p ON p.store_id = s.id WHERE p.id = ${id}
     ), source_rows AS (
-      SELECT q.*,p.store_id,p.id AS import_id,
+      SELECT q.*,p.store_id,p.id AS import_id,p.mapping,
         CASE WHEN q."references" IS NOT NULL THEN q."references" WHEN q.reference IS NOT NULL THEN jsonb_build_array(q.reference)
           ELSE '[]'::jsonb END AS refs_read
       FROM chosen p CROSS JOIN LATERAL jsonb_to_recordset(p.rows)
@@ -67,7 +68,7 @@ export async function paymentBookPreview(digest: string, id: string, db: Pick<Re
       GROUP BY q.supplier,x.ref
     ), compared AS (
       SELECT q.row,q.supplier,q.day,q.reference,q.refs_read AS "references",q.gross,q.reported_status,
-        links.invoices,links.repeated_references,r.exact,r.candidates,review.summary AS review,handoff.summary AS handoff
+        links.invoices,links.repeated_references,r.exact,r.candidates,r.formatted_candidate,review.summary AS review,handoff.summary AS handoff
       FROM source_rows q
       LEFT JOIN LATERAL (
         SELECT jsonb_build_object('version',x.version,'refs',x.office_invoice_refs,'booking',x.draft_booking_gbp::text,
@@ -95,6 +96,23 @@ export async function paymentBookPreview(digest: string, id: string, db: Pick<Re
           FROM mrms_delivery.observations o JOIN mrms_delivery.imports d ON d.id=o.import_id
           WHERE d.store_id=q.store_id AND o.supplier_ref=q.supplier AND o.business_date=q.day::date
           ORDER BY o.delivery_ref, d.id DESC
+        ), full_refs AS (
+          SELECT DISTINCT a.delivery_ref,a.id::text AS import_id,o.normalised_values->>'invoiceNumber' AS ref
+          FROM receipt a JOIN mrms_delivery.observations o ON o.import_id=a.id
+          WHERE o.supplier_ref=q.supplier AND o.business_date=q.day::date AND o.delivery_ref=a.delivery_ref
+        ), formatted AS (
+          -- A narrow, explicitly configured review hint. It never joins the exact match set.
+          SELECT f.delivery_ref AS reference,f.import_id,f.ref AS full_ref,i.id::text AS invoice_id
+          FROM full_refs f JOIN mrms_invoice.invoices i ON i.store_id=q.store_id
+            AND i.supplier_ref=q.supplier AND i.invoice_ref=f.ref AND i.invoice_date=q.day::date
+          WHERE q.mapping->'verifiedLonReferenceSupplierIds' ? q.supplier
+            AND jsonb_array_length(q.refs_read)=1 AND (q.refs_read->>0) ~ '^[0-9]{1,100}$'
+            AND f.ref=(q.refs_read->>0)||'/LON/'||to_char(q.day::date,'MM/YYYY')
+            AND (SELECT count(*) FROM full_refs x WHERE split_part(x.ref,'/',1)=q.refs_read->>0)=1
+            AND (SELECT count(*) FROM mrms_invoice.invoices x WHERE x.store_id=q.store_id AND x.supplier_ref=q.supplier
+                 AND x.invoice_date=q.day::date AND split_part(x.invoice_ref,'/',1)=q.refs_read->>0)=1
+            AND NOT EXISTS (SELECT 1 FROM reference_counts c WHERE c.supplier=q.supplier AND c.ref=q.refs_read->>0 AND c.uses>1)
+            AND NOT EXISTS (SELECT 1 FROM reference_counts c WHERE c.supplier=q.supplier AND c.ref=f.ref)
         ), flags AS (
           SELECT a.delivery_ref AS reference, a.id::text AS import_id, ARRAY(
             SELECT DISTINCT o.normalised_values->>'invoiceNumber' FROM mrms_delivery.observations o
@@ -106,7 +124,7 @@ export async function paymentBookPreview(digest: string, id: string, db: Pick<Re
         )
         SELECT COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id,'matches',matches) ORDER BY reference)
           FILTER(WHERE cardinality(matches)>0),'[]'::jsonb) AS exact, COALESCE(jsonb_agg(jsonb_build_object('reference', reference, 'import_id', import_id,'matches',matches)
-          ORDER BY reference),'[]'::jsonb) AS candidates FROM flags
+          ORDER BY reference),'[]'::jsonb) AS candidates, (SELECT to_jsonb(f) FROM formatted f LIMIT 1) AS formatted_candidate FROM flags
       ) r
     )
     SELECT p.name, p.store, p.can_review, COALESCE((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.row) FROM compared x),'[]'::jsonb) AS rows FROM chosen p

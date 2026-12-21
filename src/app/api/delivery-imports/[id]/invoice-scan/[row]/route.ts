@@ -7,7 +7,7 @@ import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 import { readWorkbookForm } from "@/lib/http/workbook-form";
-import { finishDeliveryScan, originalScanFile, providerReady, saveDeliveryScan, scanEnabled, scanMaxBytes } from "@/lib/invoices/delivery-scans";
+import { acquireDeliveryScanRetry, finishDeliveryScan, originalScanFile, providerReady, saveDeliveryScan, scanEnabled, scanMaxBytes } from "@/lib/invoices/delivery-scans";
 import { documentKinds, type DocumentKind } from "@/lib/invoices/delivery-document-kinds";
 import { scanMime } from "@/lib/invoices/scan-extraction";
 
@@ -35,6 +35,15 @@ async function post(request: Request, { params }: { params: Promise<{ id: string
   uploads++;
   try {
     const form = await readWorkbookForm(request, scanMaxBytes + 16384, "Upload a file under 4 MB.");
+    const retryFields=form.getAll("retryScan");
+    if (retryFields.length) {
+      const retryId=retryFields.length===1 && typeof retryFields[0]==="string" ? userId(retryFields[0]) : null;
+      if (!retryId || form.getAll("invoice").length || !providerReady()) return back("error","retry");
+      const attempt=await acquireDeliveryScanRetry(digest,id,Number(row),retryId);
+      if (!attempt) return back("error","retry");
+      await finishDeliveryScan(attempt.id,attempt.original_file,attempt.mime_type);
+      return back("scan",attempt.id);
+    }
     const kindFields=form.getAll("documentKind"), requestedKind=kindFields[0]??"invoice";
     if(kindFields.length>1||typeof requestedKind!=="string"||!Object.hasOwn(documentKinds,requestedKind)) return back("error","kind");
     const kind=requestedKind as DocumentKind;

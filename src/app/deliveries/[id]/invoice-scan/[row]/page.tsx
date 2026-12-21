@@ -16,6 +16,7 @@ const errors: Record<string, string> = {
   duplicate: "This exact file is already attached to a delivery at this store. No duplicate attachment was created.",
   file: "Choose one PDF, JPG or PNG file under 4 MB.",
   kind: "Choose an available document type.",
+  retry: "This scan cannot be started. Check permissions, extraction settings and whether it is already processing or reviewed.",
   busy: "Other uploads are in progress. Please try again.",
   unavailable: "The upload could not be completed. Check the list before retrying.",
 };
@@ -24,7 +25,7 @@ const statuses: Record<string, string> = {
 };
 const draftColumns:GridColumn[]=[{key:"description",label:"Product"},{key:"supplierProductCode",label:"Supplier product code"},
   {key:"barcode",label:"Barcode"},{key:"quantity",label:"Quantity",kind:"number"},{key:"unit",label:"Unit"},{key:"netUnitCost",label:"Net unit cost",kind:"number"},
-  {key:"vatRate",label:"VAT rate",kind:"number"},{key:"netLineTotal",label:"Net line total",kind:"number"}];
+  {key:"packSize",label:"Printed pack size"},{key:"discount",label:"Printed discount"},{key:"sourcePage",label:"Source page"},{key:"vatRate",label:"VAT rate",kind:"number"},{key:"netLineTotal",label:"Net line total",kind:"number"}];
 export default async function DeliveryInvoiceScanPage({ params, searchParams }: {
   params: Promise<{ id: string; row: string }>;
   searchParams: Promise<{ scan?: string; error?: string; basis?: string }>;
@@ -73,6 +74,11 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
       <p>{documentKinds[s.document_kind]} · {s.document_kind==="invoice"?(statuses[s.status]??s.status):"Saved · not scanned"}</p>
       <div className="mt-1 flex flex-wrap gap-3">
         {s.document_kind==="invoice"&&<Link className="underline" href={"?scan="+s.id}>Review invoice draft</Link>}
+        {target.can_upload && providerReady() && s.document_kind==="invoice" && ["failed","unscanned"].includes(s.status) &&
+          <form method="post" encType="multipart/form-data" action={`/api/delivery-imports/${id}/invoice-scan/${row}`}>
+            <input type="hidden" name="retryScan" value={s.id}/>
+            <button className="underline" type="submit">{s.status==="failed"?"Retry extraction":"Extract saved invoice"}</button>
+          </form>}
         {target.can_export&&<a className="underline" href={originalPath+s.id} aria-label={"Download original "+s.file_name}>Download original</a>}
       </div>
     </li>)}</ul>:<p>No documents attached to this delivery.</p>}
@@ -107,6 +113,17 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
             identifiers:{text:(x.line.barcode??"—")+" / "+(x.line.supplierProductCode??"—")},
             receipt:{text:x.receipt?x.receipt.row+" / "+(x.receipt.item_code??"—"):""},
             check:{text:[x.label,x.quantityCheck,x.costCheck].filter(Boolean).join("\n")}}}))}/>
+        {query.basis==="confirmed" && <div className="my-4">
+          <p className="mb-2 text-sm">Net comparison only, in the verified currency and unit basis. Residuals may reflect printed discounts, rounding or extraction errors. Unmatched or incomplete lines are excluded, not zero. This is not a claim or full invoice reconciliation.</p>
+          <WorkbookGrid title="Reported net difference breakdown" canExport={target.can_export} scopeLabel="Comparable draft lines only"
+            columns={[{key:"line",label:"Draft line"},{key:"invoiceNet",label:"Printed invoice net",kind:"number"},
+              {key:"scannedNet",label:"Calculated scanned net",kind:"number"},{key:"gap",label:"Original net gap",kind:"number"},
+              {key:"quantityEffect",label:"Quantity effect",kind:"number"},{key:"costEffect",label:"Cost effect",kind:"number"},
+              {key:"residual",label:"Unexplained residual",kind:"number"}]}
+            rows={compared.rows.map(x=>({id:String(x.invoiceRow),cells:{
+              line:{text:x.invoiceRow+" · "+(x.line.description??"Unreadable description")},
+              ...Object.fromEntries(Object.entries(x.netEffects??{}).map(([key,value])=>[key,{text:value}]))}}))}/>
+        </div>}
         <p className="mt-2 text-sm">{compared.unpaired.length} receipt rows not matched to a unique draft line.</p>
       </section>}
       {extracted && <>
@@ -117,6 +134,8 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
             ["Invoice number", extracted.invoiceNumber], ["Invoice date", extracted.invoiceDate],
             ["Currency", extracted.currency], ["Net total", extracted.netTotal],
             ["VAT total", extracted.vatTotal], ["Gross total", extracted.grossTotal],
+            ["Delivery address", extracted.deliveryAddress], ["Delivery reference", extracted.deliveryReference],
+            ["Order reference", extracted.orderReference], ["Printed discount total", extracted.discountTotal], ["Printed delivery charge", extracted.deliveryCharge],
           ] as const).map(([label, value]) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value ?? "—"}</dd></div>)}
         </dl>
         {!extracted.lines.length ? <p className="mt-3">No readable product lines were returned.</p> :
@@ -124,6 +143,7 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
             columns={draftColumns} rows={extracted.lines.map((entry,idx)=>({id:String(idx),cells:{
               description:{text:entry.description??""},supplierProductCode:{text:entry.supplierProductCode??""},barcode:{text:entry.barcode??""},
               quantity:{text:entry.quantity??""},unit:{text:entry.unit??""},netUnitCost:{text:entry.netUnitCost??""},
+              packSize:{text:entry.packSize??""},discount:{text:entry.discount??""},sourcePage:{text:entry.sourcePage??""},
               vatRate:{text:entry.vatRate??""},netLineTotal:{text:entry.netLineTotal??""}}}))}/>}
 
       </>}
