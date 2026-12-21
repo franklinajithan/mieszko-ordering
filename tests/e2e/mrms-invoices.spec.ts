@@ -733,3 +733,91 @@ test("Watford pilot allocates 20 units over two loads and preserves decimal weig
  const booking=await request.get("/invoices/"+b,{headers:headers(office.token)});
  expect(await booking.text()).toContain("Booking held: approved split allocations");
 });
+
+test("revised scan clears the missing row but retains a single physical receipt follow-up",async({request})=>{
+  const office=await account("revscan.office.fixture","office_manager",1);
+  const foreign=await account("revscan.foreign.fixture","office_manager",2);
+  const day="2026-12-15", supplier="REVSCAN";
+  const ref="REVSCAN-TEST";
+  const [invoice]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+    VALUES(1,${office.id},${supplier},${ref},${day},'revscan-invoice.xlsx',repeat('e2',32),decode('504b','hex')) RETURNING id`;
+  await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost)
+    VALUES(${invoice.id},2,'SYN-MISSING',4,5),(${invoice.id},3,'SYN-OTHER',1,10)`;
+  async function snapshot(name:string,sha:string,complete:boolean){
+    const [d]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+      VALUES(1,${office.id},${name},${sha},decode('504b','hex'),'{}',${complete?2:1}) RETURNING id`;
+    await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+      VALUES(${d.id},3,'REVSCAN-DEL',${day},${supplier},1,${sql.json({invoiceNumber:ref,itemCode:"SYN-OTHER",unitCost:"10"})},'{}')`;
+    if(complete)await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+      VALUES(${d.id},2,'REVSCAN-DEL',${day},${supplier},4,${sql.json({invoiceNumber:ref,itemCode:"SYN-MISSING",unitCost:"5"})},'{}')`;
+    return d.id;
+  }
+  const first=await snapshot("revscan-v1.xlsx","13".repeat(32),false);
+  const path=(id:string,tab:string)=>`/deliveries/${id}?tab=${tab}&invoice=${invoice.id}&basis=confirmed`;
+  const get=(id:string,tab:string,token=office.token)=>request.get(path(id,tab),{headers:headers(token)});
+  expect(await (await get(first,"missing")).text()).toContain("SYN-MISSING");
+  const second=await snapshot("revscan-v2.xlsx","14".repeat(32),true);
+  const missing=await get(second,"missing");
+  expect(missing.status()).toBe(200);
+  expect(await missing.text()).not.toContain("SYN-MISSING");
+  const compare=await get(second,"discrepancies");
+  expect(compare.status()).toBe(200);
+  expect(await compare.text()).toContain("1 formerly absent scan line now appears at billed quantity");
+  const evidence=await get(second,"evidence");
+  expect(evidence.status()).toBe(200);
+  const html=await evidence.text();
+  for(const value of ["SYN-MISSING","revscan-v1.xlsx","revscan-v2.xlsx","Physical receipt needs confirmation"])expect(html).toContain(value);
+  expect((await get(second,"evidence",foreign.token)).status()).toBe(404);
+  const report=await request.get(`/api/invoices/${invoice.id}/report?format=xlsx&delivery=${second}&basis=confirmed`,{headers:headers(office.token)});
+  expect(report.status()).toBe(200);
+  const reportBook=new ExcelJS.Workbook();await reportBook.xlsx.load(Buffer.from(await report.body()) as never);
+  expect(reportBook.getWorksheet("Receipt follow-up")?.rowCount).toBe(2);
+  const pdf=await request.get(`/api/invoices/${invoice.id}/report?format=pdf&delivery=${second}&basis=confirmed`,{headers:headers(office.token)});
+  expect(pdf.status()).toBe(200);
+  expect((await pdf.body()).subarray(0,5).toString()).toBe("%PDF-");
+  const replay=await snapshot("revscan-replay.xlsx","15".repeat(32),true);
+  expect(await (await get(replay,"discrepancies")).text()).toContain("1 formerly absent scan line now appears at billed quantity");
+  expect(await (await get(replay,"evidence")).text()).toContain("revscan-v1.xlsx");
+  // An export never creates an issue, claim or count.
+  const untouched=await sql`SELECT count(*)::int AS n FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoice.id}`;
+  expect(untouched[0].n).toBe(0);
+  const confirm=(actual:string)=>request.post(`/api/invoices/${invoice.id}/receiving-issues`,{headers:headers(office.token),
+    multipart:{action:"count",row:"2",basis:"each",actual,lineNet:"20.00",note:"Synthetic physical count checked",verified:"yes"}});
+  expect((await confirm("0")).status()).toBe(201);
+  expect(await (await get(replay,"evidence")).text()).toContain("Physical count recorded · review separately");
+  expect((await sql`SELECT count(*)::int AS n FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoice.id}`)[0].n).toBe(0);
+  expect((await confirm("4")).status()).toBe(201);
+  expect(await (await get(replay,"discrepancies")).text()).not.toContain("formerly absent scan line now appears");
+  expect(await (await get(replay,"evidence")).text()).toContain("Physical count recorded");
+});
+
+test("opposing reported net differences keep two exception lines despite zero net",async({request})=>{
+  const office=await account("offset.office.fixture","office_manager",1);
+  const day="2026-12-16", ref="T18-SYNTHETIC", supplier="OFFSET";
+  const [invoice]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+    VALUES(1,${office.id},${supplier},${ref},${day},'t18-invoice.xlsx',repeat('e3',32),decode('504b','hex')) RETURNING id`;
+  await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost)
+    VALUES(${invoice.id},2,'T18-A',1,10),(${invoice.id},3,'T18-B',1,10)`;
+  const [d]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES(1,${office.id},'t18-receipt.xlsx',repeat('e4',32),decode('504b','hex'),'{}',2) RETURNING id`;
+  await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES(${d.id},2,'T18-DEL',${day},${supplier},1,${sql.json({invoiceNumber:ref,itemCode:"T18-A",unitCost:"5"})},'{}'),
+          (${d.id},3,'T18-DEL',${day},${supplier},1,${sql.json({invoiceNumber:ref,itemCode:"T18-B",unitCost:"15"})},'{}')`;
+  const path=`/deliveries/${d.id}?tab=discrepancies&invoice=${invoice.id}`;
+  expect(await (await request.get(path,{headers:headers(office.token)})).text()).not.toContain("Reported financial issue summary");
+  const review=await request.get(path+"&basis=confirmed",{headers:headers(office.token)});
+  expect(review.status()).toBe(200);
+  expect(await review.text()).toContain("Reported financial issue summary");
+  const response=await request.get(`/api/invoices/${invoice.id}/report?format=xlsx&delivery=${d.id}&basis=confirmed`,{headers:headers(office.token)});
+  expect(response.status()).toBe(200);
+  const book=new ExcelJS.Workbook();await book.xlsx.load(Buffer.from(await response.body()) as never);
+  const meta=new Map<string,string>();
+  book.getWorksheet("Summary")!.eachRow(row=>meta.set(String(row.getCell(1).value),String(row.getCell(2).value)));
+  expect(meta.get("Reported exception lines")).toBe("2");
+  expect(meta.get("Positive difference lines")).toBe("1");
+  expect(meta.get("Negative difference lines")).toBe("1");
+  expect(Number(meta.get("Positive difference GBP"))).toBe(5);
+  expect(Number(meta.get("Negative difference GBP"))).toBe(-5);
+  expect(Number(meta.get("Net of comparable lines GBP"))).toBe(0);
+  expect(meta.get("Amount not comparable")).toBe("0");
+});

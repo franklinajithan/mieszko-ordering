@@ -106,7 +106,7 @@ export function invoiceEvidenceOptions(digest: string, id: string) {
 export type ReconciliationRow = {
   code: string; invoice_qty: string | null; invoice_cost: string | null;
   delivery_qty: string | null; delivery_min_cost: string | null; delivery_max_cost: string | null;
-  quantity_status: string; reported_price_difference: boolean | null;
+  quantity_status: string; reported_price_difference: boolean | null; reported_net_difference:string|null;
 };
 
 function comparisonCtes(digest: string, id: string, evidence: string | null) {
@@ -122,7 +122,7 @@ function comparisonCtes(digest: string, id: string, evidence: string | null) {
       JOIN mrms_delivery.observations o ON o.import_id = d.id AND o.supplier_ref = i.supplier_ref
         AND (o.normalised_values->>'invoiceNumber') = i.invoice_ref
     ), deliveries AS (
-      SELECT code, sum(qty) AS qty, min(cost) AS min_cost, max(cost) AS max_cost, count(cost) = count(*) AS complete_prices
+      SELECT code, sum(qty) AS qty, min(cost) AS min_cost, max(cost) AS max_cost, count(cost) = count(*) AS complete_prices, sum(qty*cost) AS reported_value
       FROM candidates WHERE code IS NOT NULL GROUP BY code
     ), invoice_lines AS (
       SELECT line.* FROM mrms_invoice.lines line JOIN authorised i ON i.id = line.invoice_id
@@ -138,11 +138,29 @@ function comparisonCtes(digest: string, id: string, evidence: string | null) {
           ELSE 'Quantity agrees' END AS quantity_status,
         CASE WHEN d.complete_prices IS TRUE AND l.item_code IS NOT NULL
           THEN l.net_unit_cost <> d.min_cost OR l.net_unit_cost <> d.max_cost
-          ELSE NULL END AS reported_price_difference
+          ELSE NULL END AS reported_price_difference,
+        CASE WHEN l.item_code IS NOT NULL AND d.complete_prices IS TRUE
+          THEN trim_scale(l.invoiced_units*l.net_unit_cost-d.reported_value)::text END AS reported_net_difference
       FROM invoice_lines l FULL JOIN deliveries d ON l.item_code = d.code
     )`;
 }
 
+export type ComparisonSummary = {
+  lines:number;issue_lines:number;positive_lines:number;negative_lines:number;unknown_lines:number;
+  positive:string;negative:string;net:string;
+};
+function comparisonSummarySql() {
+  return sql`(SELECT jsonb_build_object(
+    'lines',count(*)::int,
+    'issue_lines',count(*) FILTER(WHERE quantity_status<>'Quantity agrees' OR reported_price_difference IS DISTINCT FROM false)::int,
+    'positive_lines',count(*) FILTER(WHERE reported_net_difference::numeric>0)::int,
+    'negative_lines',count(*) FILTER(WHERE reported_net_difference::numeric<0)::int,
+    'unknown_lines',count(*) FILTER(WHERE reported_net_difference IS NULL)::int,
+    'positive',COALESCE(sum(reported_net_difference::numeric) FILTER(WHERE reported_net_difference::numeric>0),0)::text,
+    'negative',COALESCE(sum(reported_net_difference::numeric) FILTER(WHERE reported_net_difference::numeric<0),0)::text,
+    'net',COALESCE(sum(reported_net_difference::numeric),0)::text)
+    FROM compared)`;
+}
 export type ComparisonSubset = "all" | "missing" | "prices";
 function comparisonSubset(subset:ComparisonSubset){
   if(subset==="missing")return sql`AND invoice_qty IS NOT NULL AND (delivery_qty IS NULL OR delivery_qty::numeric < invoice_qty::numeric)`;
@@ -150,11 +168,12 @@ function comparisonSubset(subset:ComparisonSubset){
   return sql``;
 }
 export async function invoiceComparison(digest: string, id: string, evidence: string | null, after: string, subset:ComparisonSubset="all") {
-  const [result] = await getDb().execute<{ unkeyed: number; rows: ReconciliationRow[] }>(sql`
+  const [result] = await getDb().execute<{ unkeyed: number; rows: ReconciliationRow[]; summary:ComparisonSummary }>(sql`
     ${comparisonCtes(digest, id, evidence)}, page AS (
       SELECT * FROM compared WHERE code > ${after} ${comparisonSubset(subset)} ORDER BY code LIMIT 51
     )
     SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
+      ${comparisonSummarySql()} AS summary,
       COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY code) FROM page), '[]'::jsonb) AS rows
     FROM authorised
   `);
@@ -162,13 +181,14 @@ export async function invoiceComparison(digest: string, id: string, evidence: st
 }
 
 export async function invoiceReportRows(digest: string, id: string, evidence: string|null, exceptions: boolean, subset:ComparisonSubset="all") {
-  const [result]=await getDb().execute<{unkeyed:number;rows:ReconciliationRow[]}>(sql`
+  const [result]=await getDb().execute<{unkeyed:number;rows:ReconciliationRow[];summary:ComparisonSummary}>(sql`
     ${comparisonCtes(digest,id,evidence)}, report AS (
       SELECT * FROM compared
       WHERE (${!exceptions} OR quantity_status <> 'Quantity agrees' OR reported_price_difference IS DISTINCT FROM FALSE) ${comparisonSubset(subset)}
       ORDER BY code LIMIT 2001
     )
     SELECT (SELECT count(*)::int FROM candidates WHERE code IS NULL) AS unkeyed,
+      ${comparisonSummarySql()} AS summary,
       COALESCE((SELECT jsonb_agg(to_jsonb(report) ORDER BY code) FROM report),'[]'::jsonb) AS rows
     FROM authorised a WHERE mrms_identity.store_session_allows(${digest},'invoice','export',a.store_id)
   `);

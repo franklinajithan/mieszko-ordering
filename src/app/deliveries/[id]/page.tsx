@@ -14,6 +14,7 @@ import {invoiceComparison,invoicesEnabled} from "@/lib/invoices/register";
 import {bookingEvidenceEnabled,bookingEvidenceView} from "@/lib/invoices/booking-evidence";
 import {settlementReview} from "@/lib/invoices/settlement";
 import {receivingIssues,reasons,receivingIssuesEnabled} from "@/lib/invoices/receiving-issues";
+import {receiptFollowups} from "@/lib/invoices/receipt-followups";
 import {orderEvidenceEnabled} from "@/lib/invoices/order-evidence";
 
 const tabs=[{key:"overview",label:"Invoice Overview"},{key:"documents",label:"Invoice Documents"},{key:"discrepancies",label:"Discrepancies"},
@@ -58,6 +59,9 @@ export default async function DeliveryImportPage({params,searchParams}:{
   const credits=selected&&tab==="credits"?await settlementReview(digest,selected.id):null;
   const booking=selected&&tab==="booking"&&bookingEvidenceEnabled()?await bookingEvidenceView(digest,selected.id):null;
   const shopIssues=selected&&tab==="evidence"&&receivingIssuesEnabled()?await receivingIssues(digest,selected.id,cursor(q.after)):[];
+  const followups=selected&&(tab==="discrepancies"||tab==="evidence")&&receivingIssuesEnabled()
+    ?await receiptFollowups(digest,selected.id,id):[];
+  const openFollowups=followups.filter(f=>f.confirmed_qty===null).length;
   const invoicePath=selected?`/invoices/${selected.id}`:"";
   const receiptRows=detail.rows.slice(0,30), comparisonRows=comparison?.rows.slice(0,50)??[];
   const comparisonQuery=(itemAfter?:string)=>"?"+new URLSearchParams({tab,invoice:selected!.id,
@@ -131,18 +135,37 @@ export default async function DeliveryImportPage({params,searchParams}:{
               {orderEvidenceEnabled()&&<Link className="underline" href={`/invoices/${selected.id}/order-check?delivery=${id}`}>Compare with confirmed order</Link>}
             </div>
             {!verified&&<p role="status" className="rounded bg-amber-50 p-2 text-sm text-amber-950">Reported values only. Quantity and price conclusions are withheld until you verify the basis.</p>}
+            {tab==="discrepancies"&&verified&&comparison.summary.lines>0&&<section aria-label="Reported financial issue summary" className="rounded-lg border p-3 space-y-2">
+              <h3 className="font-semibold">Reported financial issue summary · full selected invoice</h3>
+              <p className="text-sm">Invoice net minus reported scan net, comparable keyed lines only; not a claim, credit or posted balance.</p>
+              <dl className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
+                <div><dt>Reported exception lines</dt><dd>{comparison.summary.issue_lines}</dd></div>
+                <div><dt>Positive difference lines</dt><dd>{comparison.summary.positive_lines}</dd></div>
+                <div><dt>Negative difference lines</dt><dd>{comparison.summary.negative_lines}</dd></div>
+                <div><dt>Amount not comparable</dt><dd>{comparison.summary.unknown_lines}</dd></div>
+                {comparison.summary.lines>comparison.summary.unknown_lines&&<>
+                  <div><dt>Positive difference GBP</dt><dd>{comparison.summary.positive}</dd></div>
+                  <div><dt>Negative difference GBP</dt><dd>{comparison.summary.negative}</dd></div>
+                  <div><dt>Net of comparable lines GBP</dt><dd>{comparison.summary.net}</dd></div>
+                </>}
+              </dl>
+            </section>}
+            {tab==="discrepancies"&&openFollowups>0&&<p role="status" className="rounded bg-amber-50 p-3 text-sm">
+              {openFollowups===1?"1 formerly absent scan line now appears at billed quantity":`${openFollowups>=501?"At least 501":openFollowups} formerly absent scan lines now appear at billed quantity`} · Physical receipt needs confirmation.
+              {" "}<Link className="underline" href={`?tab=evidence&invoice=${selected.id}`}>Review shop evidence</Link>
+            </p>}
             {comparison.unkeyed>0&&<p className="text-sm">{comparison.unkeyed} exactly referenced receipt lines have no ItemCode and are excluded from keyed comparisons.</p>}
-            {selected.can_export&&tab!=="discrepancies"&&<nav aria-label="Filtered comparison reports" className="flex flex-wrap gap-4 text-sm underline">
-              {(["xlsx","pdf"] as const).map(format=><a key={format} href={`/api/invoices/${selected.id}/report?format=${format}&scope=${tab}&delivery=${id}`}>Download all matching rows {format.toUpperCase()}</a>)}
+            {selected.can_export&&<nav aria-label="Comparison reports" className="flex flex-wrap gap-4 text-sm underline">
+              {(["xlsx","pdf"] as const).map(format=><a key={format} href={`/api/invoices/${selected.id}/report?format=${format}${tab==="discrepancies"?"":"&scope="+tab}&delivery=${id}${verified?"&basis=confirmed":""}`}>{tab==="discrepancies"?"Download full comparison":"Download all matching rows"} {format.toUpperCase()}</a>)}
             </nav>}
             <WorkbookGrid key={selected.id+":"+tab} title={tab==="missing"?"Reported missing products":tab==="prices"?"Reported price changes":"Line comparison"} scopeLabel="Selected invoice · current page only" canExport={selected.can_export}
               columns={[{key:"item",label:"ItemCode"},{key:"inQty",label:"Billed quantity",kind:"number"},{key:"rcQty",label:"Reported receipt",kind:"number"},
                 {key:"inCost",label:"Invoice net unit cost",kind:"number"},{key:"rcCost",label:"Reported receipt cost"},
-                {key:"qtyCheck",label:"Quantity check"},{key:"price",label:"Price check"}]}
+                {key:"qtyCheck",label:"Quantity check"},{key:"price",label:"Price check"},...(verified?[{key:"delta",label:"Reported net difference GBP"}]:[])]}
               rows={comparisonRows.map(r=>({id:r.code,cells:{item:cell(r.code),inQty:cell(r.invoice_qty),rcQty:cell(r.delivery_qty),inCost:cell(r.invoice_cost),
                 rcCost:cell(r.delivery_min_cost===r.delivery_max_cost?r.delivery_min_cost:[r.delivery_min_cost,r.delivery_max_cost].filter(Boolean).join("–")),
                 qtyCheck:cell(verified?r.quantity_status:"Basis not checked"),
-                price:cell(!verified||r.reported_price_difference===null?"Not compared":r.reported_price_difference?"Reported price differs":"Reported price agrees")}}))}/>
+                price:cell(!verified||r.reported_price_difference===null?"Not compared":r.reported_price_difference?"Reported price differs":"Reported price agrees"),...(verified?{delta:cell(r.reported_net_difference??"Not comparable")}:{})}}))}/>
             {comparison.rows.length>comparisonRows.length&&<Link className="underline" href={comparisonQuery(comparisonRows.at(-1)!.code)}>More comparison lines</Link>}
             {itemCursor&&<Link className="ml-4 underline" href={comparisonQuery()}>First comparison page</Link>}
           </>}
@@ -214,6 +237,14 @@ export default async function DeliveryImportPage({params,searchParams}:{
       </>}
       {selected&&tab==="evidence"&&<>
         {receivingIssuesEnabled()?<>
+          {followups.length>0&&<section className="space-y-2">
+            <h3 className="font-semibold">Receipt follow-up after revised scan</h3>
+            <p className="text-sm">A previously absent line is now reported at billed quantity. The original and latest imports remain linked. Counts are separate from scan data; no claim is created or cancelled.</p>
+            <WorkbookGrid title="Physical receipt follow-up" scopeLabel="Latest exact single delivery group; first 500 invoice lines" canExport={selected.can_export}
+              columns={[{key:"item",label:"ItemCode"},{key:"previous",label:"Earlier incomplete export"},{key:"current",label:"Latest export"},{key:"at",label:"Latest import (UK)"},{key:"billed",label:"Billed quantity"},{key:"reported",label:"Reported scan"},{key:"actual",label:"Confirmed count"},{key:"status",label:"Receipt review"}]}
+              rows={followups.slice(0,500).map(f=>({id:String(f.row),cells:{item:cell(f.item_code),previous:cell(f.previous_name,"/deliveries/"+f.previous_id),current:cell(f.current_name,"/deliveries/"+f.current_id),at:cell(f.latest_at),billed:cell(f.billed),reported:cell(f.reported),actual:cell(f.confirmed_qty===null?"Not confirmed":f.confirmed_qty+" "+f.confirmed_basis),status:cell(f.status,invoicePath+"/receiving-issues")}}))}/>
+            {followups.length>500&&<p>More follow-ups exist; this preview is limited to 500.</p>}
+          </section>}
           <Link className="underline" href={invoicePath+"/receiving-issues"}>Review or attach shop evidence</Link>
           <WorkbookGrid title="Recorded shop issues and photos" scopeLabel="Invoice receiving issues; current page" canExport={selected.can_export}
             columns={[{key:"item",label:"Item code"},{key:"reason",label:"Reason"},{key:"quantity",label:"Affected quantity",kind:"number"},{key:"date",label:"Printed date"},{key:"notes",label:"Notes"},{key:"photos",label:"Evidence files"}]}
