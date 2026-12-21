@@ -1,10 +1,11 @@
 import Decimal from "decimal.js";
+import {quantityFactor} from "./line-allocation";
 import type { ExtractedInvoice } from "./scan-extraction";
 
 type DraftLine = ExtractedInvoice["lines"][number];
 export type ReceiptEvidenceLine = {
   row:number; item_code:string|null; barcode:string|null; supplier_code:string|null;
-  quantity:string; unit:string|null; unit_cost:string|null;
+  quantity:string; unit:string|null; unit_cost:string|null; case_size?:string|null;
 };
 const D = Decimal.clone({ precision:60 });
 function decimal(value:string|null) {
@@ -13,6 +14,7 @@ function decimal(value:string|null) {
 function basis(value:string|null) {
   const unit=value?.trim().toLowerCase();
   if(unit && ["each","ea","piece","pieces","pcs","szt","unit","units"].includes(unit)) return "each";
+  if(unit && ["case","cases","carton","cartons"].includes(unit)) return "case";
   if(unit && ["kg","kilogram","kilograms"].includes(unit)) return "kg";
   if(unit && ["g","gram","grams"].includes(unit)) return "g";
   return null;
@@ -42,7 +44,7 @@ function indexed(list:ReceiptEvidenceLine[], key:"barcode"|"supplier_code") {
   }
   return map;
 }
-export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidenceLine[], confirmedBasis = false) {
+export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidenceLine[], confirmedBasis = false, confirmedPacks = false) {
   const barcodes=indexed(evidence,"barcode"), supplier=indexed(evidence,"supplier_code");
   const matches:Match[]=lines.map((line,index)=>{
     const barcode=line.barcode?.trim(), code=line.supplierProductCode?.trim();
@@ -84,20 +86,21 @@ export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidence
     }
     const a=basis(m.line.unit), b=basis(r.unit), iq=decimal(m.line.quantity), rq=decimal(r.quantity);
     const invoiceCost=decimal(m.line.netUnitCost), receiptCost=decimal(r.unit_cost);
-    if(!a||!b||(a!==b&&(a==="each"||b==="each"))) {
+    const af=a&&quantityFactor({unit:a,pack:m.line.packSize,packVerified:confirmedPacks}), bf=b&&quantityFactor({unit:b,pack:r.case_size,packVerified:confirmedPacks});
+    if(!af||!bf||af.dimension!==bf.dimension) {
       m.quantityCheck="Unit basis unverified";
       m.costCheck="Unit basis unverified";
       continue;
     }
-    const asKg=(qty:Decimal, unit:string)=>unit==="g"?qty.div(1000):qty;
-    m.quantityCheck=!iq||!rq?"Quantity unreadable or absent":asKg(iq,a).eq(asKg(rq,b))?"Reported quantities agree":"Reported quantity differs";
-    const perKg=(cost:Decimal,unit:string)=>unit==="g"?cost.mul(1000):cost;
+    const asQty=(qty:Decimal, factor:Decimal)=>qty.mul(factor);
+    m.quantityCheck=!iq||!rq?"Quantity unreadable or absent":asQty(iq,af.factor).eq(asQty(rq,bf.factor))?"Reported quantities agree":"Reported quantity differs";
+    const perUnit=(cost:Decimal,factor:Decimal)=>cost.div(factor);
     m.costCheck=!invoiceCost||!receiptCost?"Reported cost unavailable":
-      perKg(invoiceCost,a).eq(perKg(receiptCost,b))?"Reported costs agree":"Reported cost differs";
+      perUnit(invoiceCost,af.factor).eq(perUnit(receiptCost,bf.factor))?"Reported costs agree":"Reported cost differs";
     // Don't invent a printed net line total or imply a confirmed physical shortage.
     const printedNet=decimal(m.line.netLineTotal);
     if(iq&&rq&&invoiceCost&&receiptCost&&printedNet) {
-      const billed=asKg(iq,a), scanned=asKg(rq,b), invoiceRate=perKg(invoiceCost,a), scanRate=perKg(receiptCost,b);
+      const billed=asQty(iq,af.factor), scanned=asQty(rq,bf.factor), invoiceRate=perUnit(invoiceCost,af.factor), scanRate=perUnit(receiptCost,bf.factor);
       const scannedNet=scanned.mul(scanRate), gap=printedNet.minus(scannedNet);
       const quantityEffect=billed.minus(scanned).mul(invoiceRate);
       const costEffect=scanned.mul(invoiceRate.minus(scanRate));

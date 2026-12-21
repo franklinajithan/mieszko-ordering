@@ -131,7 +131,7 @@ export function scanReceiptEvidence(digest: string, id: string, row: number) {
     SELECT o.source_row AS row, NULLIF(o.normalised_values->>'itemCode','') AS item_code,
       NULLIF(o.normalised_values->>'barcode','') AS barcode, NULLIF(o.normalised_values->>'supplierProductCode','') AS supplier_code,
       o.delivered_quantity::text AS quantity, NULLIF(o.normalised_values->>'unitOfMeasure','') AS unit,
-      NULLIF(o.normalised_values->>'unitCost','') AS unit_cost
+      NULLIF(o.normalised_values->>'unitCost','') AS unit_cost, NULLIF(o.normalised_values->>'caseSize','') AS case_size
     FROM target t JOIN mrms_delivery.observations o
       ON o.import_id = ${id} AND (o.delivery_ref,o.supplier_ref,o.business_date)=(t.delivery_ref,t.supplier_ref,t.business_date)
     ORDER BY o.source_row

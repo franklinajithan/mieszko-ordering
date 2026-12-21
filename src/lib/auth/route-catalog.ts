@@ -108,6 +108,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/imports/wastage/parse": { module: "wastage", methods: { POST: "import" } },
   "/api/imports/wastage": { module: "wastage", methods: { GET: "view", DELETE: "import", POST: "import" } },
   "/api/invoices/[id]/report": { module: "invoice", methods: { GET: "export" } },
+  "/api/invoices/[id]/booking-evidence": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/settlement": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/original": { module: "invoice", methods: { GET: "export" } },
   "/api/invoices/[id]/order-workbook": { module: "invoice", methods: { POST: "create", GET: "view" } },

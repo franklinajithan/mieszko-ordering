@@ -11,6 +11,7 @@ import { paymentBookHistory, paymentBookImportsEnabled, paymentBookPreview, paym
 import {paymentBookHandoffTarget} from "@/lib/invoices/payment-book-handoff-model";
 import {PaymentBookHandoffForm} from "@/components/invoices/payment-book-handoff-form";
 import { PaymentBookReviewForm } from "@/components/invoices/payment-book-review-form";
+import { configuredSheetProfiles } from "@/lib/invoices/payment-book-sheets-config";
 import { paymentBookDefaultMapping } from "@/lib/invoices/payment-book-workbook";
 
 export default async function PaymentBookPage({searchParams}: {searchParams:Promise<{import?:string;error?:string;row?:string}>}) {
@@ -34,6 +35,7 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
     handoff.target.reference===selectedRow.handoff.deliveryRef;
   const makeParts=(parts:{text:string;href?:string}[]):GridCell=>({text:parts.map(p=>p.text).join("\n"),parts});
   const writable = stores.filter(x=>x.can_import);
+  const sheetsStores=writable.filter(s=>configuredSheetProfiles().some(p=>p.storeCode===s.code));
   return <main className="mx-auto max-w-7xl px-4 py-8">
     <Link href="/bookkeeping" className="underline">Bookkeeping inbox</Link>
     <h1 className="mt-2 text-2xl font-semibold">Payment Book import</h1>
@@ -49,6 +51,14 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
         required className="rounded border p-2 font-mono text-sm" />
       <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings. Use additionalInvoiceNumbers for up to three separately verified invoice headings. Do not map a booking or claim amount as gross. For a verified numeric supplier ID that uses number/LON/MM/YYYY, optionally add verifiedLonReferenceSupplierIds to the mapping; leave this unset for unverified accounts.</p>
       <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Import a copy</button>
+    </form>}
+    {sheetsStores.length>0&&<form action="/api/bookkeeping/payment-book" method="post" encType="multipart/form-data" className="my-5 grid max-w-xl gap-2 rounded border p-4">
+      <input type="hidden" name="source" value="google"/>
+      <h2 className="font-semibold">Read-only Google Sheets snapshot</h2>
+      <label htmlFor="pb-google-store">Configured store</label><select id="pb-google-store" name="store" required className="rounded border p-2">
+        <option value="">Choose a store</option>{sheetsStores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select>
+      <p className="text-sm">Reads only the configured visible worksheet and bounded range. Import history records new snapshots; the Sheet is never edited.</p>
+      <button className="w-fit rounded border px-3 py-2">Import configured snapshot</button>
     </form>}
     <WorkbookGrid title="Recent Payment Book imports" scopeLabel="Latest scoped snapshots"
       columns={[{key:"name",label:"Workbook"},{key:"store",label:"Store"},{key:"count",label:"Rows",kind:"number"},{key:"date",label:"Imported (London)"}]}

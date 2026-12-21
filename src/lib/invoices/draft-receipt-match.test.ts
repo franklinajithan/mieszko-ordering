@@ -39,4 +39,10 @@ describe("draft v receipt evidence",()=>{
       [{...evidence,quantity:"10000",unit_cost:"0.004"}],true).rows[0].netEffects).toMatchObject({
       gap:"1.9",quantityEffect:"2",costEffect:"0",residual:"-0.1"});
   });
+  it("converts cases only after the explicit pack check",()=>{
+    const billed={...line,unit:"case",packSize:"12",quantity:"2",netUnitCost:"24",netLineTotal:"48"};
+    const scan={...evidence,unit:"each",quantity:"24",unit_cost:"2"};
+    expect(matchDraftToReceipt([billed],[scan],true).rows[0].netEffects).toBeNull();
+    expect(matchDraftToReceipt([billed],[scan],true,true).rows[0]).toMatchObject({quantityCheck:"Reported quantities agree",costCheck:"Reported costs agree",netEffects:{gap:"0",residual:"0"}});
+  });
 });

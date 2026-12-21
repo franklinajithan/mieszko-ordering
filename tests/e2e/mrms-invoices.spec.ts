@@ -588,3 +588,31 @@ test("allocates verified bank payments and credit without reusing evidence",asyn
   const [claim]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations a WHERE invoice_id=${one}`;
   expect(claim.n).toBe(2);
 });
+
+test("manual booking evidence recovers uncertain results without submission or duplicate confirmation",async({request})=>{
+  const office=await account("booking.hayes.fixture","office_manager",4),foreign=await account("booking.watford.fixture","office_manager",6);
+  const [delivery]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES(4,${office.id},'booking-fixture.xlsx',repeat('9',64),decode('504b','hex'),'{}',1) RETURNING id`;
+  const [invoice]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file,review_version)
+    VALUES(4,${office.id},'0004','BOOKING-PILOT','2026-12-21','invoice.xlsx',repeat('9',64),decode('504b','hex'),1) RETURNING id`;
+  await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost) VALUES(${invoice.id},2,'000123',2,5)`;
+  await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+    VALUES(${delivery.id},2,'BOOKING-D','2026-12-21','0004',2,'{"invoiceNumber":"BOOKING-PILOT","itemCode":"000123","unitCost":"5"}','{}')`;
+  await sql`INSERT INTO mrms_invoice.reviews(invoice_id,review_version,delivery_import_id,reviewer_id,outcome,verified_basis,notes)
+    VALUES(${invoice.id},1,${delivery.id},${office.id},'reconciled',true,'synthetic fixture')`;
+  const route="/api/invoices/"+invoice.id+"/booking-evidence";
+  const submit=(token:string,version:string,outcome:string,ref="")=>request.post(route,{headers:headers(token),maxRedirects:0,multipart:{review:"1",version,outcome,ref,gross:"12.00",note:"Synthetic observed destination check",document:"yes",tax:"yes",destination:"yes",claims:"yes"}});
+  expect((await submit(foreign.token,"0","unknown")).status()).toBe(403);
+  expect((await submit(office.token,"0","unknown")).status()).toBe(303);
+  expect((await submit(office.token,"0","unknown")).status()).toBe(409);
+  expect((await submit(office.token,"1","unknown")).status()).toBe(409);
+  expect((await submit(office.token,"1","not_found")).status()).toBe(303);
+  expect((await submit(office.token,"2","confirmed","BOOK-00001")).status()).toBe(303);
+  expect((await submit(office.token,"3","confirmed","BOOK-00002")).status()).toBe(409);
+  const events=await sql`SELECT outcome,external_ref FROM mrms_invoice.booking_evidence WHERE invoice_id=${invoice.id} ORDER BY version`;
+  expect(events).toEqual([{outcome:"unknown",external_ref:null},{outcome:"not_found",external_ref:null},{outcome:"confirmed",external_ref:"BOOK-00001"}]);
+  expect(await (await request.get("/invoices/"+invoice.id,{headers:headers(office.token)})).text()).toContain("BOOK-00001");
+  expect((await request.get("/invoices/"+invoice.id,{headers:headers(foreign.token)})).status()).toBe(404);
+  const [payment]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations WHERE invoice_id=${invoice.id}`;
+  expect(payment.n).toBe(0);
+});

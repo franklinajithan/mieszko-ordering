@@ -10,6 +10,7 @@ import { deliveryScanDetails, providerReady, scanEnabled, scanReceiptEvidence } 
 
 import { documentKinds } from "@/lib/invoices/delivery-document-kinds";
 import { receivingIssuesEnabled } from "@/lib/invoices/receiving-issues";
+import { reconcileFinancials } from "@/lib/invoices/financial-reconciliation";
 import { matchDraftToReceipt } from "@/lib/invoices/draft-receipt-match";
 
 const errors: Record<string, string> = {
@@ -28,7 +29,7 @@ const draftColumns:GridColumn[]=[{key:"description",label:"Product"},{key:"suppl
   {key:"packSize",label:"Printed pack size"},{key:"discount",label:"Printed discount"},{key:"sourcePage",label:"Source page"},{key:"vatRate",label:"VAT rate",kind:"number"},{key:"netLineTotal",label:"Net line total",kind:"number"}];
 export default async function DeliveryInvoiceScanPage({ params, searchParams }: {
   params: Promise<{ id: string; row: string }>;
-  searchParams: Promise<{ scan?: string; error?: string; basis?: string }>;
+  searchParams: Promise<{ scan?: string; error?: string; basis?: string; packs?:string; tax?:string; charge?:string; chargeVat?:string; discount?:string; discountVat?:string; rounding?:string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !scanEnabled()) notFound();
@@ -47,7 +48,12 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
   const originalPath = `/api/delivery-imports/${id}/invoice-scan/${row}?original=`;
   const reviewed = scans.find(s => String(s.id) === selected);
   const extracted = reviewed?.extracted;
-  const compared = extracted ? matchDraftToReceipt(extracted.lines, await scanReceiptEvidence(digest,id,Number(row)), query.basis === "confirmed") : null;
+  const compared = extracted ? matchDraftToReceipt(extracted.lines, await scanReceiptEvidence(digest,id,Number(row)), query.basis === "confirmed",query.packs==="confirmed") : null;
+  const taxPreview=extracted&&query.tax==="confirmed"&&["line","rate"].includes(query.rounding??"") ? reconcileFinancials({
+    basisConfirmed:true,rounding:query.rounding==="line"?"line":"rate",
+    lines:extracted.lines.map((line,i)=>({id:String(i+1),net:line.netLineTotal,rate:line.vatRate})),
+    adjustments:[{kind:"charge",amount:query.charge,rate:query.chargeVat},{kind:"discount",amount:query.discount,rate:query.discountVat}],
+    printed:{net:extracted.netTotal,vat:extracted.vatTotal,gross:extracted.grossTotal}}):null;
   const guided = typeof query.error === "string" && Object.hasOwn(errors, query.error) ? errors[query.error] : null;
 
   return <main className="mx-auto max-w-6xl px-4 py-8">
@@ -101,17 +107,18 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
         <p className="my-2 text-sm">Barcode and supplier code checks use this receipt only. No match does not prove a shortage; a match does not confirm the invoice, store count or cost. Nothing is booked.</p>
         {extracted?.supplierId && extracted.supplierId !== target.supplier_ref && <p role="alert">Printed supplier ID differs from the selected delivery supplier reference. Verify the document belongs to this delivery.</p>}
         {query.basis === "confirmed" ? <p className="my-2 text-sm">
-          Comparing reported values on the basis you selected. <Link className="underline" href={"?scan="+reviewed.id}>Hide numeric checks</Link>
+          Comparing reported values on the basis you selected. {query.packs==="confirmed"?"Explicit case pack sizes attested.":"Case conversion withheld."} <Link className="underline" href={"?scan="+reviewed.id}>Hide numeric checks</Link>
         </p> : <form method="get" className="my-3 flex flex-wrap gap-2">
           <input type="hidden" name="scan" value={reviewed.id} />
           <label><input type="checkbox" name="basis" value="confirmed" required /> I verified receipt units, per-unit price basis, tax and currency against the originals.</label>
+          <label><input type="checkbox" name="packs" value="confirmed"/> I also verified the numeric pieces-per-case values on both originals wherever a case is used.</label>
           <button className="rounded border px-2 py-1">Compare reported quantities and costs</button>
         </form>}
         <WorkbookGrid title="Invoice draft to receipt checks" canExport={target.can_export} scopeLabel="Selected invoice draft"
           columns={[{key:"line",label:"Draft line"},{key:"identifiers",label:"Invoice identifiers"},{key:"receipt",label:"Receipt source row / ItemCode"},{key:"check",label:"Check"}]}
           rows={compared.rows.map(x=>({id:String(x.invoiceRow),cells:{line:{text:x.invoiceRow+" · "+(x.line.description??"Unreadable description")},
             identifiers:{text:(x.line.barcode??"—")+" / "+(x.line.supplierProductCode??"—")},
-            receipt:{text:x.receipt?x.receipt.row+" / "+(x.receipt.item_code??"—"):""},
+            receipt:{text:x.receipt?x.receipt.row+" / "+(x.receipt.item_code??"—")+" · "+(x.receipt.unit??"unit unknown")+" · pack "+(x.receipt.case_size??"—"):""},
             check:{text:[x.label,x.quantityCheck,x.costCheck].filter(Boolean).join("\n")}}}))}/>
         {query.basis==="confirmed" && <div className="my-4">
           <p className="mb-2 text-sm">Net comparison only, in the verified currency and unit basis. Residuals may reflect printed discounts, rounding or extraction errors. Unmatched or incomplete lines are excluded, not zero. This is not a claim or full invoice reconciliation.</p>
@@ -138,6 +145,31 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
             ["Order reference", extracted.orderReference], ["Printed discount total", extracted.discountTotal], ["Printed delivery charge", extracted.deliveryCharge],
           ] as const).map(([label, value]) => <div key={label}><dt className="font-medium">{label}</dt><dd>{value ?? "—"}</dd></div>)}
         </dl>
+        <section className="my-5 space-y-3 rounded border p-4">
+          <h3 className="font-semibold">Financial totals check (read-only)</h3>
+          <p className="text-sm">Only enter separate net header adjustments not already included in product line totals. Enter zero explicitly when none apply. For an adjustment spread across several VAT rates, use manual review; this preview accepts one tax rate per adjustment.</p>
+          <form method="get" className="grid gap-3 sm:grid-cols-2">
+            <input type="hidden" name="scan" value={reviewed.id}/>
+            {query.basis==="confirmed"&&<input type="hidden" name="basis" value="confirmed"/>}
+            {query.packs==="confirmed"&&<input type="hidden" name="packs" value="confirmed"/>}
+            <label>Separate net delivery charge<input name="charge" required className="block w-full rounded border p-2" defaultValue={query.charge??""}/></label>
+            <label>Charge VAT rate (%)<input name="chargeVat" className="block w-full rounded border p-2" defaultValue={query.chargeVat??""}/></label>
+            <label>Separate net header discount<input name="discount" required className="block w-full rounded border p-2" defaultValue={query.discount??""}/></label>
+            <label>Discount VAT rate (%)<input name="discountVat" className="block w-full rounded border p-2" defaultValue={query.discountVat??""}/></label>
+            <label>VAT rounding<select name="rounding" required className="block w-full rounded border p-2" defaultValue={query.rounding??""}><option value="">Verify rounding</option><option value="line">Per line</option><option value="rate">Per VAT rate</option></select></label>
+            <label><input type="checkbox" name="tax" value="confirmed" required/> I checked the printed line nets, VAT rates, separate adjustments and rounding.</label>
+            <button className="w-fit rounded border px-3 py-2">Check financial totals</button>
+          </form>
+          {taxPreview&&<div>
+            <p role="status">{taxPreview.state==="agrees"?"Reported totals agree":taxPreview.state==="differs"?"Reported totals differ":"Review required"} — not booking approval.</p>
+            {taxPreview.issues.length>0&&<ul>{taxPreview.issues.map((issue,i)=><li key={i}>{issue}</li>)}</ul>}
+            {taxPreview.totals&&<><WorkbookGrid title="VAT rate breakdown" scopeLabel="Attested draft arithmetic" canExport={target.can_export}
+              columns={[{key:"rate",label:"VAT %",kind:"number"},{key:"net",label:"Net",kind:"number"},{key:"vat",label:"VAT",kind:"number"},{key:"gross",label:"Gross",kind:"number"}]}
+              rows={taxPreview.buckets.map(b=>({id:b.rate,cells:{rate:{text:b.rate},net:{text:b.net},vat:{text:b.vat},gross:{text:b.gross}}}))}/>
+              <p>Calculated net {taxPreview.totals.net} · VAT {taxPreview.totals.vat} · Gross {taxPreview.totals.gross}</p>
+              <p>Printed less calculated: net {taxPreview.totals.delta.net} · VAT {taxPreview.totals.delta.vat} · Gross {taxPreview.totals.delta.gross}</p></>}
+          </div>}
+        </section>
         {!extracted.lines.length ? <p className="mt-3">No readable product lines were returned.</p> :
           <WorkbookGrid title="Extracted invoice lines" scopeLabel="Unverified invoice draft" canExport={target.can_export}
             columns={draftColumns} rows={extracted.lines.map((entry,idx)=>({id:String(idx),cells:{

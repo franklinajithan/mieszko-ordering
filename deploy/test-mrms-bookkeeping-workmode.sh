@@ -26,7 +26,7 @@ npm run test -- src/lib/dashboard src/lib/invoices src/components/layout/navigat
 npm run build -- --webpack
 args=(tests/e2e/mrms-invoices.spec.ts tests/e2e/mrms-delivery-import.spec.ts tests/e2e/mrms-payment-book-handoff.spec.ts tests/e2e/mrms-requirements-audit.spec.ts tests/e2e/mrms-store-sales-dashboard.spec.ts)
 if [[ $mode == api ]]; then
-  args+=(-g 'reports the latest barcode|attaches a PDF|compares confirmed order|prioritizes incomplete invoice|Payment Book|records separate receiving|allocates verified|internal Payment Book handoff|whole-case workbook|ADM verified zeros|historical supplier-code|Hayes and Watford pilot')
+  args+=(-g 'reports the latest barcode|attaches a PDF|compares confirmed order|prioritizes incomplete invoice|Payment Book|records separate receiving|allocates verified|internal Payment Book handoff|whole-case workbook|ADM verified zeros|historical supplier-code|Hayes and Watford pilot|manual booking evidence')
 fi
 MRMS_TEST_ENFORCE=1 ./node_modules/.bin/playwright test "${args[@]}"
 printf 'MRMS bookkeeping %s tests passed using synthetic data. No office deployment was performed.\n' "$mode"

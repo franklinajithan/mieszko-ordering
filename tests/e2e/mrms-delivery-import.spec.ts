@@ -355,6 +355,16 @@ test("attaches a PDF to one delivery, prevents duplicate drafts and denies cross
   expect(verifiedHtml).toContain("Reported net difference breakdown");
   expect(verifiedHtml).toContain("Unexplained residual");
   expect(verifiedHtml).toContain("Printed pack size");
+  const mixed={...extraction,netTotal:"78.50",vatTotal:"10.13",grossTotal:"88.63",
+    lines:[{...draftLine,netLineTotal:"20",vatRate:"0"},{...draftLine,netLineTotal:"50",vatRate:"20"},{...draftLine,netLineTotal:"10.50",vatRate:"5"}]};
+  await sql`UPDATE mrms_invoice.delivery_scans SET extracted=${sql.json(mixed)} WHERE id=${draftId}`;
+  const tax=await request.get(location+"&tax=confirmed&rounding=rate&charge=3&chargeVat=20&discount=5&discountVat=20",{headers:{cookie:`mrms-local-session=${office}`}});
+  const taxHtml=await tax.text();
+  expect(taxHtml).toContain("Reported totals agree");
+  expect(taxHtml).toContain("VAT rate breakdown");
+  const incomplete=await request.get(location+"&tax=confirmed&rounding=rate&charge=3&discount=5&discountVat=20",{headers:{cookie:`mrms-local-session=${office}`}});
+  expect(await incomplete.text()).toContain("Unverified header charge amount or VAT rate");
+
 
 });
 

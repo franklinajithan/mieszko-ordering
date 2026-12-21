@@ -7,6 +7,7 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoiceReviews, invoicesEnabled } from "@/lib/invoices/register";
 
+import {bookingEvidenceView,bookingEvidenceEnabled} from "@/lib/invoices/booking-evidence";
 import { orderEvidenceEnabled } from "@/lib/invoices/order-evidence";
 
 import { receivingIssuesEnabled } from "@/lib/invoices/receiving-issues";
@@ -34,6 +35,8 @@ export default async function InvoiceDetail({ params, searchParams }: {
     invoiceReviews(digest, id, reviewBefore),
   ]);
   if (!comparison) notFound();
+  const booking=bookingEvidenceEnabled()?await bookingEvidenceView(digest,id):null;
+  const previous=booking?.events[0];
   const rows = comparison.rows.slice(0, 50);
   const next = comparison.rows.length > rows.length
     ? new URLSearchParams({ ...(evidence && { delivery: evidence.id }), after: rows.at(-1)!.code }) : null;
@@ -103,6 +106,21 @@ export default async function InvoiceDetail({ params, searchParams }: {
         <textarea id="invoice-notes" name="notes" required rows={3} maxLength={2000} className="rounded border p-2" />
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 text-white">Save review</button>
       </form>}
+      {booking&&<section id="booking-evidence" className="my-5 space-y-3 rounded border p-4">
+        <h2 className="font-semibold">Manual booking evidence</h2>
+        <p className="text-sm">MRMS never submits a booking. Record only an observed external result for this exact invoice. Unknown means check the external system before attempting anything again.</p>
+        <p>Current review: {booking.ready?"Reconciled":"Blocked — review required"} · Latest manual evidence: {previous?.outcome??"Not recorded"}</p>
+        {booking.events.map(e=><p key={e.version} className="text-sm">v{e.version} · {e.outcome} · {e.external_ref??"No reference"} · £{e.gross} · {e.actor} · {e.at} · {e.note}</p>)}
+        {booking.can_approve&&booking.ready&&previous?.outcome!=="confirmed"&&<form method="post" encType="multipart/form-data" action={`/api/invoices/${id}/booking-evidence`} className="grid max-w-xl gap-2">
+          <input type="hidden" name="review" value={booking.review_version}/><input type="hidden" name="version" value={previous?.version??0}/>
+          <label>Observed outcome<select name="outcome" required className="block w-full rounded border p-2" defaultValue=""><option value="">Choose</option><option value="confirmed">Verified booked in destination</option>{previous?.outcome==="unknown"?<option value="not_found">Checked destination; no booking found</option>:<option value="unknown">Outcome uncertain</option>}</select></label>
+          <label>External booking reference (required if confirmed)<input name="ref" className="block w-full rounded border p-2" maxLength={150}/></label>
+          <label>Verified invoice gross GBP<input name="gross" required className="block w-full rounded border p-2" defaultValue={booking.gross??""}/></label>
+          <label>Evidence/reference details<textarea name="note" required maxLength={1000} className="block w-full rounded border p-2"/></label>
+          {([["document","I checked the original invoice and delivery references."],["tax","I checked net, VAT and gross against the original."],["destination","I checked the authorised external destination for existing or uncertain bookings."],["claims","I resolved or obtained approval for outstanding claim and discrepancy handling."]] as const).map(([k,label])=><label key={k}><input type="checkbox" name={k} value="yes" required/> {label}</label>)}
+          <button className="w-fit rounded border px-3 py-2">Record external evidence only</button>
+        </form>}
+      </section>}
       <section className="my-6">
         <h2 className="font-semibold">Review history</h2>
         {reviews.length ? <ol className="mt-3 space-y-2">
