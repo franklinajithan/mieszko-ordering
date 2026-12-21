@@ -664,7 +664,14 @@ test("Hayes allocation revisions share receipts safely across invoices and split
  await page.context().addCookies([{name:"mrms-local-session",value:office.token,url:origin}]);
  await page.goto("/invoices/"+a+"/allocations");
  await expect(page.getByRole("heading",{name:"Delivery line allocations · ALLOC-HAY-A"})).toBeVisible();
- await page.getByLabel("Allocation rows").fill(`2 ${d.id} 2 12`);
+ await page.getByLabel("Matching receipt").selectOption(`${d.id}:2`);
+ await page.getByLabel("Quantity to link").fill("13");
+ await expect(page.getByText(/Invoice quantity exceeded/)).toBeVisible();
+ await expect(page.getByRole("button",{name:"Add link"})).toBeDisabled();
+ await page.getByRole("button",{name:"Use maximum 12",exact:true}).click();
+ await page.getByRole("button",{name:"Add link"}).click();
+ await expect(page.getByLabel("Allocation rows")).toHaveValue(`2 ${d.id} 2 12`);
+ await expect(page.getByText(/Draft remaining on row 2 · 0 units/)).toBeVisible();
  await page.getByLabel("Reason for changes").fill("First allocation");
  await page.getByLabel("I verified identical quantity units against both original documents.").check();
  await page.getByRole("button",{name:"Save allocation draft"}).click();

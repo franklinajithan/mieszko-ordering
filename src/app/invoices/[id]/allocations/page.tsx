@@ -1,3 +1,4 @@
+import {DraftEditor} from "./draft-editor";
 import Link from "next/link";
 import {cookies} from "next/headers";
 import {notFound,redirect} from "next/navigation";
@@ -35,21 +36,20 @@ export default async function AllocationPage({params}:{params:Promise<{id:string
   </section>
   {h.can_approve&&!limited&&<section className="my-4 rounded border p-4">
    <h2 className="font-semibold">Edit allocation draft</h2>
-   <p className="my-2 text-sm">Enter one line per product allocation using four space-separated fields: invoice row, import ID, receipt row, quantity. Use the tables above. Keep all allocations you wish to retain; an empty draft removes all links after approval. Only identical, checked quantity units are supported; do not enter case conversions.</p>
-   <form action={endpoint} method="post" encType="multipart/form-data" className="grid gap-3">
-    {hidden}<input type="hidden" name="mode" value="draft"/>
-    <label>Allocation rows<textarea className="block w-full rounded border p-2 font-mono" name="edges" rows={7} defaultValue={draft.map(e=>[e.invoiceRow,e.importId,e.receiptRow,e.quantity].join(" ")).join("\n")}/></label>
-    <label>Reason for changes<input className="block w-full rounded border p-2" name="note" required maxLength={1000}/></label>
-    <label><input type="checkbox" name="basis" value="yes" required/> I verified identical quantity units against both original documents.</label>
-    <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Save allocation draft</button>
-   </form>
-   {latest?.status==="draft"&&<form action={endpoint} method="post" encType="multipart/form-data" className="mt-5 grid gap-3 border-t pt-4">
+   <DraftEditor key={latest?.version??0} bills={Array.from(view.lines)} receipts={Array.from(receipts)}
+    endpoint={endpoint} initial={draft.map(e=>[e.invoiceRow,e.importId,e.receiptRow,e.quantity].join(" ")).join("\n")}
+    approval={latest?.status==="draft" && <form action={endpoint} method="post" encType="multipart/form-data" className="mt-5 grid gap-3 border-t pt-4">
     {hidden}<input type="hidden" name="mode" value="approved"/>
     <p>Approve saved draft revision {latest.version}. This replaces the approved allocation and requires a fresh invoice review.</p>
     <label>Approval note<input className="block w-full rounded border p-2" name="note" required maxLength={1000}/></label>
     <label><input type="checkbox" name="basis" value="yes" required/> I checked the saved draft and verified identical quantity units.</label>
     <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Approve saved draft</button>
-   </form>}
+   </form>}>
+    {hidden}<input type="hidden" name="mode" value="draft"/>
+    <label>Reason for changes<input className="block w-full rounded border p-2" name="note" required maxLength={1000}/></label>
+    <label><input type="checkbox" name="basis" value="yes" required/> I verified identical quantity units against both original documents.</label>
+    <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Save allocation draft</button>
+   </DraftEditor>
   </section>}
   <WorkbookGrid canExport={h.can_export} title="Allocation revision history" scopeLabel="Last 100 revisions" columns={[{key:"version",label:"Revision",kind:"number"},{key:"status",label:"Status"},{key:"actor",label:"Reviewer"},{key:"note",label:"Reason"},{key:"date",label:"Recorded"},{key:"links",label:"Line links (invoice → import:row = quantity)"}]}
    rows={revisions.map(r=>({id:String(r.version),cells:{version:{text:String(r.version)},status:{text:r.status},actor:{text:r.actor},note:{text:r.note},date:{text:r.recorded_at},links:{text:r.links}}}))}/>
