@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FutureDeliveriesForm } from "@/components/book-stock/future-deliveries-form";
 import { NotPostedDeliveryForm } from "@/components/book-stock/not-posted-delivery-form";
+import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import { OrderSheetSection } from "@/components/order-sheet/order-sheet-section";
 import { Button } from "@/components/ui/button";
 import type {
@@ -99,37 +100,10 @@ export function OrderSheetStatusPanels({
         {supplierStatusLoading ? (
           <div className="h-12 animate-pulse rounded-lg bg-zinc-100" />
         ) : supplierStatus.length ? (
-          <div className="overflow-auto rounded-lg border border-zinc-200">
-            <table className="min-w-full text-sm">
-              <thead className="bg-zinc-50 text-left text-xs uppercase text-zinc-600">
-                <tr>
-                  <th className="px-3 py-2">Supplier</th>
-                  <th className="px-3 py-2">Last Updated</th>
-                  <th className="px-3 py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {supplierStatus.map((row) => (
-                  <tr key={row.supplierId} className="border-t border-zinc-100">
-                    <td className="px-3 py-2">
-                      <span className="font-medium">{row.supplierCode}</span>
-                      <span className="ml-2 text-zinc-500">{row.supplierName}</span>
-                    </td>
-                    <td className="px-3 py-2">
-                      {formatOrderSheetDateTime(row.lastUpdated)}
-                    </td>
-                    <td
-                      className={`px-3 py-2 font-semibold ${supplierStatusClass(
-                        row.status,
-                      )}`}
-                    >
-                      {supplierStatusIcon(row.status)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <WorkbookGrid title="Supplier price data status" canExport={false} scopeLabel="Selected suppliers · local price lists, not live portal quotes"
+            columns={[{key:"code",label:"Supplier code"},{key:"supplier",label:"Supplier"},{key:"updated",label:"Last updated"},{key:"status",label:"Local price-list status"}]}
+            rows={supplierStatus.map(row=>({id:String(row.supplierId),cells:{code:{text:row.supplierCode},supplier:{text:row.supplierName},
+              updated:{text:formatOrderSheetDateTime(row.lastUpdated)},status:{text:row.status==="current"?"Current locally":row.status==="stale"?"Stale local list":"Missing local list"}}}))}/>
         ) : (
           <p className="text-sm text-zinc-500">
             Select suppliers to view price data status.
@@ -300,16 +274,4 @@ function StoreBookStockRows({
       ) : null}
     </>
   );
-}
-
-function supplierStatusIcon(status: SupplierDataStatusRow["status"]): string {
-  if (status === "current") return "✓";
-  if (status === "stale") return "!";
-  return "✕";
-}
-
-function supplierStatusClass(status: SupplierDataStatusRow["status"]): string {
-  if (status === "current") return "text-emerald-700";
-  if (status === "stale") return "text-amber-700";
-  return "text-red-700";
 }

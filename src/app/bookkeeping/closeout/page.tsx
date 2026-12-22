@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {OfficePageHeader} from "@/components/layout/office-page-header";
 import {cookies} from "next/headers";
 import {notFound,redirect} from "next/navigation";
 import {WorkbookGrid} from "@/components/grid/workbook-grid";
@@ -33,10 +34,8 @@ export default async function Closeout({searchParams}:{searchParams:Promise<{fro
  booked:cell(r.booked_gross),net:cell(r.line_net),gross:cell(r.gross),paid:cell(r.paid),credits:cell(r.credits),balance:{text:r.balance??"Unknown",href:"/invoices/"+r.id+"/settlement"},payment:cell(r.payment),issues:{text:String(r.issues),href:"/invoices/"+r.id+"/receiving-issues"},sent:cell(r.sent_open)
  }}));
  return <main className="mx-auto max-w-7xl space-y-4 p-4">
-  <Link className="underline" href="/bookkeeping">Back to delivery inbox</Link>
-  <h1 className="text-2xl font-semibold">Invoice closeout</h1>
-  <p>Invoice-date period, one row per registered invoice, including those awaiting delivery evidence. Totals are not delivery-date totals. A recorded booking is not proof that its review is still current; open its booking panel to revalidate. Payment evidence and supplier credit remain separate.</p>
-  <form action="/bookkeeping/closeout" className="flex flex-wrap items-end gap-3 rounded border p-3">
+  <OfficePageHeader title="Invoice closeout" backLabel="Back to delivery inbox" description="Invoice-date period, one row per registered invoice, including those awaiting delivery evidence. Totals are not delivery-date totals. A recorded booking is not proof that its review is still current; open its booking panel to revalidate. Payment evidence and supplier credit remain separate."/>
+  <form action="/bookkeeping/closeout" className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
    <label>From <input className="block rounded border p-2" type="date" name="from" defaultValue={from} required/></label>
    <label>To <input className="block rounded border p-2" type="date" name="to" defaultValue={to} required/></label>
    <label>Store <select className="block rounded border p-2" name="store" defaultValue={store?.id??""}><option value="">All permitted stores</option>{stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
@@ -50,7 +49,7 @@ export default async function Closeout({searchParams}:{searchParams:Promise<{fro
     ["Bank payments",amount(t.paid),"all"],["Allocated credits",amount(t.credits),"all"],["Known open balance",amount(t.known_balance),"balance"],
     ["Review outstanding",String(t.review_pending),"review"],["Booking evidence outstanding",String(t.booking_pending),"booking"],
     ["Unknown booking",String(t.booking_unknown),"unknown"],["Outstanding receiving issues",String(t.issues),"claims"],["Current sent claim credit outstanding",amount(t.sent_open),"claims"],
-   ].map(([label,value,f])=><Link key={label} href={href(f as CloseoutFilter)} className="rounded border p-3"><span className="text-sm">{label}</span><strong className="block text-lg tabular-nums">{value}</strong></Link>)}
+   ].map(([label,value,f])=><Link key={label} href={href(f as CloseoutFilter)} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm hover:border-emerald-400"><span className="text-sm text-slate-600">{label}</span><strong className="block text-lg tabular-nums">{value}</strong></Link>)}
   </section>
   <p className="text-sm">Totals cover the selected dates, stores and search, before queue filtering. Settlement gross and balance totals exclude invoices without verified settlement gross; no estimate is substituted. Claims are not added to invoice balance or treated as paid.</p>
   <p>{result.filtered} invoices match this queue.</p>

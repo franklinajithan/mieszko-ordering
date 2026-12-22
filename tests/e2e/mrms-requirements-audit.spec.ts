@@ -63,7 +63,7 @@ test("whole-case workbook rechecks local prices without changing saved orders",a
 test("ADM verified zeros are separate from missing sales",async({request})=>{
   const admin=await fixture("adm-zero-audit","super_admin",1);
   const today=todayIso(), yesterday=addDaysIso(today,-1),prior=addDaysIso(today,-2),late=addDaysIso(today,-3);
-  await sql`INSERT INTO adm_shop_catalogs(store_id,items) VALUES(1,'[{"name":"Synthetic ADM Milk","code":"10001","barcode":null,"salesUnit":"each","previousQty":null}]')`;
+  await sql`INSERT INTO adm_shop_catalogs(store_id,items) VALUES(1,'[{"name":"Synthetic ADM Milk","code":"10001","barcode":null,"salesUnit":"each","previousQty":null}]') ON CONFLICT(store_id) DO UPDATE SET items=excluded.items`;
   await sql`DELETE FROM daily_sales WHERE store_product_id=11 AND sales_date IN (${yesterday},${prior},${late})`;
   const verified=(day:string)=>sql`INSERT INTO data_import_runs(store_id,source_type,trigger_type,status,source_start_date,source_end_date,imported_at,imported_row_count)
     VALUES(1,'normal_sales','manual','success',${day},${day},now(),0)`;

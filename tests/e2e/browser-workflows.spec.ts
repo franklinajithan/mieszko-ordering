@@ -35,10 +35,15 @@ test('browser: dashboard, live editing, supplier Excel and history',async({page,
   expect(errors).toEqual([]);
 });
 
-test('browser: Generate Order form saves current edits before workbook export',async({page})=>{
+test('browser: Generate Order form saves current edits before workbook export',async({page},info)=>{
   // Keep default comparison dates inside the seeded report coverage.
   await page.clock.setFixedTime(new Date('2026-10-08T12:00:00Z'));
   await page.goto('/order-sheet');
+  const readiness=page.getByRole("region",{name:"Order planning overview"});
+  await expect(readiness.getByText("7 stores",{exact:false})).toBeVisible();
+  await expect(readiness.getByText("Not live supplier quotes.",{exact:false})).toBeVisible();
+  await expect(readiness.getByText("No order is sent automatically.")).toBeVisible();
+  await page.screenshot({path:info.outputPath("order-planning-overview.png"),animations:"disabled"});
   await page.getByRole('button',{name:'Generate Order Sheet',exact:true}).click();
   const quantity=page.getByRole('textbox',{name:'Order quantity for MLEKPOL Milk 1L at Hounslow'});
   await expect(quantity).toBeVisible({timeout:45000});await quantity.fill('11');

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import {cookies} from "next/headers";
 import {notFound,redirect} from "next/navigation";
+import {LinkedInvoiceSummary} from "@/components/deliveries/linked-invoice-summary";
 import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import {browserAuthConfig} from "@/lib/auth/browser-config";
 import {userId} from "@/lib/auth/admin-form";
@@ -121,6 +122,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
       {invoiceAccess&&<section aria-label="Invoice and settlement overview" className="space-y-2">
         <h2 className="text-lg font-semibold">Invoice and settlement overview</h2>
         <p className="text-sm text-slate-700">Exact store, supplier and invoice references only. Amounts apply to the whole invoice, not just this workbook. Credits are recorded supplier credit, not claim drafts. VAT and external booking are not verified here.</p>
+        {invoiceOverview.length>0&&<LinkedInvoiceSummary invoices={invoiceOverview}/>}
         {invoiceOverview.length===0?<p className="text-sm">No exact registered invoice for this workbook.</p>:
           <WorkbookGrid title="Linked invoices and settlement" scopeLabel="Latest 50 exact references · whole invoice values in GBP"
             columns={[{key:"ref",label:"Invoice"},{key:"supplier",label:"Supplier"},{key:"date",label:"Invoice date",kind:"date"},

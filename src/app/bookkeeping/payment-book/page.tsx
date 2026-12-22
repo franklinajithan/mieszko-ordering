@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {OfficePageHeader} from "@/components/layout/office-page-header";
 import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import type {GridCell} from "@/components/grid/workbook-grid-model";
 import { cookies } from "next/headers";
@@ -37,11 +38,9 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
   const writable = stores.filter(x=>x.can_import);
   const sheetsStores=writable.filter(s=>configuredSheetProfiles().some(p=>p.storeCode===s.code));
   return <main className="mx-auto max-w-7xl px-4 py-8">
-    <Link href="/bookkeeping" className="underline">Bookkeeping inbox</Link>
-    <h1 className="mt-2 text-2xl font-semibold">Payment Book import</h1>
-    <p className="mt-2 text-sm">Review a copy of an XLSX export. No Google Sheet, booking or payment record is changed. A reported Paid value is source text, not proof of settlement.</p>
+    <OfficePageHeader title="Payment Book import" backLabel="Bookkeeping inbox" description="Review a copy of an XLSX export. No Google Sheet, booking or payment record is changed. A reported Paid value is source text, not proof of settlement."/>
     {typeof query.error === "string" && <p role="alert" className="mt-3">{query.error.slice(0,220)}</p>}
-    {!!writable.length && <form action="/api/bookkeeping/payment-book" method="post" encType="multipart/form-data" className="my-5 grid max-w-2xl gap-2 rounded border p-4">
+    {!!writable.length && <form action="/api/bookkeeping/payment-book" method="post" encType="multipart/form-data" className="my-5 grid max-w-2xl gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <label htmlFor="pb-store">Store</label><select id="pb-store" name="store" required className="rounded border p-2">
         <option value="">Choose a store</option>{writable.map(x=><option value={x.id} key={x.id}>{x.name} ({x.code})</option>)}
       </select>
@@ -52,7 +51,7 @@ export default async function PaymentBookPage({searchParams}: {searchParams:Prom
       <p className="text-sm">Adjust the headings to your export. Keep each file to one store, and keep codes as text. Gross and Payment status are optional mappings. Use additionalInvoiceNumbers for up to three separately verified invoice headings. Do not map a booking or claim amount as gross. For a verified numeric supplier ID that uses number/LON/MM/YYYY, optionally add verifiedLonReferenceSupplierIds to the mapping; leave this unset for unverified accounts.</p>
       <button className="w-fit rounded bg-emerald-800 px-4 py-2 text-white">Import a copy</button>
     </form>}
-    {sheetsStores.length>0&&<form action="/api/bookkeeping/payment-book" method="post" encType="multipart/form-data" className="my-5 grid max-w-xl gap-2 rounded border p-4">
+    {sheetsStores.length>0&&<form action="/api/bookkeeping/payment-book" method="post" encType="multipart/form-data" className="my-5 grid max-w-xl gap-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
       <input type="hidden" name="source" value="google"/>
       <h2 className="font-semibold">Read-only Google Sheets snapshot</h2>
       <label htmlFor="pb-google-store">Configured store</label><select id="pb-google-store" name="store" required className="rounded border p-2">

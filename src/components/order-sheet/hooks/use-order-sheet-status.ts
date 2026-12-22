@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getOrderSheetBookStockStatus,
   getOrderSheetSupplierStatus,
@@ -22,7 +22,10 @@ export function useOrderSheetStatus(form: OrderSheetFormState) {
   const [supplierStatusLoading, setSupplierStatusLoading] = useState(false);
 
 
+  const stockRequest=useRef(0);
+  const supplierRequest=useRef(0);
   const reloadBookStock = useCallback(() => {
+    const request=++stockRequest.current;
     if (!form.storeIds.length) {
       setBookStockRows([]);
       setStockLoading(false);
@@ -31,9 +34,10 @@ export function useOrderSheetStatus(form: OrderSheetFormState) {
     setStockLoading(true);
     void getOrderSheetBookStockStatus(form.storeIds)
       .then((response) => {
-        setBookStockRows(response.success ? response.data : []);
+        if(request===stockRequest.current)setBookStockRows(response.success ? response.data : []);
       })
-      .finally(() => setStockLoading(false));
+      .catch(()=>{if(request===stockRequest.current)setBookStockRows([]);})
+      .finally(() => {if(request===stockRequest.current)setStockLoading(false);});
   }, [form.storeIds]);
 
   useEffect(() => {
@@ -42,17 +46,20 @@ export function useOrderSheetStatus(form: OrderSheetFormState) {
   }, [reloadBookStock]);
 
   useEffect(() => {
+    const request=++supplierRequest.current;
     if (!form.supplierIds.length) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the previous supplier response when selection is empty.
       setSupplierStatus([]);
+      setSupplierStatusLoading(false);
       return;
     }
     setSupplierStatusLoading(true);
     void getOrderSheetSupplierStatus(form.supplierIds)
       .then((response) => {
-        setSupplierStatus(response.success ? response.data : []);
+        if(request===supplierRequest.current)setSupplierStatus(response.success ? response.data : []);
       })
-      .finally(() => setSupplierStatusLoading(false));
+      .catch(()=>{if(request===supplierRequest.current)setSupplierStatus([]);})
+      .finally(() => {if(request===supplierRequest.current)setSupplierStatusLoading(false);});
   }, [form.supplierIds]);
 
   return {

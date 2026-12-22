@@ -137,3 +137,37 @@ monitor on /operations, including RTC and wastage. The implementation is not
 changed to satisfy obsolete dashboard expectations. All 11 focused legacy
 tests passed with psycopg installed in a temporary test dependency directory.
 A broader legacy-suite rerun is separate from production acceptance.
+
+## Final UI design increment in this development pass
+
+- Invoice Desk now separates reported lifecycle from invoice registration and
+  review. Counts and filters cover the latest logical delivery groups in the
+  selected store/date range. The default checking queue is Open and
+  unknown/mixed; Closed history and Suspended/Deleted audit are separate.
+  Held/closed rows do not offer a temporary draft shortcut. A registered
+  invoice with no current verified comparison remains visible in a separate
+  comparison-review-due queue; this is not a confirmed physical shortage.
+- Unified header styling across Invoice Closeout, Supplier Claim Follow-ups,
+  Catalogue/HO and Payment Book. Delivery overview includes known subtotals
+  for unique displayed linked whole invoices only (not delivery allocated
+  totals); unknown invoice amounts stay unknown.
+- Order Sheet overview shows selected stores/departments, exact historical
+  windows, saved stock availability, freshness of **local** supplier price
+  lists and draft line count. The local supplier status list is an Excel-style
+  grid; existing specialist editable order grid remains unchanged. Late
+  stock/supplier status responses are guarded from replacing the newer
+  selection. No order, quote or source data is automatically submitted.
+- Production build passed; 385/385 unit tests on the workspace/order changes,
+  30/30 authenticated workflows in final combined run with one optional
+  screenshot skipped. Fixed test fixture overlap (isolated dates and ADM
+  upsert) and earlier PGlite fixture account race; no weakening of app
+  boundaries. 11 focused existing browser/order-grid regression tests passed
+  on the order UI. Broader legacy run on prior equivalent branch logged
+  180/181 pass; the one unchanged promotion-extraction display assertion was
+  already failing on the prior baseline. Promotions remain outside the current
+  development scope. Guarded checkout/fetch/Ubuntu release harness passed;
+  actual pinned GitHub checkout for d6c6a42f111abd9cb532be016ab703df0b52a091
+  prepared successfully in the development Linux machine.
+- The full application is not certified for production. These are real
+  development/UI results, not a claim that the 59 requirements, 19 acceptance
+  cases and external integrations are complete.

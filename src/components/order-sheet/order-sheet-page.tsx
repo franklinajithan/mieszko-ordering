@@ -7,6 +7,7 @@ import { OrderSheetRecovery } from "@/components/order-sheet/order-sheet-recover
 import { OrderSheetActionBar } from "@/components/order-sheet/order-sheet-action-bar";
 import { OrderSheetFormPanel } from "@/components/order-sheet/order-sheet-form-panel";
 import { OrderSheetResultsPanel } from "@/components/order-sheet/order-sheet-results-panel";
+import {OrderReadinessSummary} from "./order-readiness-summary";
 import { OrderSheetStatusPanels } from "@/components/order-sheet/order-sheet-status-panels";
 import { useOrderSheetForm } from "@/components/order-sheet/hooks/use-order-sheet-form";
 import { useOrderSheetStatus } from "@/components/order-sheet/hooks/use-order-sheet-status";
@@ -40,6 +41,8 @@ export function OrderSheetPage({
   return (
     <AppShell title="Order Sheet">
       <div className="space-y-5 pb-40">
+        <OrderReadinessSummary form={formState.form} stockRows={status.bookStockRows} stockLoading={status.stockLoading}
+          supplierRows={status.supplierStatus} supplierLoading={status.supplierStatusLoading} draftRows={workflow.items.length} warnings={workflow.dataWarnings.length}/>
         <OrderSheetFormPanel
           stores={stores}
           suppliers={formState.activeSuppliers}

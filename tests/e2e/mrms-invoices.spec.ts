@@ -38,6 +38,7 @@ test("registers invoices once, compares one matching delivery workbook and restr
   const finance = await account("invoice.finance.fixture", "finance", 1);
   const other = await account("invoice.other.fixture", "finance", 2);
   const viewer = await account("invoice.viewer.fixture", "store_manager", 1);
+  const deliveryOffice=await account("invoice.deliverytabs.fixture","office_manager",1);
   const bytes = await invoiceWorkbook("5.25");
   const [delivery] = await sql`
     INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
@@ -83,7 +84,6 @@ test("registers invoices once, compares one matching delivery workbook and restr
   await expect(matched).toContainText("Reported price differs");
   await expect(page.getByRole("row").filter({ hasText: "000124" })).toContainText("Invoice only");
   await expect(page.getByRole("row").filter({ hasText: "000125" })).toContainText("Delivery only");
-  const deliveryOffice=await account("invoice.deliverytabs.fixture","office_manager",1);
   await page.context().addCookies([{name:"mrms-local-session",value:deliveryOffice.token,url:origin}]);
   for(const [tab,label,expected,excluded] of [
     ["missing","Reported missing products",["000123","000124"],["000125"]],
@@ -284,7 +284,7 @@ test("compares confirmed order prices without booking or leaking store data", as
 test("prioritizes incomplete invoice references in the bookkeeping inbox", async ({ request, page }, info) => {
   const office = await account("queue.office.fixture", "office_manager", 1);
   const foreign = await account("queue.foreign.fixture", "office_manager", 2);
-  const day = "2026-12-20";
+  const day = "2026-12-13";
   async function upload(store: number, userId: string, name: string, sha: string, rows: Array<[string,string,string | null]>) {
     const [workbook] = await sql`
       INSERT INTO mrms_delivery.imports (store_id, imported_by, original_name, sha256, original_file, mapping, row_count)
@@ -330,7 +330,7 @@ test("prioritizes incomplete invoice references in the bookkeeping inbox", async
   // Repeated references on different dates must remain distinct; stores stay scoped.
   await sql`
     INSERT INTO mrms_delivery.observations (import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
-    SELECT id,7,'D-NO-REF','2026-12-18','004',1,'{"itemCode":"0001"}','{}'
+    SELECT id,7,'D-NO-REF','2026-12-11','004',1,'{"itemCode":"0001"}','{}'
     FROM mrms_delivery.imports WHERE original_name='queue-revision.xlsx'
   `;
   await page.context().addCookies([{name:"mrms-local-session",value:office.token,url:origin}]);
@@ -340,11 +340,15 @@ test("prioritizes incomplete invoice references in the bookkeeping inbox", async
   await expect(grid.getByRole("gridcell",{name:"D-NO-REF",exact:true})).toHaveCount(2);
   await expect(grid.getByRole("gridcell",{name:"D-CLEAN",exact:true})).toHaveCount(0);
   await expect(grid.getByRole("gridcell",{name:"D-FOREIGN",exact:true})).toHaveCount(0);
-  await expect(grid.locator("tbody tr").first().getByRole("gridcell",{name:"2026-12-18",exact:true})).toBeVisible();
+  await expect(grid.locator("tbody tr").first().getByRole("gridcell",{name:"2026-12-11",exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath("MRMS-Bookkeeping-Invoice-Desk.png"),animations:"disabled",fullPage:true});
   await page.getByRole("link",{name:/Invoices registered/}).click();
   await expect(grid.getByRole("gridcell",{name:"D-CLEAN",exact:true})).toBeVisible();
   expect(page.url()).toContain("days=7");
+  await page.getByRole("link",{name:/Comparison review due/}).click();
+  await expect(grid.getByRole("gridcell",{name:"D-CLEAN",exact:true})).toBeVisible();
+  await expect(grid.getByRole("gridcell",{name:"D-NO-REF",exact:true})).toHaveCount(0);
+  await expect(grid.getByRole("gridcell",{name:"1 invoice comparison review due",exact:true}).first()).toBeVisible();
   const empty = await request.get("/bookkeeping?day=2026-12-29", {headers:headers(office.token)});
   expect(await empty.text()).toContain("Import coverage is unknown");
 });
@@ -602,6 +606,11 @@ test("allocates verified bank payments and credit without reusing evidence",asyn
   expect(overview.status()).toBe(200);
   const overviewHtml=await overview.text();
   expect(overviewHtml).toContain("Linked invoices and settlement");
+  expect(overviewHtml).toContain("Linked whole-invoice summary");
+  expect(overviewHtml).toContain("Known subtotals only");
+  expect(overviewHtml).toContain("Unverified amount");
+  const summaryHtml=overviewHtml.match(/<section[^>]+aria-label="Linked whole-invoice summary"[\s\S]*?<\/section>/)?.[0]??"";
+  for(const amount of ["£90.10","£75.10","£10.10","£4.90"])expect(summaryHtml).toContain(amount);
   for(const text of ["Fully allocated","Open balance","No verified gross amount","SET-PENDING","50.10","4.90","10.10"]) expect(overviewHtml).toContain(text);
   expect(overviewHtml).not.toContain(`href="/invoices/${foreign}?delivery=${delivery.id}"`);
   expect(overviewHtml.split(`href="/invoices/${one}?delivery=${delivery.id}"`)).toHaveLength(2);
@@ -917,4 +926,53 @@ test("all 13 delivery tabs preserve the selected invoice context and clear basis
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.screenshot({path:info.outputPath("multiple-invoice-context-mobile.png"),animations:"disabled",fullPage:true});
   expect((await request.get(path+"?tab=history&invoice="+selected.id,{headers:headers(foreign.token)})).status()).toBe(404);
+});
+
+test("Invoice Desk separates open checking from closed history and held delivery statuses",async({page,request},info)=>{
+  const office=await account("inbox.lifecycle.fixture","office_manager",1);
+  const day="2026-12-14", supplier="DESK-LIFECYCLE";
+  async function add(name:string,hash:string,rows:Array<[string,string|null]>){
+    const [d]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+      VALUES(1,${office.id},${name},${hash.repeat(32)},decode('504b','hex'),'{}',${rows.length}) RETURNING id`;
+    for(const [index,[ref,status]] of rows.entries())await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+       VALUES(${d.id},${index+2},${ref},${day},${supplier},1,${sql.json({itemCode:"DESK-ITEM",status,invoiceNumber:"DESK-INVOICE"})},'{}')`;
+  }
+  await add("desk-initial.xlsx","c1",[["DESK-TO-CLOSE","Open"],["DESK-OPEN","Open"],["DESK-SUSPENDED","Suspended"],["DESK-DELETED","Deleted"],["DESK-UNKNOWN",null],["DESK-MIXED","Closed"],["DESK-MIXED","Open"]]);
+  await add("desk-closed.xlsx","c2",[["DESK-TO-CLOSE","Close"]]);
+  await page.context().addCookies([{name:"mrms-local-session",value:office.token,url:origin}]);
+  await page.setViewportSize({width:1440,height:1040});
+  const path="/bookkeeping?day="+day+"&state=all";
+  await page.goto(path);
+  const grid=page.getByRole("grid",{name:"Delivery invoice inbox"});
+  const row=(ref:string)=>grid.getByRole("row").filter({has:page.getByRole("gridcell",{name:ref,exact:true})});
+  for(const ref of ["DESK-OPEN","DESK-UNKNOWN","DESK-MIXED"])await expect(row(ref)).toBeVisible();
+  for(const ref of ["DESK-TO-CLOSE","DESK-SUSPENDED","DESK-DELETED"])await expect(row(ref)).toHaveCount(0);
+  await expect(row("DESK-OPEN").getByText("Open · temporary",{exact:true})).toBeVisible();
+  const lifecycleNav=page.getByRole("navigation",{name:"Delivery lifecycle filters"});
+  await expect(lifecycleNav.getByRole("link",{name:"Open · temporary (1)",exact:true})).toBeVisible();
+  await expect(lifecycleNav.getByRole("link",{name:"Closed · reported (1)",exact:true})).toBeVisible();
+  await expect(lifecycleNav.getByRole("link",{name:"Checking queue (3)",exact:true})).toBeVisible();
+  await expect(row("DESK-MIXED").getByText("Unknown / mixed",{exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("invoice-desk-lifecycle-review.png"),animations:"disabled",fullPage:true});
+  await page.getByLabel("Delivery lifecycle",{exact:true}).selectOption("closed");
+  await page.getByRole("button",{name:"Show deliveries"}).click();
+  await expect(row("DESK-TO-CLOSE")).toBeVisible();
+  await expect(row("DESK-OPEN")).toHaveCount(0);
+  await expect(row("DESK-TO-CLOSE").getByText("Closed · reported",{exact:true})).toBeVisible();
+  await page.getByLabel("Delivery lifecycle",{exact:true}).selectOption("suspended");
+  await page.getByRole("button",{name:"Show deliveries"}).click();
+  await expect(row("DESK-SUSPENDED")).toBeVisible();
+  await expect(row("DESK-SUSPENDED").getByRole("link",{name:"Open invoice drafts"})).toHaveCount(0);
+  await page.getByLabel("Delivery lifecycle",{exact:true}).selectOption("deleted");
+  await page.getByRole("button",{name:"Show deliveries"}).click();
+  await expect(row("DESK-DELETED")).toBeVisible();
+  await expect(row("DESK-DELETED").getByRole("link",{name:"Open invoice drafts"})).toHaveCount(0);
+  const all=await request.get(path+"&lifecycle=all",{headers:headers(office.token)});
+  expect((await all.text()).match(/aria-label="Delivery invoice inbox"[\s\S]*?<\/table>/)?.[0]).toContain("DESK-TO-CLOSE");
+  const nav=page.getByRole("navigation",{name:"Main navigation"});
+  for(const [label,heading] of [["Invoice closeout","Invoice closeout"],["Supplier claim follow-ups","Supplier claim follow-ups"],["Catalogue & HO work queue","Catalogue and HO work queue"],["Payment Book import","Payment Book import"]] as const){
+    await nav.getByRole("link",{name:label,exact:true}).click();
+    await expect(page.getByRole("heading",{name:heading,exact:true})).toBeVisible();
+    await expect(page.getByText("Application error",{exact:false})).toHaveCount(0);
+  }
 });
