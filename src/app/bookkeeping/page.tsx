@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
+import {claimFollowupsEnabled} from "@/lib/invoices/claim-followups";
 import { scanEnabled } from "@/lib/invoices/delivery-scans";
 import { bookkeepingQueueEnabled, bookkeepingQueue, bookkeepingStores, businessDay, londonBusinessDay, queuePageSize, queueState, type QueueFilter, type QueueState } from "@/lib/invoices/bookkeeping-queue";
 
@@ -89,6 +90,7 @@ export default async function BookkeepingPage({ searchParams }: {
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Bookkeeping inbox</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">Start with delivery references that need attention. Registration is separate from receipt review, booking and payment.</p>
         </div>
+        {claimFollowupsEnabled()&&<Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/claims">Supplier claim follow-ups</Link>}
         {paymentBookImportsEnabled() && <Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-800" href="/bookkeeping/payment-book">Payment Book import</Link>}
       </div>
       <nav aria-label="Invoice work queues" className="mt-5 grid grid-cols-1 gap-2 sm:grid-cols-3">

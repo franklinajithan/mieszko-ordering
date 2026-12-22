@@ -45,6 +45,7 @@ const pages: Record<string, string> = {
   "/invoices": "invoice",
   "/bookkeeping": "invoice",
   "/bookkeeping/payment-book": "invoice",
+  "/bookkeeping/claims": "invoice",
   "/account/users": "administration",
   "/account/roles": "administration",
   "/account/audit": "administration",
@@ -110,6 +111,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/invoices/[id]/report": { module: "invoice", methods: { GET: "export" } },
   "/api/invoices/[id]/booking-evidence": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/allocations": { module: "invoice", methods: { POST: "approve" } },
+  "/api/invoices/[id]/claim-followups": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/claim-credits": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/settlement": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/original": { module: "invoice", methods: { GET: "export" } },
@@ -184,6 +186,7 @@ const detailPages: Record<string, string> = {
   "/invoices/[id]": "invoice",
   "/invoices/[id]/receiving-issues": "invoice",
   "/invoices/[id]/order-check": "invoice",
+  "/invoices/[id]/claim-followups": "invoice",
   "/invoices/[id]/settlement": "invoice",
   "/invoices/[id]/allocations": "invoice",
 };

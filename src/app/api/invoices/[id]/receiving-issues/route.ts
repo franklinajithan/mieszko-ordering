@@ -7,6 +7,7 @@ import { readSession } from "@/lib/auth/session";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 import { readWorkbookForm } from "@/lib/http/workbook-form";
 import { claimTextLines, receivingIssueHeader, receivingIssuePhoto, receivingIssuesEnabled, reasons, recordClaimDispatch, saveReceivingClaimDraft, saveReceivingIssue, type IssueReason } from "@/lib/invoices/receiving-issues";
+import {duplicateEvidencePhotos} from "@/lib/invoices/evidence-photo-hash";
 import { scanMime } from "@/lib/invoices/scan-extraction";
 import { saveReceiptConfirmation } from "@/lib/invoices/receipt-confirmations";
 const headers={"Cache-Control":"private, no-store"};
@@ -95,6 +96,7 @@ export const POST=guardApi(async(request:Request,{params}:Params)=>{
       const name=file.name.split(/[\\/]/).at(-1)?.replace(/\p{Cc}/gu,"").trim().slice(0,180)||"evidence-photo";
       photos.push({name,bytes});
     }
+    if(duplicateEvidencePhotos(photos))return json(400,{error:"The same photo was attached more than once. Remove the duplicate and retry."});
     const result=await saveReceivingIssue(auth.digest,id,{row:Number(row),reason:reason as IssueReason,quantity,notes,printedDate:date||null,lot:lot||null,photos});
     if(result==="saved") return json(201,{saved:true});
     if(result==="forbidden") return json(403,{error:"That invoice line is not available."});

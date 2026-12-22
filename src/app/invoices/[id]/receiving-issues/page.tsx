@@ -6,6 +6,7 @@ import {browserAuthConfig} from "@/lib/auth/browser-config";
 import {digestSessionToken} from "@/lib/auth/credentials";
 import {readSession} from "@/lib/auth/session";
 import {receivingIssueHeader,receivingIssueLines,receivingIssues,receivingIssuesEnabled,reasons} from "@/lib/invoices/receiving-issues";
+import {claimFollowupsEnabled} from "@/lib/invoices/claim-followups";
 import {receiptConfirmations} from "@/lib/invoices/receipt-confirmations";
 import {ReceiptConfirmationForm} from "@/components/invoices/receipt-confirmation-form";
 import {ClaimDispatchEvidenceForm,ClaimDraftForm} from "@/components/invoices/claim-draft-form";
@@ -43,8 +44,9 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
       <p>{c.note} · {c.reviewer} · {new Date(c.confirmed_at).toLocaleString("en-GB",{timeZone:"Europe/London"})}</p>
     </li>)}</ul>
     {confirmations.length>50&&<p>Showing the latest 50 confirmations only.</p>}
-    {invoice.can_write&&<ReceivingIssueForm endpoint={endpoint} lines={lines}/>}
+    {invoice.can_write&&<ReceivingIssueForm endpoint={endpoint} lines={lines} context={{store:invoice.store,invoice:invoice.invoice_ref,supplier:invoice.supplier_ref}}/>}
     <h2 className="mt-5 text-lg font-semibold">Reported issues</h2>
+    {claimFollowupsEnabled()&&<Link className="underline" href={"/invoices/"+id+"/claim-followups"}>Supplier responses and follow-ups</Link>}
     {invoice.can_export&&issues.some(i=>i.draft&&!i.draft.dispatch)&&<a className="underline" href={endpoint+"?download=claim"}>Download unsent supplier claim text</a>}
 
     {!issues.length?<p>No reported issues on this page.</p>:<ul className="my-2 space-y-3">{issues.slice(0,50).map(issue=><li key={issue.id} className="rounded border p-3">
