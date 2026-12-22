@@ -27,6 +27,7 @@ await db.exec(await readFile('migrations/manual/2026-12-21-mrms-manual-booking-e
 await db.exec(await readFile('migrations/manual/2026-12-21-mrms-line-allocations.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-22-mrms-claim-credit-allocations.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-22-mrms-claim-followups.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-22-mrms-booking-preflight.sql','utf8'));
 const hardening = await readFile('migrations/manual/2026-12-03-mrms-authentication-hardening.sql','utf8');
 await db.exec(hardening);
 await db.exec(hardening);
@@ -39,3 +40,4 @@ await server.start();
 console.log('DISPOSABLE_TEST_DATABASE_READY 127.0.0.1:55432');
 async function close(){await server.stop();await db.close();process.exit(0);}
 process.on('SIGTERM',close);process.on('SIGINT',close);
+

@@ -111,11 +111,29 @@ export default async function InvoiceDetail({ params, searchParams }: {
       {booking&&<section id="booking-evidence" className="my-5 space-y-3 rounded border p-4">
         <h2 className="font-semibold">Manual booking evidence</h2>
         <p className="text-sm">MRMS never submits a booking. Record only an observed external result for this exact invoice. Unknown means check the external system before attempting anything again.</p>
-        {booking.allocation_hold&&<p role="status">Booking held: approved split allocations require integrated financial review before booking evidence can be recorded.</p>}
-        <p>Current review: {booking.ready?"Reconciled":"Blocked — review required"} · Latest manual evidence: {previous?.outcome??"Not recorded"}</p>
-        {booking.events.map(e=><p key={e.version} className="text-sm">v{e.version} · {e.outcome} · {e.external_ref??"No reference"} · £{e.gross} · {e.actor} · {e.at} · {e.note}</p>)}
-        {booking.can_approve&&booking.ready&&previous?.outcome!=="confirmed"&&<form method="post" encType="multipart/form-data" action={`/api/invoices/${id}/booking-evidence`} className="grid max-w-xl gap-2">
-          <input type="hidden" name="review" value={booking.review_version}/><input type="hidden" name="version" value={previous?.version??0}/>
+        <p>Review v{booking.review_version} · {booking.snapshot.allocation_version===null?"Direct delivery":"Approved split allocation v"+booking.snapshot.allocation_version} · Latest evidence: {previous?.outcome??"Not recorded"}</p>
+        {booking.allocation_hold&&<p>Booking held: approved split allocations require a current financial preflight.</p>}
+        <p>Invoice line net £{booking.snapshot.line_net} · Stored gross {booking.snapshot.gross===null?"Not yet verified":"£"+booking.snapshot.gross} · Outstanding claims/issues {booking.snapshot.pending_claims}</p>
+        <p>Invoice lines {booking.snapshot.lines} · Linked receipt rows {booking.snapshot.receipt_rows} · Unmatched {booking.snapshot.unmatched} · Invalid/stale {booking.snapshot.bad_receipts} · Quantity or price differences {booking.snapshot.different_lines}</p>
+        {booking.snapshot.receipt_state.length>0&&<details><summary>Linked delivery evidence</summary><ul className="list-disc pl-5">{[...new Map(booking.snapshot.receipt_state.map(r=>[r[0]+":"+r[7],r])).values()].map(r=><li key={r[0]+":"+r[7]}><Link className="underline" href={`/deliveries/${r[0]}`}>{r[7]} · {r[8]}</Link></li>)}</ul></details>}
+        {booking.blockers.length>0&&<ul className="list-disc pl-5">{booking.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>}
+        <p role="status">{previous?.outcome==="confirmed"?(booking.closed?"Review closed — verified external booking and current financial review.":"External booking recorded; review remains open until source and claims are current. Do not book again."):booking.recovery?"Uncertain outcome — verify the original attempt, never retry blindly.":booking.ready?"Approved for manual booking evidence":"Not approved for booking"}</p>
+        {booking.history.map(p=><p key={p.version}>Preflight v{p.version} · Net £{p.net} · VAT £{p.vat} · Gross £{p.gross} · Adjustment £{p.adjustment} · {p.actor} · {p.at} · {p.note}</p>)}
+        {booking.events.map(e=><p key={e.version} className="text-sm">v{e.version} · Preflight {e.preflight_version??"legacy"} · {e.outcome} · {e.external_ref??"No reference"} · £{e.gross} · {e.actor} · {e.at} · {e.note}</p>)}
+        {booking.can_approve&&!booking.recovery&&!booking.closed&&booking.blockers.length===0&&<form method="post" encType="multipart/form-data" action={`/api/invoices/${id}/booking-evidence`} className="grid max-w-xl gap-2 rounded border p-3">
+          <h3 className="font-medium">{previous?.outcome==="confirmed"?"Approve post-booking review (no external write)":"Approve booking preflight"}</h3>
+          <input type="hidden" name="action" value="prepare"/><input type="hidden" name="review" value={booking.review_version}/><input type="hidden" name="preflight" value={booking.preflight?.version??0}/>
+          <label>Invoice net GBP<input name="net" required defaultValue={booking.preflight?.net??booking.snapshot.line_net} className="block w-full rounded border p-2"/></label>
+          <label>Invoice VAT GBP<input name="vat" required defaultValue={booking.preflight?.vat??""} className="block w-full rounded border p-2"/></label>
+          <label>Invoice gross GBP<input name="gross" required defaultValue={booking.preflight?.gross??booking.snapshot.gross??""} className="block w-full rounded border p-2"/></label>
+          <label>Signed header adjustment GBP (e.g. documented freight or discount)<input name="adjustment" required defaultValue={booking.preflight?.adjustment??"0.00"} className="block w-full rounded border p-2"/></label>
+          <input type="hidden" name="claimPolicy" value={booking.snapshot.pending_claims&&booking.allow_pending_claims?"approved_pending":"none"}/>
+          <label>Approval note and source / adjustment references<textarea name="note" required maxLength={1000} className="block w-full rounded border p-2"/></label>
+          {([["document","I checked the original invoice, store, supplier and delivery references."],["tax","I checked the net, VAT, gross and any adjustments against the original."],["destination","I checked the authorised destination for duplicates."],["claims","I approve the current claim handling and have checked all remaining differences."]] as const).map(([k,label])=><label key={k}><input type="checkbox" name={k} value="yes" required/> {label}</label>)}
+          <button className="w-fit rounded border px-3 py-2">Approve booking preflight</button>
+        </form>}
+        {booking.can_approve&&(booking.ready||booking.recovery)&&previous?.outcome!=="confirmed"&&<form method="post" encType="multipart/form-data" action={`/api/invoices/${id}/booking-evidence`} className="grid max-w-xl gap-2">
+          <input type="hidden" name="review" value={booking.review_version}/><input type="hidden" name="version" value={previous?.version??0}/><input type="hidden" name="preflight" value={booking.recovery?(previous?.preflight_version??0):(booking.preflight?.version??0)}/>
           <label>Observed outcome<select name="outcome" required className="block w-full rounded border p-2" defaultValue=""><option value="">Choose</option><option value="confirmed">Verified booked in destination</option>{previous?.outcome==="unknown"?<option value="not_found">Checked destination; no booking found</option>:<option value="unknown">Outcome uncertain</option>}</select></label>
           <label>External booking reference (required if confirmed)<input name="ref" className="block w-full rounded border p-2" maxLength={150}/></label>
           <label>Verified invoice gross GBP<input name="gross" required className="block w-full rounded border p-2" defaultValue={booking.gross??""}/></label>
@@ -138,3 +156,4 @@ export default async function InvoiceDetail({ params, searchParams }: {
     </main>
   );
 }
+

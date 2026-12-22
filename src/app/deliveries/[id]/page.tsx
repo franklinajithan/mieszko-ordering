@@ -256,7 +256,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
           rows={credits.allocations.filter(a=>a.evidence_type==="credit_note").map(a=>({id:a.source_ref,cells:{ref:cell(a.source_ref),amount:cell(a.amount),at:cell(a.recorded)}}))}/>
       </>}
       {selected&&tab==="booking"&&<>
-        {booking?<>{booking.allocation_hold&&<p>Booking held: split allocation financial review required.</p>}<p>Review: {booking.ready?"Reconciled":"Blocked — review required"} · Latest evidence: {booking.events[0]?.outcome??"Not recorded"}</p>
+        {booking?<><p>Booking: {booking.events[0]?.outcome==="confirmed"?(booking.closed?"Review closed — verified booking":"Booked — review open"):booking.recovery?"Unknown — destination read-back required":booking.ready?"Preflight approved":"Not approved"} · Outstanding claims/issues: {booking.snapshot.pending_claims}</p>{booking.blockers.map(b=><p key={b}>{b}</p>)}
           <Link className="underline" href={invoicePath+"#booking-evidence"}>Open booking validation and manual evidence</Link>
           <WorkbookGrid title="Recorded booking evidence" scopeLabel="Invoice history; no external write" canExport={selected.can_export}
             columns={[{key:"version",label:"Version",kind:"number"},{key:"status",label:"Outcome"},{key:"ref",label:"External reference"},{key:"gross",label:"Gross GBP",kind:"number"},{key:"actor",label:"Reviewer"},{key:"at",label:"Recorded (UK)"},{key:"note",label:"Evidence note"}]}
@@ -292,3 +292,4 @@ export default async function DeliveryImportPage({params,searchParams}:{
     </section>}
   </main>;
 }
+

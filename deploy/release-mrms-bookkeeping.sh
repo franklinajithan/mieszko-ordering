@@ -46,6 +46,7 @@ migrations+=(2026-12-21-mrms-manual-booking-evidence.sql)
 migrations+=(2026-12-21-mrms-line-allocations.sql)
 migrations+=(2026-12-22-mrms-claim-credit-allocations.sql)
 migrations+=(2026-12-22-mrms-claim-followups.sql)
+migrations+=(2026-12-22-mrms-booking-preflight.sql)
 # Never silently omit a new bookkeeping migration from an approved release.
 known=$(printf '%s\n' "${migrations[@]}" | sort)
 seen=$(git -C "$checkout" ls-tree --name-only "$release" migrations/manual/ |
@@ -215,3 +216,4 @@ done
 verify_process "$pid" || die 'Restarted process did not retain the approved safety settings.'
 timeout 90 "$smoke" activated "$target" "$unit" || die 'Authenticated pilot smoke failed.'
 printf 'MRMS bookkeeping pilot release %s verified. Backup: %s\n' "$release" "$backup"
+

@@ -26,6 +26,7 @@ for path in package-lock.json \
   migrations/manual/2026-12-21-mrms-line-allocations.sql \
   migrations/manual/2026-12-22-mrms-claim-credit-allocations.sql \
   migrations/manual/2026-12-22-mrms-claim-followups.sql \
+  migrations/manual/2026-12-22-mrms-booking-preflight.sql \
   'src/app/invoices/[id]/settlement/page.tsx' \
   'src/app/invoices/[id]/receiving-issues/page.tsx' \
   'src/app/invoices/[id]/order-check/page.tsx'; do
@@ -36,3 +37,4 @@ node_version=$(node --version)
 [[ "$node_version" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]] && (( BASH_REMATCH[1] >= 22 )) ||
   { printf 'Use the approved pilot Node runtime (22 or later); got %s.\n' "$node_version" >&2; exit 1; }
 printf 'Checkout preflight passed for %s (%s). No office compatibility check or deployment was performed.\n' "$actual" "$node_version"
+

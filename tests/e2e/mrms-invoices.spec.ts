@@ -625,13 +625,18 @@ test("manual booking evidence recovers uncertain results without submission or d
   await sql`INSERT INTO mrms_invoice.reviews(invoice_id,review_version,delivery_import_id,reviewer_id,outcome,verified_basis,notes)
     VALUES(${invoice.id},1,${delivery.id},${office.id},'reconciled',true,'synthetic fixture')`;
   const route="/api/invoices/"+invoice.id+"/booking-evidence";
-  const submit=(token:string,version:string,outcome:string,ref="")=>request.post(route,{headers:headers(token),maxRedirects:0,multipart:{review:"1",version,outcome,ref,gross:"12.00",note:"Synthetic observed destination check",document:"yes",tax:"yes",destination:"yes",claims:"yes"}});
+  const submit=(token:string,version:string,outcome:string,ref="",preflight="1")=>request.post(route,{headers:headers(token),maxRedirects:0,multipart:{review:"1",version,preflight,outcome,ref,gross:"12.00",note:"Synthetic observed destination check",document:"yes",tax:"yes",destination:"yes",claims:"yes"}});
   expect((await submit(foreign.token,"0","unknown")).status()).toBe(403);
+  const prepare=(preflight:string)=>request.post(route,{headers:headers(office.token),maxRedirects:0,multipart:{action:"prepare",review:"1",preflight,net:"10.00",vat:"2.00",gross:"12.00",adjustment:"0",claimPolicy:"none",note:"Synthetic approval",document:"yes",tax:"yes",destination:"yes",claims:"yes"}});
+  expect((await submit(office.token,"0","unknown")).status()).toBe(409);
+  expect((await prepare("0")).status()).toBe(303);
   expect((await submit(office.token,"0","unknown")).status()).toBe(303);
   expect((await submit(office.token,"0","unknown")).status()).toBe(409);
   expect((await submit(office.token,"1","unknown")).status()).toBe(409);
   expect((await submit(office.token,"1","not_found")).status()).toBe(303);
-  expect((await submit(office.token,"2","confirmed","BOOK-00001")).status()).toBe(303);
+  expect((await submit(office.token,"2","confirmed","BOOK-00001")).status()).toBe(409);
+  expect((await prepare("1")).status()).toBe(303);
+  expect((await submit(office.token,"2","confirmed","BOOK-00001","2")).status()).toBe(303);
   expect((await submit(office.token,"3","confirmed","BOOK-00002")).status()).toBe(409);
   const events=await sql`SELECT outcome,external_ref FROM mrms_invoice.booking_evidence WHERE invoice_id=${invoice.id} ORDER BY version`;
   expect(events).toEqual([{outcome:"unknown",external_ref:null},{outcome:"not_found",external_ref:null},{outcome:"confirmed",external_ref:"BOOK-00001"}]);
@@ -828,3 +833,4 @@ test("opposing reported net differences keep two exception lines despite zero ne
   expect(Number(meta.get("Net of comparable lines GBP"))).toBe(0);
   expect(meta.get("Amount not comparable")).toBe("0");
 });
+
