@@ -13,7 +13,7 @@ mkdir -p "$repo/deploy" "$repo/migrations/manual" "$tmp/bin"
 git -C "$repo" init -q
 cp "$here/release-mrms-bookkeeping.sh" "$repo/deploy/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$repo/deploy/check-mrms-pilot-checkout.sh"
-for file in "$here"/../migrations/manual/2026-12-19-mrms-*.sql; do
+for file in "$here"/../migrations/manual/2026-12-{19,21,22}-mrms-*.sql; do
   printf 'BEGIN;\nSELECT 1;\nCOMMIT;\n' > "$repo/migrations/manual/$(basename "$file")"
 done
 commit() { git -C "$repo" add . && git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture; }

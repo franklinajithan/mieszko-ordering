@@ -44,10 +44,11 @@ fi
 migrations+=(2026-12-19-mrms-payment-book-handoffs.sql)
 migrations+=(2026-12-21-mrms-manual-booking-evidence.sql)
 migrations+=(2026-12-21-mrms-line-allocations.sql)
+migrations+=(2026-12-22-mrms-claim-credit-allocations.sql)
 # Never silently omit a new bookkeeping migration from an approved release.
 known=$(printf '%s\n' "${migrations[@]}" | sort)
 seen=$(git -C "$checkout" ls-tree --name-only "$release" migrations/manual/ |
-  sed -n 's#^migrations/manual/\(2026-12-\(19\|21\)-mrms-.*\.sql\)$#\1#p' | sort)
+  sed -n 's#^migrations/manual/\(2026-12-\(19\|21\|22\)-mrms-.*\.sql\)$#\1#p' | sort)
 [[ "$known" == "$seen" ]] || die 'Unreviewed or missing migrations; reconcile the ordered release list.'
 for name in "${migrations[@]}"; do
   git -C "$checkout" cat-file -e "$release:migrations/manual/$name" || die "Missing $name"
