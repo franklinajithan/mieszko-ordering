@@ -29,6 +29,7 @@ await db.exec(await readFile('migrations/manual/2026-12-22-mrms-claim-credit-all
 await db.exec(await readFile('migrations/manual/2026-12-22-mrms-claim-followups.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-22-mrms-booking-preflight.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-22-mrms-catalogue-followups.sql','utf8'));
+await db.exec(await readFile('migrations/manual/2026-12-22-mrms-invoice-tax-review.sql','utf8'));
 const hardening = await readFile('migrations/manual/2026-12-03-mrms-authentication-hardening.sql','utf8');
 await db.exec(hardening);
 await db.exec(hardening);

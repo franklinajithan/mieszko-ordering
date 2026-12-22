@@ -3,6 +3,7 @@ import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
 import {invoicesEnabled} from "./register";
 import {bookingSnapshot,bookingBlockers,bookingLock,latestPreflight,preflightHistory,preflightCurrent,allowPendingClaims,type BookingSnapshot,type Preflight} from "./booking-preflight";
+import {matchedTaxReview,taxReviewRequired} from "./invoice-tax-review";
 import Decimal from "decimal.js";
 import {bookingTransition,type BookingOutcome} from "./booking-evidence-model";
 export const bookingEvidenceEnabled=()=>invoicesEnabled()&&process.env.MRMS_MANUAL_BOOKING_EVIDENCE_ENABLED==="1";
@@ -19,7 +20,10 @@ export async function bookingEvidenceView(digest:string,id:string):Promise<Booki
  AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)`);
  if(!r)return undefined;
  const history=await preflightHistory(db,id),preflight=history[0],blockers=bookingBlockers(snapshot),previous=r.events[0];
- const fresh=preflightCurrent(snapshot,preflight)&&!(previous?.outcome==="not_found"&&preflight!.version<=(previous.preflight_version??0));
+ const taxRequired=taxReviewRequired();
+ if(taxRequired&&await matchedTaxReview(db,digest,id)===null)blockers.push("Current matching tax review required. Open the invoice VAT and header adjustments review.");
+ const taxFresh=taxRequired||preflight?.tax_review_version!=null?!!preflight&&preflight.tax_review_version!=null&&await matchedTaxReview(db,digest,id,preflight,preflight.tax_review_version)!==null:true;
+ const fresh=taxFresh&&preflightCurrent(snapshot,preflight)&&!(previous?.outcome==="not_found"&&preflight!.version<=(previous.preflight_version??0));
  const recovery=previous?.outcome==="unknown";
  const closed=previous?.outcome==="confirmed"&&fresh&&snapshot.pending_claims===0&&new Decimal(previous.gross).eq(preflight!.gross);
  return {...r,snapshot,preflight,history,closed,blockers,allow_pending_claims:allowPendingClaims(),allocation_hold:snapshot.allocation_version!==null&&!fresh,
@@ -42,6 +46,7 @@ export async function recordBookingEvidence(digest:string,id:string,input:{revie
      const s=await bookingSnapshot(tx,digest,id),p=await latestPreflight(tx,id);
      if(!s||!p||!preflightCurrent(s,p)||input.review!==s.review_version||input.preflight!==p.version||
       (prior?.outcome==="not_found"&&p.version<=(prior.preflight_version??0))||!new Decimal(p.gross).eq(input.gross))return "conflict";
+     if((taxReviewRequired()||p.tax_review_version!=null)&&(p.tax_review_version===null||await matchedTaxReview(tx,digest,id,p,p.tax_review_version)===null))return "conflict";
      review=s.review_version;preflight=p.version;
    }
    await tx.execute(sql`INSERT INTO mrms_invoice.booking_evidence(invoice_id,store_id,version,review_version,preflight_version,outcome,external_ref,gross_amount,note,actor)

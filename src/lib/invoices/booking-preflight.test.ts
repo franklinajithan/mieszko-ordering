@@ -8,6 +8,7 @@ function executor(conn:Pick<PGlite,"query">){return {execute:async(s:SQL)=>{cons
 vi.mock("server-only",()=>({}));
 vi.mock("@/db/client",()=>({getDb:()=>({...executor(db),transaction:(task:(tx:ReturnType<typeof executor>)=>Promise<unknown>)=>db.transaction(tx=>task(executor(tx)))})}));
 vi.mock("./register",()=>({invoicesEnabled:()=>true}));
+import {saveTaxReview,taxReviewView,parseAdjustments} from "./invoice-tax-review";
 import {prepareBooking} from "./booking-preflight";
 import {bookingEvidenceView,recordBookingEvidence} from "./booking-evidence";
 beforeAll(async()=>{
@@ -44,7 +45,7 @@ beforeAll(async()=>{
  INSERT INTO mrms_invoice.allocation_revisions VALUES(11,2,0,'approved');
  INSERT INTO mrms_invoice.allocation_lines VALUES(11,2,2,21,2,12),(11,2,2,22,2,8);
  `);
- for(const name of ["2026-12-21-mrms-manual-booking-evidence.sql","2026-12-22-mrms-booking-preflight.sql","2026-12-22-mrms-booking-preflight.sql"])await db.exec(await readFile("migrations/manual/"+name,"utf8"));
+ for(const name of ["2026-12-21-mrms-manual-booking-evidence.sql","2026-12-22-mrms-booking-preflight.sql","2026-12-22-mrms-booking-preflight.sql","2026-12-22-mrms-invoice-tax-review.sql","2026-12-22-mrms-invoice-tax-review.sql"])await db.exec(await readFile("migrations/manual/"+name,"utf8"));
 },30000);
 afterAll(async()=>{vi.unstubAllEnvs();await db.close();});
 const prepare={expected:0,review:1,net:"10",vat:"2",gross:"12",adjustment:"0",claimPolicy:"none" as const,note:"Original verified"};
@@ -105,4 +106,44 @@ it("blocks a receipt already used by a booked direct invoice and unreviewed phys
  expect(v?.snapshot.bad_receipts).toBeGreaterThan(0);
  expect(v?.snapshot.unresolved_counts).toBe(1);
  expect(await prepareBooking("office","13",prepare)).toBe("blocked");
+});
+
+it("requires exact current mixed-rate review for strict booking, including adjustments and revision history",async()=>{
+ vi.stubEnv("MRMS_BOOKING_REQUIRE_TAX_REVIEW","1");
+ vi.stubEnv("MRMS_INVOICE_TAX_REVIEW_ENABLED","1");
+ vi.stubEnv("MRMS_INVOICES_ENABLED","1");
+ await db.exec(`
+ INSERT INTO mrms_invoice.invoices VALUES(14,1,'S','I5',1);
+ INSERT INTO mrms_invoice.reviews VALUES(14,1,30,'reconciled',true);
+ INSERT INTO mrms_invoice.settlement_invoice_totals VALUES(14,88.88);
+ INSERT INTO mrms_invoice.lines VALUES(14,2,'X',1,20),(14,3,'Y',1,50),(14,4,'Z',1,10.5);
+ INSERT INTO mrms_delivery.imports VALUES(30,1);
+ INSERT INTO mrms_delivery.observations VALUES
+ (30,2,'D5','2026-12-21','S',1,'{"invoiceNumber":"I5","itemCode":"X","unitCost":"20"}'),
+ (30,3,'D5','2026-12-21','S',1,'{"invoiceNumber":"I5","itemCode":"Y","unitCost":"50"}'),
+ (30,4,'D5','2026-12-21','S',1,'{"invoiceNumber":"I5","itemCode":"Z","unitCost":"10.5"}');
+ `);
+ const mixed={...prepare,net:"78.50",vat:"10.38",gross:"88.88",adjustment:"-2.00"};
+ const input={expected:0,review:1,rates:{2:"0",3:"20",4:"5"},adjustments:parseAdjustments("discount 0 2.00\ndiscount 20 3.00\ncharge 5 1.00\ncharge 20 2.00")!,
+ printed:{net:"78.50",vat:"10.38",gross:"88.88"},rounding:"rate" as const,basis:true,note:"Verified printed invoice basis"};
+ expect(parseAdjustments("discount 101 3")).toBeNull();
+ expect(await saveTaxReview("viewer","14",input)).toBe("forbidden");
+ expect(await saveTaxReview("office","12",input)).toBe("forbidden");
+ expect(await prepareBooking("office","14",mixed)).toBe("blocked");
+ expect(await saveTaxReview("office","14",{...input,rates:{2:"0"}})).toBe("invalid");
+ expect(await saveTaxReview("office","14",{...input,printed:{...input.printed,gross:"89.88"}})).toBe("saved");
+ expect((await taxReviewView("office","14"))?.current.state).toBe("differs");
+ expect(await prepareBooking("office","14",mixed)).toBe("blocked");
+ expect(await saveTaxReview("office","14",{...input,expected:1})).toBe("saved");
+ expect((await taxReviewView("office","14"))?.current.result.totals).toMatchObject({net:"78.5",vat:"10.38",gross:"88.88"});
+ expect(await prepareBooking("office","14",mixed)).toBe("saved");
+ expect((await bookingEvidenceView("office","14"))?.ready).toBe(true);
+ expect(await saveTaxReview("office","14",{...input,expected:2})).toBe("saved");
+ expect((await bookingEvidenceView("office","14"))?.ready).toBe(false);
+ const confirmation={...evidence,gross:"88.88",outcome:"confirmed" as const,ref:"B-MIXED"};
+ expect(await recordBookingEvidence("office","14",confirmation)).toBe("conflict");
+ expect(await prepareBooking("office","14",{...mixed,expected:1})).toBe("saved");
+ expect(await recordBookingEvidence("office","14",{...confirmation,preflight:2})).toBe("saved");
+ expect((await taxReviewView("office","14"))?.revisions.map(r=>r.version)).toEqual([3,2,1]);
+ vi.stubEnv("MRMS_BOOKING_REQUIRE_TAX_REVIEW","0");
 });

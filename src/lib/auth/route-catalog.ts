@@ -121,6 +121,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/invoices/[id]/order-workbook": { module: "invoice", methods: { POST: "create", GET: "view" } },
   "/api/invoices/[id]/order-evidence": { module: "invoice", methods: { POST: "create" } },
   "/api/invoices/[id]/receiving-issues": { module: "invoice", methods: { POST: "create", GET: "export" } },
+  "/api/invoices/[id]/tax-review": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/review": { module: "invoice", methods: { POST: "approve" } },
   "/api/delivery-imports/[id]/invoice-scan/[row]": { module: "invoice", methods: { POST: "create", GET: "export" } },
   "/api/bookkeeping/payment-book": { module: "invoice", methods: { POST: "create" } },
@@ -191,6 +192,7 @@ const detailPages: Record<string, string> = {
   "/invoices/[id]/receiving-issues": "invoice",
   "/invoices/[id]/order-check": "invoice",
   "/invoices/[id]/claim-followups": "invoice",
+  "/invoices/[id]/tax-review": "invoice",
   "/invoices/[id]/settlement": "invoice",
   "/invoices/[id]/allocations": "invoice",
 };

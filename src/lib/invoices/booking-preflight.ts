@@ -1,6 +1,7 @@
 import "server-only";
 import {createHash} from "node:crypto";
 import {sql} from "drizzle-orm";
+import {matchedTaxReview,taxReviewRequired,taxReviewEnabled} from "./invoice-tax-review";
 import Decimal from "decimal.js";
 import {getDb,type Database} from "@/db/client";
 const D=Decimal.clone({precision:60,rounding:Decimal.ROUND_HALF_UP});
@@ -8,7 +9,7 @@ type Executor=Pick<Database,"execute">;
 export type BookingSnapshot={review_version:number;allocation_version:number|null;line_net:string;gross:string|null;
  lines:number;receipt_rows:number;unmatched:number;bad_receipts:number;different_lines:number;pending_claims:number;
  review_ok:boolean;unresolved_counts:number;claim_state:unknown;receipt_state:[string,number,number|null,string,string,string|null,boolean,string,string][];count_state:unknown};
-export type Preflight={version:number;review_version:number;allocation_version:number|null;source_sha:string;invoice_line_net:string;net:string;vat:string;gross:string;adjustment:string;pending_claims:number;claim_policy:string;note:string;actor:string;at:string};
+export type Preflight={version:number;tax_review_version:number|null;review_version:number;allocation_version:number|null;source_sha:string;invoice_line_net:string;net:string;vat:string;gross:string;adjustment:string;pending_claims:number;claim_policy:string;note:string;actor:string;at:string};
 export const allowPendingClaims=()=>process.env.MRMS_BOOKING_ALLOW_PENDING_CLAIMS==="1";
 export function bookingSnapshotHash(s:BookingSnapshot){return createHash("sha256").update(JSON.stringify(s)).digest("hex");}
 export function bookingBlockers(s:BookingSnapshot){
@@ -95,7 +96,7 @@ export async function bookingSnapshot(db:Executor,digest:string,id:string):Promi
 }
 export async function preflightHistory(db:Executor,id:string):Promise<Preflight[]>{
  return db.execute<Preflight>(sql`
- SELECT p.version,p.review_version,p.allocation_version,p.source_sha,p.invoice_line_net::text,
+ SELECT p.version,p.tax_review_version,p.review_version,p.allocation_version,p.source_sha,p.invoice_line_net::text,
  p.net_amount::text AS net,p.vat_amount::text AS vat,p.gross_amount::text AS gross,p.header_adjustment::text AS adjustment,
  p.pending_claims,p.claim_policy,p.note,u.display_name AS actor,p.recorded_at::text AS at
  FROM mrms_invoice.booking_preflights p JOIN mrms_identity.users u ON u.id=p.actor WHERE p.invoice_id=${id} ORDER BY p.version DESC`);
@@ -129,8 +130,10 @@ export async function prepareBooking(digest:string,id:string,input:{expected:num
   if(!s||s.review_version!==input.review||(prior?.version??0)!==input.expected||bookingBlockers(s).length)return "blocked";
   if(!new D(input.net).plus(input.vat).eq(input.gross)||!new D(s.line_net).plus(input.adjustment).eq(input.net)||
    (s.gross!==null&&!new D(s.gross).eq(input.gross))||(s.pending_claims>0&&input.claimPolicy!=="approved_pending"))return "invalid";
-  await tx.execute(sql`INSERT INTO mrms_invoice.booking_preflights(invoice_id,version,review_version,allocation_version,source_sha,invoice_line_net,net_amount,vat_amount,gross_amount,header_adjustment,pending_claims,claim_policy,note,actor)
-  VALUES(${id},${input.expected+1},${s.review_version},${s.allocation_version},${bookingSnapshotHash(s)},${s.line_net},${input.net},${input.vat},${input.gross},${input.adjustment},${s.pending_claims},${input.claimPolicy},${input.note},${actor.actor})`);
+  const taxVersion=taxReviewRequired()||taxReviewEnabled()?await matchedTaxReview(tx,digest,id,input):null;
+  if(taxReviewRequired()&&taxVersion===null)return "blocked";
+  await tx.execute(sql`INSERT INTO mrms_invoice.booking_preflights(invoice_id,version,tax_review_version,review_version,allocation_version,source_sha,invoice_line_net,net_amount,vat_amount,gross_amount,header_adjustment,pending_claims,claim_policy,note,actor)
+  VALUES(${id},${input.expected+1},${taxVersion},${s.review_version},${s.allocation_version},${bookingSnapshotHash(s)},${s.line_net},${input.net},${input.vat},${input.gross},${input.adjustment},${s.pending_claims},${input.claimPolicy},${input.note},${actor.actor})`);
   return "saved";
  });
 }

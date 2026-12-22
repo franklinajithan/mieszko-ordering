@@ -40,9 +40,9 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 | PR-01 | P | Exact item comparisons, invoice, receipt, actual counts, claims and allocation grids; all fields in a single product record with order/catalogue/pack/VAT incomplete. |
 | PR-02 | P | Exact code and supplier-scoped barcode candidates, ambiguous suggestions; authoritative aliases, variant and approved match workflow incomplete. |
 | PR-03 | P | Decimal weight and explicitly attested unit/pack previews, no blind conversion; persisted general case/weight/return conversion through allocation and booking incomplete. |
-| FI-01 | P | Decimal mixed VAT preview, manually verified gross/net/VAT/header adjustment and settlement comparison; persistent rate breakdown and multi-rate charge/discount allocation, full Payment Book check incomplete. |
+| FI-01 | P | Decimal mixed VAT preview, manually verified gross/net/VAT/header adjustment and settlement comparison; Persistent rate breakdown and multi-rate charge/discount allocation with opt-in strict booking gate now implemented; source document extraction and full Payment Book check incomplete. |
 | FI-02 | P | Signed line differences and split preview with positive/negative counts; original/explained/corrected cross-source financial gap and dashboard incomplete. |
-| FI-03 | P | Synthetic quantity/cost effect and split allocated net calculations; unmatched line and discount/charge/VAT/rounding end-to-end acceptance incomplete. |
+| FI-03 | P | Synthetic quantity/cost effect and split allocated net calculations; versioned mixed-rate adjustment and rounding review implemented; all-source unmatched line and live invoice acceptance incomplete. |
 | FI-04 | P | Physical count vs scan separated; damage/short-date/shortage draft, partial line credit and stale claim safeguards; full combined receipt allocation, replacement and overcharge workflows incomplete. |
 | FI-05 | P | Decimal quantities and values, explicit pack attestations; configurable supplier rounding/tolerances and above-100g policy incomplete. |
 | FI-06 | P | Price changes and prior agreed order evidence; catalogue margin/promotion flag, persistent separate overcharge and approved price change incomplete. |
@@ -62,8 +62,8 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 | CL-04 | P/B | Downloadable draft and reports, manual sent evidence; recipient/subject/attachment approval and supplier-facing PDF parity, verified send and unknown outcome recovery incomplete. |
 | CL-05 | P | Supplier reply, dispute, rejected/promised credit or replacement, follow-up date and append-only revisions; full cancellation/reopen and verified replacement/return closure incomplete. |
 | CL-06 | P | Exact claim-line partial credit, invoice credit cap, prevention of reuse, independent balances; authorised settlement, reversal and verified replacement closure incomplete. |
-| BK-01 | P | Explicit versioned preflight, current scope, exact stored split/receipt price and quantity, claims policy, duplicate prevention and financial blockers; fully integrated correction and exception authorisation missing. |
-| BK-02 | P | Booking review, net/VAT/gross/adjustment, claim count, source delivery links and history; source document-derived mixed-rate correction preview incomplete. |
+| BK-01 | P | Explicit versioned preflight, current scope, exact stored split/receipt price and quantity, claims policy, duplicate prevention and financial blockers; optional strict current tax-review gate implemented; fully integrated correction and exception authorisation missing. |
+| BK-02 | P | Booking review, net/VAT/gross/adjustment, claim count, source delivery links and history; persistent per-rate totals, residuals and adjustment review implemented; automatic source-document-derived values incomplete. |
 | BK-03 | D/B | Manual external observed outcome/reference, unknown recovery requiring checked absence and fresh approval; actual once-only destination submit/read-back not authorised or qualified. |
 | BK-04 | P/B | Independent settlement evidence and Payment Book working-copy versions; live approved Sheet compare-and-write with before/after verification not enabled. |
 | BK-05 | P | Current booked review closure/reopen without double booking, claims tracked independently; full multi-invoice delivery close and revised source/adjustment lifecycle incomplete. |
@@ -96,7 +96,7 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 | T11 | Partial | Prior £7 gap calculation; complete £7.50 claim and order follow-up together not proven. |
 | T12 | Fixture | Prior £5 of £7.50 claim credit leaves £2.50; cap and duplicate guard, new closeout preserves £2.50. |
 | T13 | Partial | File dedup and revision/preflight reopen; general corrected invoice document flow incomplete. |
-| T14 | Partial | Prior mixed VAT, discount and charge calculations; persistent multi-rate header and actual totals need acceptance. |
+| T14 | Partial | Persistent mixed-rate tax and multi-adjustment review with exact printed totals and stale approval booking rejection tested in isolated database; real invoice and payment book pilot pending. |
 | T15 | Fixture/manual | Prior unknown read-back, checked absence, reapproval and duplicate guard; new query shows unknown independent of payment. External connector timeout/read-back not tested. |
 | T16 | Partial | Some scoped XLSX/PDF exports; all requested tab/full supplier output not validated. |
 | T17 | Fixture | Synthetic scope tests for invoice and closeout; full live store-role and direct evidence URLs still require E2E. |
@@ -110,3 +110,6 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 3. Obtain explicitly approved, destination-specific booking/read-back, Sheet write and supplier email workflow access for outbound integrations. Preserve read-only defaults; never enable live mutation on speculative mappings.
 4. Restore trusted Git HTTPS certificate chain and complete checkout. Run full Next.js production build, entire unit and authenticated E2E suite, fix previously recorded baseline regression failures. Current tests use synthetic SQL fixtures and focused source, not the full app.
 5. Test isolated staging database migrations/grants/restore, service identity, TLS, real store role scope and the 19 pilot cases. Only then deploy the approved release. No live business record was changed in this pass.
+
+## Subsequent 22 December pass: financial review and booking gate
+- Versioned original invoice arithmetic review with per-line VAT, multiple separately rated header charges and discounts, printed totals, explicit rounding basis, residuals and history. Strict booking gate is opt-in and references the exact currently matching revision. See MRMS_INVOICE_TAX_REVIEW_2026-12-22.md; not a production acceptance.

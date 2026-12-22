@@ -7,6 +7,7 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { invoiceComparison, invoiceEvidenceOptions, invoiceHeader, invoiceReviews, invoicesEnabled } from "@/lib/invoices/register";
 
+import {taxReviewEnabled} from "@/lib/invoices/invoice-tax-review";
 import {bookingEvidenceView,bookingEvidenceEnabled} from "@/lib/invoices/booking-evidence";
 import {allocationsEnabled} from "@/lib/invoices/allocation-register";
 import { orderEvidenceEnabled } from "@/lib/invoices/order-evidence";
@@ -49,6 +50,7 @@ export default async function InvoiceDetail({ params, searchParams }: {
       <Link href="/invoices" className="text-sm font-medium text-emerald-800 underline">Supplier invoices</Link>
       <h1 className="mt-2 text-2xl font-semibold">Invoice {invoice.invoice_ref}</h1>
       <Link className="mt-2 block underline" href={`/invoices/${id}/settlement`}>Payment and credit review</Link>
+      {taxReviewEnabled()&&<Link className="mt-2 block underline" href={`/invoices/${id}/tax-review`}>VAT and header adjustment review</Link>}
       {allocationsEnabled() && <Link className="mt-2 block underline" href={`/invoices/${id}/allocations`}>Delivery line allocations</Link>}
       <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · {invoice.day}</p>
       {receivingIssuesEnabled() && <Link className="mt-3 block underline" href={`/invoices/${id}/receiving-issues`}>Receiving issues and evidence</Link>}
@@ -118,7 +120,7 @@ export default async function InvoiceDetail({ params, searchParams }: {
         {booking.snapshot.receipt_state.length>0&&<details><summary>Linked delivery evidence</summary><ul className="list-disc pl-5">{[...new Map(booking.snapshot.receipt_state.map(r=>[r[0]+":"+r[7],r])).values()].map(r=><li key={r[0]+":"+r[7]}><Link className="underline" href={`/deliveries/${r[0]}`}>{r[7]} · {r[8]}</Link></li>)}</ul></details>}
         {booking.blockers.length>0&&<ul className="list-disc pl-5">{booking.blockers.map(reason=><li key={reason}>{reason}</li>)}</ul>}
         <p role="status">{previous?.outcome==="confirmed"?(booking.closed?"Review closed — verified external booking and current financial review.":"External booking recorded; review remains open until source and claims are current. Do not book again."):booking.recovery?"Uncertain outcome — verify the original attempt, never retry blindly.":booking.ready?"Approved for manual booking evidence":"Not approved for booking"}</p>
-        {booking.history.map(p=><p key={p.version}>Preflight v{p.version} · Net £{p.net} · VAT £{p.vat} · Gross £{p.gross} · Adjustment £{p.adjustment} · {p.actor} · {p.at} · {p.note}</p>)}
+        {booking.history.map(p=><p key={p.version}>Preflight v{p.version} · Tax review {p.tax_review_version??"manual"} · Net £{p.net} · VAT £{p.vat} · Gross £{p.gross} · Adjustment £{p.adjustment} · {p.actor} · {p.at} · {p.note}</p>)}
         {booking.events.map(e=><p key={e.version} className="text-sm">v{e.version} · Preflight {e.preflight_version??"legacy"} · {e.outcome} · {e.external_ref??"No reference"} · £{e.gross} · {e.actor} · {e.at} · {e.note}</p>)}
         {booking.can_approve&&!booking.recovery&&!booking.closed&&booking.blockers.length===0&&<form method="post" encType="multipart/form-data" action={`/api/invoices/${id}/booking-evidence`} className="grid max-w-xl gap-2 rounded border p-3">
           <h3 className="font-medium">{previous?.outcome==="confirmed"?"Approve post-booking review (no external write)":"Approve booking preflight"}</h3>

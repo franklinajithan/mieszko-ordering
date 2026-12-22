@@ -48,6 +48,7 @@ migrations+=(2026-12-22-mrms-claim-credit-allocations.sql)
 migrations+=(2026-12-22-mrms-claim-followups.sql)
 migrations+=(2026-12-22-mrms-booking-preflight.sql)
 migrations+=(2026-12-22-mrms-catalogue-followups.sql)
+migrations+=(2026-12-22-mrms-invoice-tax-review.sql)
 # Never silently omit a new bookkeeping migration from an approved release.
 known=$(printf '%s\n' "${migrations[@]}" | sort)
 seen=$(git -C "$checkout" ls-tree --name-only "$release" migrations/manual/ |
