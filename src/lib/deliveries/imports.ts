@@ -38,7 +38,7 @@ export async function deliveryHistory(digest: string, before: string | null) {
     ORDER BY name
   `);
   const imports = await getDb().execute<{
-    id: string; name: string; store: string; count: number; local_time: string; can_export: boolean;
+    id: string; name: string; store: string; count: number; local_time: string; can_export: boolean; status_summary:string|null; status_missing:number;
   }>(sql`
     WITH visible_stores AS MATERIALIZED (
       SELECT id, name, mrms_identity.store_session_allows(${digest}, 'delivery', 'export', id) AS can_export
@@ -46,12 +46,16 @@ export async function deliveryHistory(digest: string, before: string | null) {
     )
     SELECT i.id, i.original_name AS name, s.name AS store, i.row_count AS count,
       to_char(i.created_at AT TIME ZONE 'Europe/London', 'YYYY-MM-DD HH24:MI') AS local_time,
-      s.can_export
+      s.can_export, status.status_summary, status.status_missing
     FROM visible_stores s CROSS JOIN LATERAL (
       SELECT id, original_name, row_count, created_at FROM mrms_delivery.imports
       WHERE store_id = s.id ${before ? sql`AND id < ${before}` : sql``}
       ORDER BY id DESC LIMIT 31
-    ) i
+    ) i CROSS JOIN LATERAL (
+      SELECT string_agg(DISTINCT NULLIF(btrim(o.normalised_values->>'status'),''),', ' ORDER BY NULLIF(btrim(o.normalised_values->>'status'),'')) AS status_summary,
+        count(*) FILTER(WHERE NULLIF(btrim(o.normalised_values->>'status'),'') IS NULL)::int AS status_missing
+      FROM mrms_delivery.observations o WHERE o.import_id=i.id
+    ) status
     ORDER BY i.id DESC LIMIT 31
   `);
   return { stores, imports };
@@ -67,16 +71,16 @@ export async function originalDeliveryFile(digest: string, id: string) {
 
 type Observation = {
   row: number; delivery: string; day: string; supplier: string; quantity: string;
-  code: string | null; barcode: string | null; product: string | null;
+  code: string | null; barcode: string | null; product: string | null; status:string|null;
 };
 
 export async function deliveryImportDetails(digest: string, id: string, after: number) {
   const [detail] = await getDb().execute<{
-    name: string; store: string; count: number; can_export: boolean; can_view_invoices: boolean; rows: Observation[];
+    name: string; store: string; count: number; can_export: boolean; can_view_invoices: boolean; rows: Observation[]; status_summary:string|null; status_missing:number;
   }>(sql`
     SELECT i.original_name AS name, s.name AS store, i.row_count AS count,
       mrms_identity.store_session_allows(${digest}, 'delivery', 'export', i.store_id) AS can_export,
-      mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id) AS can_view_invoices, page.rows
+      mrms_identity.store_session_allows(${digest}, 'invoice', 'view', i.store_id) AS can_view_invoices, page.rows, status.status_summary,status.status_missing
     FROM mrms_delivery.imports i JOIN public.stores s ON s.id = i.store_id
     CROSS JOIN LATERAL (
       SELECT COALESCE(jsonb_agg(to_jsonb(row_data) ORDER BY row_data.row), '[]'::jsonb) AS rows
@@ -84,11 +88,15 @@ export async function deliveryImportDetails(digest: string, id: string, after: n
         SELECT source_row AS row, delivery_ref AS delivery, to_char(business_date, 'YYYY-MM-DD') AS day,
           supplier_ref AS supplier, delivered_quantity::text AS quantity,
           normalised_values->>'itemCode' AS code, normalised_values->>'barcode' AS barcode,
-          normalised_values->>'productName' AS product
+          normalised_values->>'productName' AS product,NULLIF(btrim(normalised_values->>'status'),'') AS status
         FROM mrms_delivery.observations WHERE import_id = i.id AND source_row > ${after}
         ORDER BY source_row LIMIT 31
       ) row_data
-    ) page
+    ) page CROSS JOIN LATERAL (
+      SELECT string_agg(DISTINCT NULLIF(btrim(o.normalised_values->>'status'),''),', ' ORDER BY NULLIF(btrim(o.normalised_values->>'status'),'')) AS status_summary,
+        count(*) FILTER(WHERE NULLIF(btrim(o.normalised_values->>'status'),'') IS NULL)::int AS status_missing
+      FROM mrms_delivery.observations o WHERE o.import_id=i.id
+    ) status
     WHERE i.id = ${id} AND mrms_identity.store_session_allows(${digest}, 'delivery', 'view', i.store_id)
   `);
   return detail;

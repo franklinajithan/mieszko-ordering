@@ -50,9 +50,9 @@ test("enforces pages, APIs, expiry, navigation, CSRF and automation isolation", 
   await page.goto("/login");
   await expect(page).toHaveURL(/\/account$/);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.getByRole("button", { name: "Delivery Management" })).toBeVisible();
-  await expect(nav.getByRole("button", { name: "Sales Management" })).toHaveCount(0);
-  await expect(nav.getByRole("button", { name: "System Administration" })).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "Deliveries" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "Dashboard & Sales" })).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "Administration" })).toHaveCount(0);
   await expect(page.locator("dd").getByText("Hounslow", { exact: true })).toBeVisible();
 });
 

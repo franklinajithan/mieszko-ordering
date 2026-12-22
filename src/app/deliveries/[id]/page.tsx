@@ -22,11 +22,16 @@ import {orderEvidenceEnabled} from "@/lib/invoices/order-evidence";
 
 const tabs=[{key:"overview",label:"Invoice Overview"},{key:"documents",label:"Invoice Documents"},{key:"discrepancies",label:"Discrepancies"},
   {key:"missing",label:"Missing Products"},{key:"new-products",label:"New Products"},{key:"prices",label:"Price Changes"},{key:"supplier-corrections",label:"Supplier Corrections"},{key:"description-corrections",label:"Description Corrections"},{key:"evidence",label:"Shop Evidence"},{key:"claims",label:"Claims"},{key:"credits",label:"Credit Notes"},{key:"booking",label:"Booking"},{key:"history",label:"Invoice History"}] as const;
+const tabGroups=[
+  {label:"Review",keys:["overview","documents","discrepancies","missing","prices"]},
+  {label:"Catalogue",keys:["new-products","supplier-corrections","description-corrections"]},
+  {label:"Evidence & settlement",keys:["evidence","claims","credits","booking","history"]},
+] as const;
 const cursor=(value:string|undefined)=>typeof value==="string"&&/^\d{1,5}$/.test(value)?Number(value):0;
 const cell=(text:string|number|null|undefined,href?:string)=>({text:text==null?"":String(text),...(href?{href}:{})});
 const receiptColumns=[{key:"row",label:"Source row",kind:"number" as const},{key:"delivery",label:"Delivery"},
   {key:"day",label:"Business date",kind:"date" as const},{key:"supplier",label:"Supplier"},{key:"product",label:"Product"},
-  {key:"code",label:"ItemCode"},{key:"barcode",label:"Barcode"},{key:"qty",label:"Reported receipt",kind:"number" as const}];
+  {key:"code",label:"ItemCode"},{key:"barcode",label:"Barcode"},{key:"qty",label:"Reported receipt",kind:"number" as const},{key:"sourceStatus",label:"Reported source status"}];
 
 export default async function DeliveryImportPage({params,searchParams}:{
   params:Promise<{id:string}>;searchParams:Promise<{tab?:string;after?:string;docAfter?:string;invoice?:string;itemAfter?:string;basis?:string}>;
@@ -79,11 +84,17 @@ export default async function DeliveryImportPage({params,searchParams}:{
       <Link href="/deliveries" className="text-sm font-medium text-emerald-800 underline">Delivery imports</Link>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Delivery workspace</h1>
       <p className="mt-1 break-all text-slate-600">{detail.store} · {detail.name}</p>
-      {detail.can_export&&<a href={`/api/delivery-imports/${id}`} className="mt-2 inline-block text-sm font-medium text-emerald-800 underline">Download original workbook</a>}
+      <div className="mt-3 flex flex-wrap items-center gap-3"><p className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 ring-1 ring-amber-200">{detail.status_summary?"Reported MSP status: "+detail.status_summary+(detail.status_missing?" · Some not supplied":""):"MSP delivery status not supplied"}</p>
+      {detail.can_export&&<a href={`/api/delivery-imports/${id}`} className="inline-block text-sm font-medium text-emerald-800 underline">Download original workbook</a>}</div>
     </header>
-    <nav aria-label="Delivery workspace sections" className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-      {tabs.filter(t=>t.key!=="history"||invoiceAccess).map(t=><Link key={t.key} href={"?tab="+t.key+(selected&&(t.key==="history"||t.key==="discrepancies"||t.key==="missing"||t.key==="prices"||t.key==="credits"||t.key==="booking"||t.key==="evidence")?"&invoice="+selected.id:"")} aria-current={tab===t.key?"page":undefined}
-        className={"rounded-md px-3 py-2 text-sm font-medium "+(tab===t.key?"bg-emerald-800 text-white":"bg-white text-slate-800 hover:bg-slate-100")}>{t.label}</Link>)}
+    <nav aria-label="Delivery workspace sections" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm xl:grid-cols-3">
+      {tabGroups.map(group=><section key={group.label} aria-label={group.label} className="min-w-0 space-y-2 rounded-lg bg-slate-50 p-2.5">
+        <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-600">{group.label}</h2>
+        <div className="flex flex-wrap gap-1.5">
+          {tabs.filter(t=>(group.keys as readonly string[]).includes(t.key)&&(t.key!=="history"||invoiceAccess)).map(t=><Link key={t.key} href={"?tab="+t.key+(selected&&(t.key==="history"||t.key==="discrepancies"||t.key==="missing"||t.key==="prices"||t.key==="credits"||t.key==="booking"||t.key==="evidence")?"&invoice="+selected.id:"")} aria-current={tab===t.key?"page":undefined}
+            className={"rounded-md px-3 py-2 text-sm font-medium ring-1 ring-inset "+(tab===t.key?"bg-emerald-800 text-white ring-emerald-800":"bg-white text-slate-800 ring-slate-200 hover:bg-slate-100")}>{t.label}</Link>)}
+        </div>
+      </section>)}
     </nav>
     <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
       {[["Source rows",detail.count],["Receipt groups",summary?.groups??0],["Rows without ItemCode",summary?.missing_item_codes??0],
@@ -115,7 +126,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
       <WorkbookGrid title="Imported receipt rows" scopeLabel="Current page only" canExport={detail.can_export}
         columns={attachmentAccess?[...receiptColumns,{key:"documents",label:"Documents"}]:receiptColumns}
         rows={receiptRows.map(r=>({id:String(r.row),cells:{row:cell(r.row),delivery:cell(r.delivery),day:cell(r.day),supplier:cell(r.supplier),
-          product:cell(r.product),code:cell(r.code),barcode:cell(r.barcode),qty:cell(r.quantity),
+          product:cell(r.product),code:cell(r.code),barcode:cell(r.barcode),qty:cell(r.quantity),sourceStatus:cell(r.status??"Not supplied"),
           ...(attachmentAccess?{documents:cell("Documents",`/deliveries/${id}/invoice-scan/${r.row}`)}:{})}}))}/>
       {detail.rows.length>receiptRows.length&&<Link className="underline" href={"?tab=overview&after="+receiptRows.at(-1)!.row}>More receipt rows</Link>}
       {rowCursor>0&&<Link className="ml-4 underline" href="?tab=overview">First page</Link>}

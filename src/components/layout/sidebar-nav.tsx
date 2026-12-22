@@ -122,9 +122,9 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
       <li key={item.href} className="flex items-center gap-1">
         <Link href={item.href} aria-current={selected ? "page" : undefined} onClick={navigate}
           aria-label={compact ? item.label : undefined} title={compact ? item.label : undefined}
-          className={cn("min-w-0 flex-1 rounded-md px-2 py-2 text-sm", compact && "flex justify-center",
+          className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-sm", compact && "justify-center",
             selected ? "bg-sidebar-accent text-white" : "text-sidebar-foreground/80 hover:bg-sidebar-hover hover:text-white")}>
-          {compact ? <Icon aria-hidden="true" className="size-4" /> : item.label}
+          <Icon aria-hidden="true" className="size-4 shrink-0 opacity-90" />{!compact&&<span className="leading-snug">{item.label}</span>}
         </Link>
         {!compact && (
           <button type="button" aria-label={`Favourite ${item.label}`} aria-pressed={favourite}
@@ -148,7 +148,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
       {!compact && (
         <input type="search" aria-label="Search navigation" placeholder="Search menu…" value={query}
           onChange={event => setQuery(event.target.value)}
-          className="mb-2 w-full rounded-lg border border-sidebar-border bg-sidebar px-3 py-2 text-sm text-white placeholder:text-sidebar-muted" />
+          className="mb-3 w-full rounded-lg border border-sidebar-border bg-sidebar px-3 py-2 text-sm text-white placeholder:text-sidebar-muted" />
       )}
       {!compact && !search && shortcuts.map(({ label, paths }) => {
         const items = paths.flatMap(path => allItems.get(path) ?? []);
@@ -175,7 +175,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
             <button type="button" aria-label={compact ? group.title : undefined} title={compact ? group.title : undefined}
               aria-expanded={expanded} aria-controls={panel}
               onClick={() => { setQuery(""); setSelection({ pathname, group: expanded ? null : group.title }); }}
-              className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm font-medium hover:bg-sidebar-hover",
+              className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-left text-sm font-semibold hover:bg-sidebar-hover",
                 compact && "justify-center",
                 activeGroup === group.title ? "bg-sidebar-hover text-white" : "text-sidebar-foreground/80")}>
               <Icon aria-hidden="true" className="size-4 shrink-0" />

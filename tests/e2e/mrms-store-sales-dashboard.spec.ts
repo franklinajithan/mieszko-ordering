@@ -32,14 +32,14 @@ test("office sales dashboard separates store periods from automation",async({pag
   const row=(store:string)=>grid.getByRole("row").filter({has:page.getByRole("gridcell",{name:store,exact:true})});
   await expect(row("Hayes").getByRole("gridcell").nth(3)).toHaveText("1008");
   await expect(row("Hayes").getByRole("gridcell",{name:"20.0",exact:true})).toBeVisible();
-  await expect(row("Perivale").getByRole("gridcell",{name:"0",exact:true})).toBeVisible();
+  await expect(row("Perivale").getByRole("gridcell").nth(1)).toHaveText("0");
   await expect(row("Perivale").getByRole("gridcell",{name:"1/7 verified",exact:true}).first()).toBeVisible();
   await expect(row("Watford").getByRole("gridcell",{name:"Not verified",exact:true})).toBeVisible();
   await expect(page.getByRole("region",{name:"Live data import monitoring"})).toHaveCount(0);
   const nav=page.getByRole("navigation",{name:"Main navigation"});
   const groups=nav.locator('button[aria-controls]');
-  expect((await groups.allTextContents()).slice(0,4)).toEqual(["Dashboard","Bookkeeping","Delivery Management","Order Management"]);
-  await page.getByRole("button",{name:"Automation & Operations"}).click();
+  expect((await groups.allTextContents()).slice(0,4)).toEqual(["Dashboard & Sales","Bookkeeping","Deliveries","Orders & Stock"]);
+  await page.getByRole("button",{name:"Reports & Automation"}).click();
   await expect(nav.getByRole("link",{name:"Office Operations"})).toBeVisible();
   await page.screenshot({path:info.outputPath("MRMS-Store-Sales-Dashboard.png"),animations:"disabled",fullPage:true});
   await page.getByLabel("Store",{exact:true}).selectOption("4");

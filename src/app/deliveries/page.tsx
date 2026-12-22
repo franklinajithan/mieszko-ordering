@@ -1,4 +1,5 @@
 import Link from "next/link";
+import {DeliveryStatusPolicy} from "@/components/deliveries/delivery-status-policy";
 import {WorkbookGrid} from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -24,16 +25,21 @@ export default async function DeliveryImportsPage({ searchParams }: {
   const rows = imports.slice(0, 30);
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8">
+    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
-      <h1 className="mt-2 text-2xl font-semibold">Delivery workbook imports</h1>
+      <header className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h1 className="text-2xl font-semibold tracking-tight">Delivery workbook imports</h1>
+        <p className="mt-1 text-sm text-slate-600">Review source workbooks, verify delivery evidence and trace historical imports by store.</p>
+      </header>
+      <DeliveryStatusPolicy/>
       {error && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">{error.slice(0, 300)}</p>}
       {result === "saved" && <p role="status" className="mt-3">Workbook imported.</p>}
       {result === "duplicate" && <p role="status" className="mt-3">This workbook was already imported for the selected store.</p>}
       {counts && <p role="status" className="mt-3">{counts[1]} imported · {counts[2]} already imported · {counts[3]} failed</p>}
       {stores.length > 0 && <form action="/api/delivery-imports" method="post" encType="multipart/form-data"
-        className="my-5 grid max-w-xl gap-4 rounded-lg border border-slate-300 p-4">
+        className="grid max-w-3xl gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div>
+          <h2 className="mb-2 font-semibold">Import source workbook</h2>
           <label htmlFor="delivery-store" className="font-medium">Store</label>
           <select id="delivery-store" name="store" required className="mt-1 block w-full rounded border p-2">
             <option value="">Select a store</option>
@@ -51,15 +57,15 @@ export default async function DeliveryImportsPage({ searchParams }: {
           Enter JSON with <code>worksheet</code>, <code>headerRow</code>, and <code>columns</code>.
           Map <code>deliveryId</code>, <code>deliveryDate</code>, <code>store</code>, <code>supplierId</code>,
           and <code>deliveredQuantity</code> to your workbook’s exact headings.
-          Choose up to four files with the same mapping and store.
+          Map optional <code>status</code> to the exact MSP status column when present. Choose up to four files with the same mapping and store.
         </p>
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import workbook</button>
       </form>}
       <WorkbookGrid title="Delivery import history" scopeLabel="Current history page"
         columns={[{key:"book",label:"Workbook"},{key:"store",label:"Store"},{key:"rows",label:"Rows",kind:"number"},
-          {key:"date",label:"Imported (London)"},{key:"original",label:"Original"}]}
+          {key:"date",label:"Imported (London)"},{key:"status",label:"Source status"},{key:"original",label:"Original"}]}
         rows={rows.map(row=>({id:row.id,cells:{book:{text:row.name,href:`/deliveries/${row.id}`},store:{text:row.store},
-          rows:{text:String(row.count)},date:{text:row.local_time},
+          rows:{text:String(row.count)},date:{text:row.local_time},status:{text:row.status_summary?row.status_summary+(row.status_missing?" · Some not supplied":""):"Not supplied"},
           original:row.can_export?{text:"Download "+row.name,href:`/api/delivery-imports/${row.id}`}:{text:"Unavailable"}}}))}/>
       {imports.length > rows.length && <Link className="mt-4 inline-block underline"
         href={`/deliveries?before=${rows.at(-1)!.id}`}>Older imports</Link>}

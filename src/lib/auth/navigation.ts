@@ -2,6 +2,8 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
 import { navGroups } from "@/components/layout/navigation";
+import { claimFollowupsEnabled } from "@/lib/invoices/claim-followups";
+import { catalogueFollowupsEnabled } from "@/lib/deliveries/catalogue-followups";
 import { deliveryImportsEnabled, deliveryNavigation } from "@/lib/deliveries/imports";
 import { bookkeepingQueueEnabled, bookkeepingStores } from "@/lib/invoices/bookkeeping-queue";
 import { paymentBookImportsEnabled } from "@/lib/invoices/payment-book-import";
@@ -30,13 +32,15 @@ export async function navigationProfile(token: string): Promise<NavigationProfil
   const invoice = invoicesEnabled() && await canViewInvoices(digest);
   const bookkeeping = invoice && bookkeepingQueueEnabled() && (await bookkeepingStores(digest)).length > 0;
   const links = account.can_manage_users ? navGroups.flatMap(group => group.items.map(item => item.href))
-    .filter(href => !["/setup", "/deliveries", "/purchase-history", "/delivery-quality", "/invoices", "/bookkeeping", "/bookkeeping/payment-book"].includes(href)) : [];
+    .filter(href => !["/setup", "/deliveries", "/purchase-history", "/delivery-quality", "/invoices", "/bookkeeping", "/bookkeeping/payment-book", "/bookkeeping/closeout", "/bookkeeping/catalogue", "/bookkeeping/claims"].includes(href)) : [];
   if (access?.delivery) links.push("/deliveries");
   if (access?.purchase) links.push("/purchase-history");
   if (access?.quality) links.push("/delivery-quality");
   if (invoice) links.push("/invoices");
   if (bookkeeping) {
-    links.push("/bookkeeping");
+    links.push("/bookkeeping", "/bookkeeping/closeout");
+    if (catalogueFollowupsEnabled()) links.push("/bookkeeping/catalogue");
+    if (claimFollowupsEnabled()) links.push("/bookkeeping/claims");
     if (paymentBookImportsEnabled()) links.push("/bookkeeping/payment-book");
   }
   if (account.can_manage_users) links.push("/account/users", "/account/roles", "/account/audit", "/account/security");

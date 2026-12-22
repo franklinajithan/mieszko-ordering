@@ -31,9 +31,13 @@ export type NavGroup = {
 const item = (href: string, label: string, icon: LucideIcon): NavItem => ({ href, label, icon });
 export const navGroups: NavGroup[] = [
   {
-    title: "Dashboard",
+    title: "Dashboard & Sales",
     items: [
       item("/", "Management Dashboard", Home),
+      item("/daily-sales", "Daily Sales", TrendingUp),
+      item("/sales-report", "Daily Sales Report Archive", FileSpreadsheet),
+      item("/promo-sales", "Promotion Sales", BadgePercent),
+      item("/rtc", "RTC Sales", ArrowLeftRight),
     ],
   },
   {
@@ -42,10 +46,13 @@ export const navGroups: NavGroup[] = [
       item("/bookkeeping", "Bookkeeping inbox", BookOpen),
       item("/invoices", "Supplier invoices", FileSpreadsheet),
       item("/bookkeeping/payment-book", "Payment Book import", FileSpreadsheet),
+      item("/bookkeeping/closeout", "Invoice closeout", FileSpreadsheet),
+      item("/bookkeeping/claims", "Supplier claim follow-ups", AlertTriangle),
+      item("/bookkeeping/catalogue", "Catalogue & HO work queue", Package),
     ],
   },
   {
-    title: "Delivery Management",
+    title: "Deliveries",
     items: [
       item("/deliveries", "Delivery imports", Truck),
       item("/purchase-history", "Purchase history", FileSpreadsheet),
@@ -53,16 +60,17 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: "Order Management",
+    title: "Orders & Stock",
     items: [
       item("/order-sheet", "Order Sheet", FileSpreadsheet),
       item("/orders", "Order History", FileSpreadsheet),
       item("/adm-order", "ADM Ordering", FileSpreadsheet),
       item("/adm-order/history", "ADM Order History", FileSpreadsheet),
+      item("/book-stock", "Book Stock", BookOpen),
     ],
   },
   {
-    title: "Promotion Management",
+    title: "Promotions",
     items: [
       item("/promotion-dashboard", "Promotion Dashboard", LayoutDashboard),
       item("/promotion-posters", "Promotion Posters", BadgePercent),
@@ -75,69 +83,34 @@ export const navGroups: NavGroup[] = [
     ],
   },
   {
-    title: "Sales Management",
+    title: "Products & Suppliers",
     items: [
-      item("/daily-sales", "Daily Sales", TrendingUp),
-      item("/sales-report", "Daily Sales Report Archive", FileSpreadsheet),
-      item("/promo-sales", "Promotion Sales", BadgePercent),
-      item("/rtc", "RTC Sales", ArrowLeftRight),
+      item("/products", "Products", Package),
+      item("/brands", "Brands", Tags),
+      item("/product-image-library", "Product Image Library", Package),
+      item("/departments", "Departments", Layers),
+      item("/supplier-prices", "Supplier Prices", Truck),
+      item("/supplier-codes", "Supplier Codes", Tags),
+      item("/data-quality", "Data Quality Dashboard", Layers),
+      item("/unmatched-products", "Unmatched Products", AlertTriangle),
     ],
   },
   {
-    title: "Wastage Management",
+    title: "Reports & Automation",
     items: [
+      item("/operations", "Office Operations", LayoutDashboard),
+      item("/automation", "CRM Downloads", FileSpreadsheet),
+      item("/scheduled-activity", "Till Receive Activity", CalendarDays),
+      item("/downloads", "Download Queue", FileSpreadsheet),
+      item("/reports/downloader", "Office Report Downloader", FileSpreadsheet),
+      item("/reports/item-sales-enquiry", "Item Sales Enquiry Report 6", FileSpreadsheet),
       item("/wastage", "Daily Wastage", Trash2),
       item("/daily-wastage", "Daily Wastage Files", FileSpreadsheet),
       item("/weekly-wastage", "Weekly Wastage", Trash2),
     ],
   },
   {
-    title: "Stock Management",
-    items: [
-      item("/book-stock", "Book Stock", BookOpen),
-    ],
-  },
-  {
-    title: "Supplier Management",
-    items: [
-      item("/supplier-prices", "Supplier Prices", Truck),
-      item("/supplier-codes", "Supplier Codes", Tags),
-    ],
-  },
-  {
-    title: "Product Management",
-    items: [
-      item("/products", "Products", Package),
-      item("/brands", "Brands", Tags),
-      item("/product-image-library", "Product Image Library", Package),
-      item("/departments", "Departments", Layers),
-    ],
-  },
-  {
-    title: "Report Management",
-    items: [
-      item("/reports/item-sales-enquiry", "Item Sales Enquiry Report 6", FileSpreadsheet),
-      item("/reports/downloader", "Office Report Downloader", FileSpreadsheet),
-      item("/downloads", "Download Queue", FileSpreadsheet),
-    ],
-  },
-  {
-    title: "Data Quality Centre",
-    items: [
-      item("/data-quality", "Data Quality Dashboard", Layers),
-      item("/unmatched-products", "Unmatched Products", AlertTriangle),
-    ],
-  },
-  {
-    title: "Automation & Operations",
-    items: [
-      item("/operations", "Office Operations", LayoutDashboard),
-      item("/automation", "CRM Downloads", FileSpreadsheet),
-      item("/scheduled-activity", "Till Receive Activity", CalendarDays),
-    ],
-  },
-  {
-    title: "System Administration",
+    title: "Administration",
     items: [
       item("/stores", "Stores & Suppliers", Store),
       item("/setup", "Setup", Layers),

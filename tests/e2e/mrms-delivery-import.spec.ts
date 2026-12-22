@@ -60,6 +60,10 @@ test("persists authorised deliveries once and protects other stores and original
   const bytes = await workbook("Hounslow");
   await page.context().addCookies([{ name: "mrms-local-session", value: importer, url: origin }]);
   await page.goto("/deliveries");
+  const policy=page.getByRole("region",{name:"Delivery status workflow"});
+  await expect(policy.getByText("Source status mapping pending")).toBeVisible();
+  for (const status of ["Open","Closed","Suspended","Deleted"]) await expect(policy.getByText(status,{exact:true})).toBeVisible();
+  await page.screenshot({path:test.info().outputPath("delivery-status-workspace.png"),animations:"disabled"});
   await page.getByLabel("Store", { exact: true }).selectOption("1");
   await page.getByLabel("XLSX workbook").setInputFiles({
     name: "fixture.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: bytes,
@@ -79,6 +83,16 @@ test("persists authorised deliveries once and protects other stores and original
   });
 
   await page.getByRole("link", { name: "fixture.xlsx", exact: true }).click();
+  const sections=page.getByRole("navigation",{name:"Delivery workspace sections"});
+  await expect(sections.getByRole("link")).toHaveCount(13);
+  await expect(page.getByText("MSP delivery status not supplied")).toBeVisible();
+  await expect(sections.getByRole("link",{name:"Invoice Overview"})).toHaveAttribute("aria-current","page");
+  const navigation=page.getByRole("navigation",{name:"Main navigation"});
+  await navigation.getByRole("button",{name:"Bookkeeping",exact:true}).click();
+  await expect(navigation.getByRole("link",{name:"Invoice closeout",exact:true})).toBeVisible();
+  await expect(navigation.getByRole("link",{name:"Supplier claim follow-ups",exact:true})).toBeVisible();
+  await expect(navigation.getByRole("link",{name:"Catalogue & HO work queue",exact:true})).toBeVisible();
+  await page.screenshot({path:test.info().outputPath("delivery-grouped-tabs.png"),animations:"disabled"});
   await expect(page.getByRole("gridcell", { name: "0000000123" })).toBeVisible();
   const grid=page.getByRole("grid",{name:"Imported receipt rows"});
   const barcode=grid.locator("tbody").getByRole("gridcell",{name:"0000000123"});
@@ -392,4 +406,27 @@ test("Hayes and Watford pilot imports never share a document or duplicate a rece
     expect((await request.get(routes[i],{headers:{cookie:`mrms-local-session=${tokens[i]}`}})).status()).toBe(200);
     expect((await request.get(routes[1-i],{headers:{cookie:`mrms-local-session=${tokens[i]}`}})).status()).toBe(404);
   }
+});
+
+test("shows reported open and closed source status without inventing archive eligibility",async({page,request},info)=>{
+  const token=await fixtureSession("delivery.lifecycle.fixture",1,"office_manager");
+  const book=new ExcelJS.Workbook(), sheet=book.addWorksheet("Fixture");
+  sheet.addRow(["Delivery","Date","Shop","Supplier","Quantity","Barcode","ItemCode","Vendor code","Unit cost","Case size","Source status"]);
+  sheet.addRow(["LIFECYCLE-OPEN","2026-12-19","Hounslow","0004","1","000100000001","000321","00073","1.25","12","Open"]);
+  sheet.addRow(["LIFECYCLE-CLOSED","2026-12-19","Hounslow","0004","2","000100000001","000321","00073","1.25","12","Closed"]);
+  const raw=Buffer.from(await book.xlsx.writeBuffer());
+  const mapped=JSON.parse(mapping);mapped.columns.status="Source status";
+  const response=await request.post("/api/delivery-imports",{headers:{origin,cookie:"mrms-local-session="+token},maxRedirects:0,
+    multipart:{...multipart(raw,1),mapping:JSON.stringify(mapped),workbook:{name:"fixture-lifecycle.xlsx",mimeType:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",buffer:raw}}});
+  expect(response.headers().location).toContain("result=saved");
+  await page.context().addCookies([{name:"mrms-local-session",value:token,url:origin}]);
+  await page.goto("/deliveries");
+  const row=page.getByRole("row").filter({has:page.getByRole("link",{name:"fixture-lifecycle.xlsx",exact:true})});
+  await expect(row.getByRole("gridcell",{name:"Closed, Open"})).toBeVisible();
+  await row.getByRole("link",{name:"fixture-lifecycle.xlsx",exact:true}).click();
+  await expect(page.getByText("Reported MSP status: Closed, Open",{exact:true})).toBeVisible();
+  const grid=page.getByRole("grid",{name:"Imported receipt rows"});
+  await expect(grid.getByRole("gridcell",{name:"Closed",exact:true})).toBeVisible();
+  await expect(grid.getByRole("gridcell",{name:"Open",exact:true})).toBeVisible();
+  await page.screenshot({path:info.outputPath("delivery-status-mixed.png"),animations:"disabled"});
 });
