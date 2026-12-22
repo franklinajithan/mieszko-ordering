@@ -841,3 +841,32 @@ test("opposing reported net differences keep two exception lines despite zero ne
   expect(meta.get("Amount not comparable")).toBe("0");
 });
 
+
+test("catalogue proposal records HO result and requires a newer exact shop rescan",async({request})=>{
+ const office=await account("catalogue.hayes.fixture","office_manager",4),foreign=await account("catalogue.watford.fixture","office_manager",6);
+ const createImport=async(name:string)=>{
+  const [r]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+  VALUES(4,${office.id},${name},${createHash("sha256").update(name).digest("hex")},decode('504b','hex'),'{}',1) RETURNING id`;return r.id;
+ };
+ const source=await createImport("HO-source.xlsx");
+ await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+ VALUES(${source},2,'HO-TEST','2026-12-21','HO-SUP',3,'{"barcode":"0012345678910","supplierProductCode":"000HO","productName":"Test new product"}','{}')`;
+ const route="/api/delivery-imports/"+source+"/catalogue/2",page="/deliveries/"+source+"/catalogue/2";
+ const submit=(token:string,action:string,expected:number,extra:Record<string,string>={})=>request.post(route,{headers:headers(token),maxRedirects:0,multipart:{action,expected:String(expected),note:"Synthetic verified evidence",...extra}});
+ const proposal={classification:"genuinely_new",barcode:"0012345678910",description:"Test new product",supplierCode:"000HO",invoiceRef:"000HO-INV",pack:"1",unit:"each",invoiceQuantity:"3",invoiceLineNet:"6",unitCost:"2",vat:"0",department:"Grocery"};
+ expect((await submit(foreign.token,"draft",0,proposal)).status()).toBe(403);
+ expect((await submit(office.token,"draft",0,proposal)).status()).toBe(303);
+ expect((await submit(office.token,"approve",1)).status()).toBe(303);
+ expect((await submit(office.token,"ho_confirmed",2,{assignedCode:"000HO1",reference:"HO-TICKET"})).status()).toBe(303);
+ expect((await submit(office.token,"download_failed",3,{reference:"DL-FAIL"})).status()).toBe(303);
+ expect((await submit(office.token,"downloaded",4,{reference:"DL-OK"})).status()).toBe(303);
+ expect((await submit(office.token,"verify_rescan",5)).status()).toBe(409);
+ const rescan=await createImport("HO-rescan.xlsx");
+ await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+ VALUES(${rescan},2,'HO-TEST','2026-12-21','HO-SUP',3,'{"barcode":"0012345678910","supplierProductCode":"000HO","itemCode":"000HO1","productName":"Test new product"}','{}')`;
+ expect((await submit(office.token,"verify_rescan",5)).status()).toBe(303);
+ const html=await request.get(page,{headers:headers(office.token)});expect(html.status()).toBe(200);expect(await html.text()).toContain("rescan verified");
+ expect((await request.get(page,{headers:headers(foreign.token)})).status()).toBe(404);
+ const queue=await request.get("/bookkeeping/catalogue?view=all",{headers:headers(office.token)});expect(queue.status()).toBe(200);expect(await queue.text()).toContain("000HO1");
+ const [row]=await sql`SELECT normalised_values->>'itemCode' AS item FROM mrms_delivery.observations WHERE import_id=${source} AND source_row=2`;expect(row.item).toBeNull();
+});

@@ -15,6 +15,7 @@ import {bookingEvidenceEnabled,bookingEvidenceView} from "@/lib/invoices/booking
 import {settlementReview} from "@/lib/invoices/settlement";
 import {receivingIssues,reasons,receivingIssuesEnabled} from "@/lib/invoices/receiving-issues";
 import {receiptFollowups} from "@/lib/invoices/receipt-followups";
+import {catalogueFollowupsEnabled,catalogueFollowupStatuses} from "@/lib/deliveries/catalogue-followups";
 import {deliveryCatalogueReview} from "@/lib/deliveries/workspace-catalogue";
 import {qualityRules,qualityStatuses} from "@/lib/deliveries/quality-status";
 import {orderEvidenceEnabled} from "@/lib/invoices/order-evidence";
@@ -53,6 +54,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
   const catalogueAfter=typeof q.after==="string"&&/^\d{1,15}$/.test(q.after)?Number(q.after):0;
   const catalogue=catalogueTab?await deliveryCatalogueReview(digest,id,catalogueTab,catalogueAfter):null;
   const catalogueRows=catalogue?.rows.slice(0,50)??[];
+  const hoStatuses=new Map((catalogueTab&&invoiceAccess&&catalogueFollowupsEnabled()?await catalogueFollowupStatuses(digest,id):[]).map(r=>[r.row,r]));
   const allocationLinks=invoiceAccess&&allocationsEnabled()&&tab==="overview"?await deliveryAllocationLinks(digest,id):[];
   const invoiceId=typeof q.invoice==="string"?userId(q.invoice):null;
   const compareTab=tab==="discrepancies"||tab==="missing"||tab==="prices";
@@ -129,12 +131,13 @@ export default async function DeliveryImportPage({params,searchParams}:{
             {key:"code",label:"Supplier product code"},{key:"pack",label:"Case size",kind:"number"},{key:"quantity",label:"Reported quantity",kind:"number"},
             {key:"cost",label:"Imported unit cost",kind:"number"},{key:"reason",label:"Review reason"},
             ...(catalogueTab==="description-corrections"?[{key:"alternatives",label:"Observed descriptions (up to 5)"}]:[]),
-            ...(catalogueTab==="supplier-corrections"?[{key:"status",label:"Review status"},{key:"action",label:"Action"}]:[])]}
+            ...(catalogueTab==="supplier-corrections"?[{key:"status",label:"Review status"},{key:"action",label:"Action"}]:[]),...(invoiceAccess&&catalogueFollowupsEnabled()?[{key:"ho",label:"HO follow-up"}]:[])]}
           rows={catalogueRows.map(r=>({id:r.key,cells:{row:cell(r.row,"/deliveries/"+id+"?tab=overview&after="+Math.max(0,r.row-1)),
             supplier:cell(r.supplier),delivery:cell(r.delivery),item:cell(r.item),barcode:cell(r.barcode),product:cell(r.product),
             code:cell(r.supplier_code),pack:cell(r.case_size),quantity:cell(r.quantity),cost:cell(r.cost),
             reason:cell(qualityRules[r.reason as keyof typeof qualityRules]??r.reason),alternatives:cell(r.alternatives),
             status:cell(r.status?qualityStatuses[r.status as keyof typeof qualityStatuses]??r.status:null),
+            ho:cell(hoStatuses.get(r.row)?.stale?"Revised rescan — reopen":hoStatuses.get(r.row)?.stage.replaceAll("_"," ")??"Open catalogue request","/deliveries/"+id+"/catalogue/"+r.row),
             action:cell(r.issue_id?"Open issue review":null,r.issue_id?"/delivery-quality/"+r.issue_id:undefined)}}))}/>}
         {catalogue.rows.length>50&&<Link className="underline" href={"?tab="+tab+"&after="+catalogueRows.at(-1)!.key}>Next page</Link>}
         {catalogueAfter>0&&<Link className="ml-4 underline" href={"?tab="+tab}>First page</Link>}

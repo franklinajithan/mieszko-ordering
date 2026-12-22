@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
+import {catalogueFollowupsEnabled} from "@/lib/deliveries/catalogue-followups";
 import {claimFollowupsEnabled} from "@/lib/invoices/claim-followups";
 import { scanEnabled } from "@/lib/invoices/delivery-scans";
 import { bookkeepingQueueEnabled, bookkeepingQueue, bookkeepingStores, businessDay, londonBusinessDay, queuePageSize, queueState, type QueueFilter, type QueueState } from "@/lib/invoices/bookkeeping-queue";
@@ -90,6 +91,7 @@ export default async function BookkeepingPage({ searchParams }: {
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Bookkeeping inbox</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-600">Start with delivery references that need attention. Registration is separate from receipt review, booking and payment.</p>
         </div>
+        {catalogueFollowupsEnabled()&&<Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/catalogue">Catalogue and HO queue</Link>}
         <Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/closeout">Invoice closeout</Link>
         {claimFollowupsEnabled()&&<Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/claims">Supplier claim follow-ups</Link>}
         {paymentBookImportsEnabled() && <Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-800" href="/bookkeeping/payment-book">Payment Book import</Link>}

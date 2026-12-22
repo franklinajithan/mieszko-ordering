@@ -12,6 +12,9 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 - Latest recorded booking evidence is not a fresh source revalidation or closure. A revised review version is flagged; per-invoice booking validation remains the authority for current blockers/readiness. All amounts are GBP, and invoice date—not delivery or payment date—is the explicit period basis.
 - New focused database tests cover duplication-safe totals, partial and stale claims, unknown gross, booking outcome independent from payment, search/filter, denied and cross-store scope. Route registered to invoice access. 24/24 focused tests passed across eight files; strict focused TypeScript and changed-page transpilation passed. Existing booking HTTP acceptance scenario extended but not executed in this partial checkout.
 
+## Subsequent 22 December pass: catalogue and HO lifecycle
+- Continued from e1f40c7. Implemented versioned proposal, review, manual recorded HO correction/creation, download result, and evidence-bounded rescan status in New Products and correction tabs and a separate catalogue work queue. No automatic catalogue or stock write. See MRMS_CATALOGUE_FOLLOWUPS_2026-12-22.md for boundaries and tests.
+
 ## Complete functional cross-check
 
 | ID | Status | Current coverage and remaining acceptance |
@@ -48,11 +51,11 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 | EV-03 | P | Manual code/count/date/lot evidence and uncertainty safeguards; actual OCR suggestions with confidence and source cross-check not qualified. |
 | EV-04 | D | Copyable reason-specific shop query on selected invoice line, known item/store/supplier and quantities, no fabricated code or automatic send; complete live courier/WhatsApp acceptance pending. |
 | EV-05 | P | Private original access and manual dispatch evidence; supplier-facing redaction/crop and attachment-preview workflow incomplete. |
-| NP-01 | P | Historical supplier/barcode/code lookup and actual missing-code candidate data; full HO and store search with all variants, price/pack sources incomplete. |
-| NP-02 | P | Candidate evidence and conflict detection; durable reviewed classification and merge decision missing. |
-| NP-03 | N | Full editable HO creation entry workbook with all mandatory/unknown fields and photo linkage missing. |
-| NP-04 | N/B | Approved HO create/correction, assigned code, target shops, download and rescan lifecycle missing; live catalogue permissions needed. |
-| NP-05 | N/B | Original delivery refresh/rescan verification and separate issue preservation workflow missing. |
+| NP-01 | P | Same-store historical barcode/ItemCode across suppliers and scoped supplier-code lookup, actual missing-code candidates with cost, pack and source context; authoritative HO/shop master search and alternative-name search still incomplete. |
+| NP-02 | D | Stored classifications, duplicate barcode/open-request guard, explicit approved existing ItemCode and physical-variant review; no authoritative master merge or external update. |
+| NP-03 | P | Editable versioned HO entry proposal, unknown fields, invoice/pack/VAT/cost/department/retail/margin, photo reference and genuine scoped XLSX grid export; verified actual photo attachment/HO import format still pending. |
+| NP-04 | D/B | Manual authorised HO confirmation and assigned ItemCode, target source store, downloaded/failed/retried and rescan lifecycle, global scoped work queue and history; live HO/shop catalogue updates and multi-store targeting require separate qualification. |
+| NP-05 | D/B | Latest exact same-store/supplier/logical-delivery reimport validates positive scanned quantity, barcode, assigned ItemCode and supplier code (and description for description correction); ambiguous or reused rows blocked, later imports reopen active queue. No mutation to original or receiving claims. Actual download/refresh integration and full invoice reconciliation acceptance still pending. |
 | CL-01 | P | Missing/damaged/short-dated issues; supplier-specific contacts, deadlines, shelf-life terms and extra claim categories incomplete. |
 | CL-02 | P | Confirmed count, exact source line, reason, photo/date/lot safeguards, claim version and quantity cap; generalized approvals/replacement rules incomplete. |
 | CL-03 | P | Unsent claim text with source line, cost/VAT/code and manual details; supplier/store grouped drafts, missing code flags, full multi-invoice subtotals incomplete. |
@@ -86,8 +89,8 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 | T04 | Fixture | Prior approved 12+8 allocation reaches zero remaining, current booking source validates exact split; pilot real-source run still required. |
 | T05 | Partial | Prior attested case/piece preview; general persistent conversion and booking not accepted. |
 | T06 | Partial | Prior order-only discrepancy comparison; full scenario still required. |
-| T07 | Partial | Barcode candidate lookup; HO/store correction and rescan remain. |
-| T08 | Not satisfied | HO lifecycle and workflow still incomplete. |
+| T07 | Fixture/partial | Same-store cross-supplier exact barcode lookup prevents duplicate creation; manual correction/approval/download and exact new import verification implemented, authoritative HO lookup and live store run pending. |
+| T08 | Fixture | Versioned HO entry/approval/creation evidence/assigned code/download failure and successful retry/rescan exercised with synthetic SQL; actual HO and store integration and full browser test still pending. |
 | T09 | Partial | Multi-photo intake and separate damage claim; real clipboard plus claim E2E not run. |
 | T10 | Partial | Date/evidence safeguards and shop query; unreadable photo OCR needs acceptance. |
 | T11 | Partial | Prior £7 gap calculation; complete £7.50 claim and order follow-up together not proven. |
@@ -102,7 +105,7 @@ Checked the saved MRMS-Bookkeeping-Requirements.md (19 December 2026, 59 unique 
 
 ## Mandatory release barriers
 
-1. Complete the outstanding local catalogue/HO workflows, integrated all-source reconciliation and persisted corrections, issue ownership and report parity. Do not confuse broad tab availability with working end-to-end features.
+1. Complete authoritative catalogue/HO integrations and wider approval scope, integrated all-source reconciliation and persisted corrections, issue ownership and report parity. Do not confuse broad tab availability with working end-to-end features.
 2. Obtain approved representative Hayes and Watford Report 3, Payment Book, purchase order, credit and invoice mappings; confirm supplier terms and conversion/rounding rules.
 3. Obtain explicitly approved, destination-specific booking/read-back, Sheet write and supplier email workflow access for outbound integrations. Preserve read-only defaults; never enable live mutation on speculative mappings.
 4. Restore trusted Git HTTPS certificate chain and complete checkout. Run full Next.js production build, entire unit and authenticated E2E suite, fix previously recorded baseline regression failures. Current tests use synthetic SQL fixtures and focused source, not the full app.
