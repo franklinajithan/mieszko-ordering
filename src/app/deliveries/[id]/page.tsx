@@ -15,10 +15,12 @@ import {bookingEvidenceEnabled,bookingEvidenceView} from "@/lib/invoices/booking
 import {settlementReview} from "@/lib/invoices/settlement";
 import {receivingIssues,reasons,receivingIssuesEnabled} from "@/lib/invoices/receiving-issues";
 import {receiptFollowups} from "@/lib/invoices/receipt-followups";
+import {deliveryCatalogueReview} from "@/lib/deliveries/workspace-catalogue";
+import {qualityRules,qualityStatuses} from "@/lib/deliveries/quality-status";
 import {orderEvidenceEnabled} from "@/lib/invoices/order-evidence";
 
 const tabs=[{key:"overview",label:"Invoice Overview"},{key:"documents",label:"Invoice Documents"},{key:"discrepancies",label:"Discrepancies"},
-  {key:"missing",label:"Missing Products"},{key:"prices",label:"Price Changes"},{key:"evidence",label:"Shop Evidence"},{key:"claims",label:"Claims"},{key:"credits",label:"Credit Notes"},{key:"booking",label:"Booking"},{key:"history",label:"Invoice History"}] as const;
+  {key:"missing",label:"Missing Products"},{key:"new-products",label:"New Products"},{key:"prices",label:"Price Changes"},{key:"supplier-corrections",label:"Supplier Corrections"},{key:"description-corrections",label:"Description Corrections"},{key:"evidence",label:"Shop Evidence"},{key:"claims",label:"Claims"},{key:"credits",label:"Credit Notes"},{key:"booking",label:"Booking"},{key:"history",label:"Invoice History"}] as const;
 const cursor=(value:string|undefined)=>typeof value==="string"&&/^\d{1,5}$/.test(value)?Number(value):0;
 const cell=(text:string|number|null|undefined,href?:string)=>({text:text==null?"":String(text),...(href?{href}:{})});
 const receiptColumns=[{key:"row",label:"Source row",kind:"number" as const},{key:"delivery",label:"Delivery"},
@@ -47,6 +49,10 @@ export default async function DeliveryImportPage({params,searchParams}:{
     tab==="documents"&&attachmentAccess?deliveryWorkspaceDocumentGroups(digest,id,cursor(q.docAfter)):[],
     invoiceAccess&&tab==="overview"?deliveryWorkspaceInvoiceOverview(digest,id):[],
   ]);
+  const catalogueTab=tab==="new-products"||tab==="supplier-corrections"||tab==="description-corrections"?tab:null;
+  const catalogueAfter=typeof q.after==="string"&&/^\d{1,15}$/.test(q.after)?Number(q.after):0;
+  const catalogue=catalogueTab?await deliveryCatalogueReview(digest,id,catalogueTab,catalogueAfter):null;
+  const catalogueRows=catalogue?.rows.slice(0,50)??[];
   const allocationLinks=invoiceAccess&&allocationsEnabled()&&tab==="overview"?await deliveryAllocationLinks(digest,id):[];
   const invoiceId=typeof q.invoice==="string"?userId(q.invoice):null;
   const compareTab=tab==="discrepancies"||tab==="missing"||tab==="prices";
@@ -111,6 +117,28 @@ export default async function DeliveryImportPage({params,searchParams}:{
           ...(attachmentAccess?{documents:cell("Documents",`/deliveries/${id}/invoice-scan/${r.row}`)}:{})}}))}/>
       {detail.rows.length>receiptRows.length&&<Link className="underline" href={"?tab=overview&after="+receiptRows.at(-1)!.row}>More receipt rows</Link>}
       {rowCursor>0&&<Link className="ml-4 underline" href="?tab=overview">First page</Link>}
+    </section>}
+    {catalogueTab&&<section aria-label={tabs.find(t=>t.key===tab)!.label} className="space-y-3">
+      <h2 className="text-lg font-semibold">{tabs.find(t=>t.key===tab)!.label} · review candidates</h2>
+      <p className="text-sm">{catalogueTab==="new-products"?"Imported rows without an ItemCode. Check the barcode and HO/shop catalogue before classifying a product as new. No catalogue creation or shortage is inferred.":catalogueTab==="supplier-corrections"?"Stored supplier-code and pack quality issues for this workbook. Open a review to inspect historical evidence and record the decision.":"Missing descriptions or differing names observed for the same supplier and exact ItemCode within this workbook. These are imported descriptions, not approved replacement names."}</p>
+      {!catalogue?<p>Catalogue review is not available for this store or account.</p>:<>
+        {catalogueRows.length===0?<p>No review candidates in this page. This does not establish that the catalogue is correct.</p>:
+        <WorkbookGrid key={tab} title={tabs.find(t=>t.key===tab)!.label} canExport={catalogue.canExport} scopeLabel="Imported workbook · current page"
+          columns={[{key:"row",label:"Source row",kind:"number"},{key:"supplier",label:"Supplier"},{key:"delivery",label:"Delivery"},
+            {key:"item",label:"ItemCode"},{key:"barcode",label:"Barcode"},{key:"product",label:"Imported description"},
+            {key:"code",label:"Supplier product code"},{key:"pack",label:"Case size",kind:"number"},{key:"quantity",label:"Reported quantity",kind:"number"},
+            {key:"cost",label:"Imported unit cost",kind:"number"},{key:"reason",label:"Review reason"},
+            ...(catalogueTab==="description-corrections"?[{key:"alternatives",label:"Observed descriptions (up to 5)"}]:[]),
+            ...(catalogueTab==="supplier-corrections"?[{key:"status",label:"Review status"},{key:"action",label:"Action"}]:[])]}
+          rows={catalogueRows.map(r=>({id:r.key,cells:{row:cell(r.row,"/deliveries/"+id+"?tab=overview&after="+Math.max(0,r.row-1)),
+            supplier:cell(r.supplier),delivery:cell(r.delivery),item:cell(r.item),barcode:cell(r.barcode),product:cell(r.product),
+            code:cell(r.supplier_code),pack:cell(r.case_size),quantity:cell(r.quantity),cost:cell(r.cost),
+            reason:cell(qualityRules[r.reason as keyof typeof qualityRules]??r.reason),alternatives:cell(r.alternatives),
+            status:cell(r.status?qualityStatuses[r.status as keyof typeof qualityStatuses]??r.status:null),
+            action:cell(r.issue_id?"Open issue review":null,r.issue_id?"/delivery-quality/"+r.issue_id:undefined)}}))}/>}
+        {catalogue.rows.length>50&&<Link className="underline" href={"?tab="+tab+"&after="+catalogueRows.at(-1)!.key}>Next page</Link>}
+        {catalogueAfter>0&&<Link className="ml-4 underline" href={"?tab="+tab}>First page</Link>}
+      </>}
     </section>}
     {compareTab&&<section aria-label={tab==="missing"?"Missing Products":tab==="prices"?"Price Changes":"Discrepancies"} className="space-y-3">
       <h2 className="text-lg font-semibold">{tab==="missing"?"Reported missing or short-scanned invoice lines":tab==="prices"?"Reported invoice and receipt cost differences":"Invoice and receipt comparison"}</h2>
