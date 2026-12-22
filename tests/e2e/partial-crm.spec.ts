@@ -91,9 +91,15 @@ for (const source of Object.keys(tables) as Feed[])
       page.getByText("Imported — unmatched products awaiting review"),
     ).toBeVisible();
     await page.goto("/");
-    await expect(
-      page.getByText("partial reports in these totals:", { exact: false }),
-    ).toBeVisible();
+    // Sales home deliberately excludes automation/RTC/wastage rollups.
+    await expect(page.getByRole("region",{name:"Live data import monitoring"})).toHaveCount(0);
+    if(source==="normal_sales"){
+      const storeRow=page.getByRole("grid",{name:"Store sales summary"}).getByRole("row").filter({has:page.getByRole("gridcell",{name:"Hounslow",exact:true})});
+      await expect(storeRow.getByRole("gridcell",{name:"Partial import"})).toBeVisible();
+    }
+    await page.goto("/operations");
+    const monitor=page.getByRole("region",{name:"Live data import monitoring"});
+    await expect(monitor.getByText("Completed · product review",{exact:true})).toBeVisible();
     const coverage = await request.post("/api/order-sheet/preflight", {
       data: {
         storeIds: [1],

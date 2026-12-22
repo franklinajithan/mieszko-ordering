@@ -870,3 +870,51 @@ test("catalogue proposal records HO result and requires a newer exact shop resca
  const queue=await request.get("/bookkeeping/catalogue?view=all",{headers:headers(office.token)});expect(queue.status()).toBe(200);expect(await queue.text()).toContain("000HO1");
  const [row]=await sql`SELECT normalised_values->>'itemCode' AS item FROM mrms_delivery.observations WHERE import_id=${source} AND source_row=2`;expect(row.item).toBeNull();
 });
+
+test("all 13 delivery tabs preserve the selected invoice context and clear basis on navigation",async({page,request},info)=>{
+  const office=await account("ui.context.fixture","office_manager",1);
+  const foreign=await account("ui.context.foreign.fixture","office_manager",2);
+  const day="2026-12-20", supplier="UI-CONTEXT";
+  const [delivery]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+    VALUES(1,${office.id},'synthetic-multiple-invoices.xlsx',repeat('b6',32),decode('504b','hex'),'{}',2) RETURNING id`;
+  const invoices: {id:string;ref:string}[]=[];
+  for(const [row,ref,code,hash] of [[2,"CTX-001","CTX-ITEM-1","b7"],[3,"CTX-002","CTX-ITEM-2","b8"]] as const){
+    const [inv]=await sql`INSERT INTO mrms_invoice.invoices(store_id,imported_by,supplier_ref,invoice_ref,invoice_date,file_name,file_sha256,original_file)
+      VALUES(1,${office.id},${supplier},${ref},${day},'synthetic-invoice.xlsx',${hash.repeat(32)},decode('504b','hex')) RETURNING id`;
+    invoices.push({id:String(inv.id),ref});
+    await sql`INSERT INTO mrms_invoice.lines(invoice_id,source_row,item_code,invoiced_units,net_unit_cost)
+      VALUES(${inv.id},2,${code},2,3)`;
+    await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+      VALUES(${delivery.id},${row},'CTX-DEL',${day},${supplier},2,${sql.json({invoiceNumber:ref,itemCode:code,unitCost:"3",status:"Open"})},'{}')`;
+  }
+  await page.context().addCookies([{name:"mrms-local-session",value:office.token,url:origin}]);
+  await page.setViewportSize({width:1440,height:1040});
+  const path="/deliveries/"+delivery.id, selected=invoices[1];
+  expect((await page.goto(path))?.status()).toBe(200);
+  await expect(page.getByRole("region",{name:"Invoice context"}).getByText("Choose one invoice",{exact:false})).toBeVisible();
+  await page.getByLabel("Change invoice context").selectOption(selected.id);
+  await page.getByRole("button",{name:"Set context"}).click();
+  await expect(page.getByRole("region",{name:"Invoice context"}).getByRole("link",{name:selected.ref+" · Supplier "+supplier})).toBeVisible();
+  const nav=page.getByRole("navigation",{name:"Delivery workspace sections"});
+  const labels=["Invoice Overview","Invoice Documents","Discrepancies","Missing Products","Price Changes","New Products","Supplier Corrections","Description Corrections","Shop Evidence","Claims","Credit Notes","Booking","Invoice History"];
+  await expect(nav.getByRole("link")).toHaveCount(labels.length);
+  for(const label of labels){
+    await nav.getByRole("link",{name:label,exact:true}).click();
+    await expect(nav.getByRole("link",{name:label,exact:true})).toHaveAttribute("aria-current","page");
+    expect(new URL(page.url()).searchParams.get("invoice")).toBe(selected.id);
+    await expect(page.getByRole("region",{name:"Invoice context"}).getByRole("link",{name:selected.ref+" · Supplier "+supplier})).toBeVisible();
+    await expect(page.getByText("Application error",{exact:false})).toHaveCount(0);
+  }
+  await page.goto(path+"?tab=discrepancies&invoice="+selected.id+"&basis=confirmed");
+  await expect(page.getByRole("grid",{name:"Line comparison"}).getByRole("gridcell",{name:"CTX-ITEM-2",exact:true})).toBeVisible();
+  await nav.getByRole("link",{name:"Invoice Documents"}).click();
+  await expect(nav.getByRole("link",{name:"Invoice Documents"})).toHaveAttribute("aria-current","page");
+  expect(new URL(page.url()).searchParams.get("basis")).toBeNull();
+  await nav.getByRole("link",{name:"Discrepancies"}).click();
+  await expect(page.getByText("Reported values only.",{exact:false})).toBeVisible();
+  await page.screenshot({path:info.outputPath("multiple-invoice-context.png"),animations:"disabled"});
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.screenshot({path:info.outputPath("multiple-invoice-context-mobile.png"),animations:"disabled",fullPage:true});
+  expect((await request.get(path+"?tab=history&invoice="+selected.id,{headers:headers(foreign.token)})).status()).toBe(404);
+});

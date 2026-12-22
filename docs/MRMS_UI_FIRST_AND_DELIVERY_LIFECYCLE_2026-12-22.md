@@ -93,3 +93,47 @@ complete source coverage and empty/deleted tombstones, revision identity and
 authorised staged migration of previously imported legacy history. The
 read-only closed filter cannot detect a source deletion that has not been
 reported/imported; it does not prove source completeness.
+
+## Subsequent UI acceptance and release preparation
+
+- A shared invoice context above the 13 delivery tabs makes multi-invoice work
+  less repetitive. Exact scoped invoice selection remains selected across
+  Documents, Claims, Catalogue, Overview and the other tabs. Change the invoice
+  explicitly; navigation clears the quantity/currency/case-basis indication
+  instead of reusing it as approval. No data or permission change.
+- Browser fixture with two invoices and actual stored lines exercised every
+  tab, selected context retention, reset of basis, correct selected comparison
+  line, mobile width and another-store denial. All 13 navigation screens
+  rendered in the fixture; this is not full functional acceptance of every
+  action in every tab. Five existing focused workflows passed; initial
+  navigation assertion ran before Next.js completed, fixed the wait and the
+  full thirteen-tab test passed in isolation. Production build passed.
+- New `deploy/fetch-mrms-bookkeeping-release.sh` prepares a pinned checkout
+  directly from the private GitHub repo. No mutable branch, clean checkout only,
+  existing Git credentials and trusted TLS, dedicated private local destination.
+  It is idempotent for a clean matching checkout and refuses a dirty or wrong
+  checkout. `--prepare` is read-only with respect to the service/database;
+  explicit `--activate` delegates to the existing guarded installer with
+  backup, host/database identity, smoke and rollback checks.
+- Tested the wrapper using an isolated local Git repo (pin, reuse, invalid/
+  missing pin, dirty refusal, explicit activation arguments), and used it on the
+  actual published GitHub SHA 6f18edcb6cab5e128d12937e717b61102652e990 on the
+  development Linux environment: checkout and release preflight passed.
+  No office credentials used and no activation performed.
+
+Example after obtaining the script from the approved release commit:
+```sh
+mkdir -p "$HOME/mrms-checkouts" && chmod 700 "$HOME/mrms-checkouts"
+bash fetch-mrms-bookkeeping-release.sh --prepare "$HOME/mrms-checkouts" APPROVED_FULL_SHA
+```
+The final office activation is intentionally not authorised until the dedicated
+service, DB, TLS, smoke verifier and accepted release commit are verified.
+
+The full unit suite was rerun after the invoice-context change: 385/385 across
+69 files. The legacy regression assertions for import monitoring and partial
+reports were adjusted to the user-approved separation: sales-only dashboard,
+Normal Sales partial report visible as such, and the detailed data operations
+monitor on /operations, including RTC and wastage. The implementation is not
+changed to satisfy obsolete dashboard expectations. All 11 focused legacy
+tests passed with psycopg installed in a temporary test dependency directory.
+A broader legacy-suite rerun is separate from production acceptance.

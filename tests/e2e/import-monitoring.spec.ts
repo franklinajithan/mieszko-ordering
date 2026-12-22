@@ -16,6 +16,8 @@ test('monitoring explains product review, retains verified zero reports and queu
   const {rows}=await response.json();
   expect(rows.find((r:{source_type:string;store_id:number})=>r.store_id===1&&r.source_type==='normal_sales')).toMatchObject({status:'partial',crm_configured:true,unmatched_identifier_count:'1'});
   await page.goto('/');
+  await expect(page.getByRole('region',{name:'Live data import monitoring'})).toHaveCount(0);
+  await page.goto('/operations');
   const monitor=page.getByRole('region',{name:'Live data import monitoring'});
   await expect(monitor.getByText('Completed · product review',{exact:true})).toBeVisible();
   await monitor.getByText('Why product review?',{exact:true}).click();
