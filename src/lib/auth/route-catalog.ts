@@ -46,6 +46,7 @@ const pages: Record<string, string> = {
   "/bookkeeping": "invoice",
   "/bookkeeping/payment-book": "invoice",
   "/bookkeeping/claims": "invoice",
+  "/bookkeeping/closeout": "invoice",
   "/account/users": "administration",
   "/account/roles": "administration",
   "/account/audit": "administration",
@@ -222,3 +223,4 @@ export function apiRule(path: string, method: string, search: URLSearchParams) {
 export function isReviewedApiPath(path: string) {
   return apiPatterns.some(entry => entry.pattern.test(path));
 }
+

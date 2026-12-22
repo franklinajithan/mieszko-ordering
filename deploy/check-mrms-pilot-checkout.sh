@@ -27,6 +27,8 @@ for path in package-lock.json \
   migrations/manual/2026-12-22-mrms-claim-credit-allocations.sql \
   migrations/manual/2026-12-22-mrms-claim-followups.sql \
   migrations/manual/2026-12-22-mrms-booking-preflight.sql \
+  'src/app/bookkeeping/closeout/page.tsx' \
+  'src/lib/invoices/bookkeeping-closeout.ts' \
   'src/app/invoices/[id]/settlement/page.tsx' \
   'src/app/invoices/[id]/receiving-issues/page.tsx' \
   'src/app/invoices/[id]/order-check/page.tsx'; do

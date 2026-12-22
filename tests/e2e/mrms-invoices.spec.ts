@@ -631,6 +631,9 @@ test("manual booking evidence recovers uncertain results without submission or d
   expect((await submit(office.token,"0","unknown")).status()).toBe(409);
   expect((await prepare("0")).status()).toBe(303);
   expect((await submit(office.token,"0","unknown")).status()).toBe(303);
+  const closeout="/bookkeeping/closeout?from=2026-12-21&to=2026-12-21&q=BOOKING-PILOT";
+  const uncertain=await request.get(closeout+"&filter=unknown",{headers:headers(office.token)});
+  expect(uncertain.status()).toBe(200);expect(await uncertain.text()).toContain("Unknown - check destination");
   expect((await submit(office.token,"0","unknown")).status()).toBe(409);
   expect((await submit(office.token,"1","unknown")).status()).toBe(409);
   expect((await submit(office.token,"1","not_found")).status()).toBe(303);
@@ -643,6 +646,10 @@ test("manual booking evidence recovers uncertain results without submission or d
   expect(await (await request.get("/invoices/"+invoice.id,{headers:headers(office.token)})).text()).toContain("BOOK-00001");
   const bookingTab=await request.get(`/deliveries/${delivery.id}?tab=booking&invoice=${invoice.id}`,{headers:headers(office.token)});
   expect(bookingTab.status()).toBe(200);expect(await bookingTab.text()).toContain("BOOK-00001");
+  const recorded=await request.get(closeout,{headers:headers(office.token)});
+  expect(recorded.status()).toBe(200);expect(await recorded.text()).toContain("BOOK-00001");expect(await recorded.text()).toContain("Unknown gross");
+  const otherCloseout=await request.get(closeout,{headers:headers(foreign.token)});
+  expect(otherCloseout.status()).toBe(200);expect(await otherCloseout.text()).not.toContain("BOOK-00001");
   expect((await request.get("/invoices/"+invoice.id,{headers:headers(foreign.token)})).status()).toBe(404);
   const [payment]=await sql`SELECT count(*)::int AS n FROM mrms_invoice.settlement_allocations WHERE invoice_id=${invoice.id}`;
   expect(payment.n).toBe(0);
