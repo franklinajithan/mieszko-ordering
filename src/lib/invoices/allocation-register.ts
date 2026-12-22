@@ -8,7 +8,7 @@ const D=Decimal.clone({precision:60});
 export const allocationsEnabled=()=>invoicesEnabled()&&process.env.MRMS_LINE_ALLOCATIONS_ENABLED==="1";
 export type Edge={invoiceRow:number;importId:string;receiptRow:number;quantity:string};
 type InvoiceLine={row:number;item:string;quantity:string;cost:string};
-type Receipt={importId:string;row:number;item:string;quantity:string;available:string;delivery:string;day:string;blocked:boolean};
+type Receipt={importId:string;row:number;item:string;quantity:string;available:string;delivery:string;day:string;blocked:boolean;reportedCost:string|null};
 type Revision={version:number;status:"draft"|"approved";review_version:number;note:string;actor:string;recorded_at:string;links:string};
 type Header={store_id:number;supplier_ref:string;invoice_ref:string;review_version:number;can_approve:boolean;can_export:boolean;actor:string};
 type Executor=Pick<Database,"execute">;
@@ -37,6 +37,7 @@ async function sources(db:Executor,id:string,h:Header){
  )
  SELECT d.import_id::text AS "importId",d.source_row AS row,d.normalised_values->>'itemCode' AS item,
  d.delivered_quantity::text AS quantity,d.delivery_ref AS delivery,d.business_date::text AS day,
+ d.normalised_values->>'unitCost' AS "reportedCost",
  (d.delivered_quantity-COALESCE((SELECT sum(u.quantity) FROM used u WHERE u.import_id=d.import_id AND u.receipt_row=d.source_row),0))::text AS available,
  EXISTS(SELECT 1 FROM used u WHERE u.import_id<>d.import_id AND u.delivery_ref=d.delivery_ref AND u.business_date=d.business_date AND u.supplier_ref=d.supplier_ref) AS blocked
  FROM mrms_delivery.observations d JOIN mrms_delivery.imports m ON m.id=d.import_id
