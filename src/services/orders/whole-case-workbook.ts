@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import {sql} from "drizzle-orm";
 import {db} from "@/db";
 import {mrmsAuthEnforced} from "@/lib/auth/access";
+import {closedHistoryPredicate} from "@/lib/deliveries/closed-history";
 import {deliveryImportsEnabled} from "@/lib/deliveries/imports";
 import {orderRepository} from "@/repositories";
 import {InputError} from "@/utils/input-error";
@@ -28,6 +29,7 @@ export async function wholeCaseWorkbook(orderId:number){
       FROM mrms_delivery.observations o JOIN mrms_delivery.imports d ON d.id=o.import_id
       WHERE d.store_id=s.id AND o.normalised_values->>'itemCode'=sp.store_product_code
         AND o.delivered_quantity>0 AND NULLIF(btrim(o.normalised_values->>'barcode'),'') IS NOT NULL
+        ${closedHistoryPredicate("d")}
       ORDER BY o.business_date DESC,d.id DESC,o.source_row DESC LIMIT 1
     ) b ON TRUE
     LEFT JOIN LATERAL (
@@ -59,7 +61,7 @@ export async function wholeCaseWorkbook(orderId:number){
     ["Checked local price list on",today],["Offers","Saved price and pack must still match the current local list and be valid through delivery."],
     ["Limits","Not a live supplier quote, confirmed availability, delivery fee, minimum order or all-in ranking."],
     ["Review","Check current stock/import coverage, supplier terms and source pack units. Nothing is submitted."],
-    ["Identifiers","Barcode shown only when observed on a positive receipt for this store and ItemCode; blank means not found."],
+    ["Identifiers","Barcode shown only on a positive, latest reported-closed delivery for this store and ItemCode; blank means not found. No live source verification."],
     ["No changes","Existing supplier-order quantities, workflow and external systems were not changed."]]);
   sheet.getColumn(1).width=33;sheet.getColumn(2).width=110;
   function append(name:string,header:string[],rows:(string|number|null)[][]){

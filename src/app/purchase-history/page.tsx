@@ -43,7 +43,7 @@ export default async function PurchaseHistoryPage({ searchParams }: {
       <Link href="/purchase-history/supplier-report" className="mt-2 inline-block text-sm font-medium text-emerald-800 underline">
         ItemCode supplier and delivery cost report
       </Link>
-      <p className="mt-2 text-sm text-slate-600">Prices are historical observations from uploaded delivery workbooks. Amounts are shown as recorded, without currency conversion. Treat amounts as GBP only if confirmed in the source; check unit, pack size and VAT basis before comparing.</p>
+      <p className="mt-2 text-sm text-slate-600">Only the latest fully reported-closed snapshot of each delivery is eligible; Open, Suspended, Deleted, mixed and unmapped status groups are excluded. Prices are historical observations from uploaded delivery workbooks. Amounts are shown as recorded, without currency conversion. Treat amounts as GBP only if confirmed in the source; check unit, pack size and VAT basis before comparing.</p>
       <form className="my-5 grid items-end gap-3 sm:grid-cols-[1fr_1.4fr_1fr_auto]" action="/purchase-history">
         <div>
           <label className="text-sm font-medium" htmlFor="purchase-kind">Identifier type</label>

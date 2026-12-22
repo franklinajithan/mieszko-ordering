@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import {closedHistoryPredicate} from "./closed-history";
 import { userId } from "@/lib/auth/admin-form";
 
 const identifierFields = {
@@ -62,6 +63,7 @@ export function observedPurchaseHistory(input: {
     JOIN mrms_delivery.imports i ON i.id = o.import_id
     JOIN permitted_stores s ON s.id = i.store_id
     WHERE ${field} = ${code}
+      ${closedHistoryPredicate("i")}
       ${cursor ? sql`AND (o.business_date, o.import_id, o.source_row) < (${cursor.day}::date, ${cursor.id}::bigint, ${cursor.row}::integer)` : sql``}
     ORDER BY o.business_date DESC, o.import_id DESC, o.source_row DESC LIMIT 31
   `);
@@ -82,6 +84,7 @@ export function observedSupplierMappings(digest: string, code: string, store: nu
       JOIN mrms_delivery.imports i ON i.id = o.import_id
       JOIN permitted_stores s ON s.id = i.store_id
       WHERE (o.normalised_values->>'supplierProductCode') = ${code}
+        ${closedHistoryPredicate("i")}
     )
     SELECT store_id, store, supplier_ref, item_code, barcode, case_size,
       to_char(min(business_date), 'YYYY-MM-DD') AS first_seen,
@@ -136,6 +139,7 @@ export function latestBarcodeSuppliers(input: {
       JOIN mrms_delivery.imports i ON i.id = o.import_id
       JOIN permitted_stores s ON s.id = i.store_id
       WHERE o.delivered_quantity > 0
+        ${closedHistoryPredicate("i")}
         AND NULLIF(o.normalised_values->>'itemCode', '') IS NOT NULL
         AND NULLIF(o.normalised_values->>'barcode', '') IS NOT NULL
         ${item ? sql`AND (o.normalised_values->>'itemCode') = ${item}` : sql``}

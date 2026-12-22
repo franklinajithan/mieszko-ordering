@@ -28,6 +28,15 @@ test("whole-case workbook rechecks local prices without changing saved orders",a
     (1,11,'P1-S1',1,'24',${today},${delivery}),(2,12,'P1-S2',1.10,'6',${today},${delivery})`;
   await sql`INSERT INTO order_items(order_id,store_product_id,final_order_qty,supplier_quotes)
     VALUES(${order.id},11,15,${sql.json([quote(1,"P1-S1","1.00","24"),quote(2,"P1-S2","1.10","6")])})`;
+  const closedDay=addDaysIso(today,-2);
+  async function receipt(status:string,barcode:string,day:string,ref:string,sha:string){
+    const [file]=await sql`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count)
+      VALUES(1,${admin.id},'order-status-fixture.xlsx',${sha},decode('504b','hex'),'{}',1) RETURNING id`;
+    await sql`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
+      VALUES(${file.id},2,${ref},${day},'ORDER-STATUS',1,${sql.json({itemCode:"10001",barcode,status})},'{}')`;
+  }
+  await receipt("Closed","000876540001",closedDay,"ORDER-CLOSED","a6".repeat(32));
+  await receipt("Open","000876540002",addDaysIso(today,-1),"ORDER-OPEN","a7".repeat(32));
   const endpoint=`/api/orders/${order.id}/whole-case-review`;
   expect((await request.post(endpoint,{headers:noExport.headers,data:{sameBasis:true}})).status()).toBe(403);
   expect((await request.post(endpoint,{headers:admin.headers,data:{sameBasis:false}})).status()).toBe(400);
@@ -38,9 +47,16 @@ test("whole-case workbook rechecks local prices without changing saved orders",a
   const bytes=Buffer.from(payload.data.base64,"base64");
   await book.xlsx.load(bytes as unknown as Parameters<typeof book.xlsx.load>[0]);
   const plan=book.getWorksheet("Comparable case lines")!;
+  expect(plan.getCell("E2").value).toBe("000876540001");
   expect(plan.getCell("G2").value).toBe("P1-S2");
   expect(plan.getCell("J2").value).toBe("3");
   expect(plan.getCell("N2").value).toBe("19.8000");
+  await receipt("Suspended","000876540001",closedDay,"ORDER-CLOSED","a8".repeat(32));
+  const after=await request.post(endpoint,{headers:admin.headers,data:{sameBasis:true}});
+  expect(after.status()).toBe(200);
+  const afterBook=new ExcelJS.Workbook();
+  await afterBook.xlsx.load(Buffer.from((await after.json()).data.base64,"base64") as unknown as Parameters<typeof afterBook.xlsx.load>[0]);
+  expect(afterBook.getWorksheet("Comparable case lines")!.getCell("E2").value??"").toBe("");
   const [unchanged]=await sql`SELECT final_order_qty::text AS units FROM order_items WHERE order_id=${order.id}`;
   expect(unchanged.units).toBe("15.0000");
 });
@@ -78,8 +94,9 @@ test("historical supplier-code review withholds conflicts and crosses no stores"
   const item={itemCode:"00093",barcode:"0000000039",caseSize:"6"};
   const append=(row:number,day:string,attrs:Record<string,string>)=>sql`
     INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values)
-    VALUES(${workbook.id},${row},'CAT-AUDIT',${day},'AUDIT-SUPP',1,${sql.json(attrs)},'{}')`;
-  await append(2,"2026-12-17",{...item,supplierProductCode:"00042"});
+    VALUES(${workbook.id},${row},${row===5?'CAT-AUDIT-OPEN':'CAT-AUDIT'},${day},'AUDIT-SUPP',1,${sql.json(attrs)},'{}')`;
+  await append(2,"2026-12-17",{...item,status:"Closed",supplierProductCode:"00042"});
+  await append(5,"2026-12-17",{...item,status:"Open",supplierProductCode:"00099"});
   await append(3,"2026-12-18",item);
   const [issue]=await sql`INSERT INTO mrms_delivery.quality_issues(import_id,source_row,rule,severity,evidence)
     VALUES(${workbook.id},3,'missing_supplier_code','medium','{}') RETURNING id`;

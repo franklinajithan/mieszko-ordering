@@ -19,6 +19,7 @@ const mapping = JSON.stringify({
     supplierProductCode: "Vendor code",
     unitCost: "Unit cost",
     caseSize: "Case size",
+    status: "Source status",
   },
 });
 
@@ -36,11 +37,11 @@ async function fixtureSession(username: string, store: number, role: string) {
 }
 
 async function workbook(store: string, delivery = "00012", supplier = "0004", day = "2026-11-30",
-  barcode = "0000000123", code = "00073", unitCost = "1.235600") {
+  barcode = "0000000123", code = "00073", unitCost = "1.235600", status="Closed") {
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Fixture");
-  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
-  sheet.addRow([delivery, day, store, supplier, "3.2500", barcode, "000321", code, unitCost, "12"]);
+  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size", "Source status"]);
+  sheet.addRow([delivery, day, store, supplier, "3.2500", barcode, "000321", code, unitCost, "12", status]);
   return Buffer.from(await book.xlsx.writeBuffer());
 }
 
@@ -61,7 +62,7 @@ test("persists authorised deliveries once and protects other stores and original
   await page.context().addCookies([{ name: "mrms-local-session", value: importer, url: origin }]);
   await page.goto("/deliveries");
   const policy=page.getByRole("region",{name:"Delivery status workflow"});
-  await expect(policy.getByText("Source status mapping pending")).toBeVisible();
+  await expect(policy.getByText("Live status mapping pending")).toBeVisible();
   for (const status of ["Open","Closed","Suspended","Deleted"]) await expect(policy.getByText(status,{exact:true})).toBeVisible();
   await page.screenshot({path:test.info().outputPath("delivery-status-workspace.png"),animations:"disabled"});
   await page.getByLabel("Store", { exact: true }).selectOption("1");
@@ -85,7 +86,7 @@ test("persists authorised deliveries once and protects other stores and original
   await page.getByRole("link", { name: "fixture.xlsx", exact: true }).click();
   const sections=page.getByRole("navigation",{name:"Delivery workspace sections"});
   await expect(sections.getByRole("link")).toHaveCount(13);
-  await expect(page.getByText("MSP delivery status not supplied")).toBeVisible();
+  await expect(page.getByText("Reported MSP status: Closed")).toBeVisible();
   await expect(sections.getByRole("link",{name:"Invoice Overview"})).toHaveAttribute("aria-current","page");
   const navigation=page.getByRole("navigation",{name:"Main navigation"});
   await navigation.getByRole("button",{name:"Bookkeeping",exact:true}).click();
@@ -229,7 +230,7 @@ test("flags delivery anomalies and records authorised review decisions once", as
   const operator = await fixtureSession("quality.operator.fixture", 1, "delivery_operator");
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet("Fixture");
-  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size"]);
+  sheet.addRow(["Delivery", "Date", "Shop", "Supplier", "Quantity", "Barcode", "ItemCode", "Vendor code", "Unit cost", "Case size", "Source status"]);
   sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00007", "0001", "", "-2.50", "6"]);
   sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00007", "0001", "S0001", "2.50", "6"]);
   sheet.addRow(["Q0001", "2026-12-01", "0365", "004", "2", "00007", "0001", "S0001", "2.50", "12"]);
@@ -429,4 +430,47 @@ test("shows reported open and closed source status without inventing archive eli
   await expect(grid.getByRole("gridcell",{name:"Closed",exact:true})).toBeVisible();
   await expect(grid.getByRole("gridcell",{name:"Open",exact:true})).toBeVisible();
   await page.screenshot({path:info.outputPath("delivery-status-mixed.png"),animations:"disabled"});
+});
+
+test("keeps open deliveries as review evidence and uses only the latest fully closed group in purchase history",async({request})=>{
+  const token=await fixtureSession("delivery.closed.policy.fixture",1,"office_manager");
+  const headers={origin,cookie:"mrms-local-session="+token};
+  const supplierCode="SYN-STATUS-ONLY",barcode="00099999991";
+  const day="2026-12-20";
+  async function upload(status:string,price:string,ref="STATUS-FLOW"){
+    const bytes=await workbook("Hounslow",ref,"0009",day,barcode,supplierCode,price,status);
+    const response=await request.post("/api/delivery-imports",{headers,multipart:multipart(bytes,1),maxRedirects:0});
+    expect(response.status()).toBe(303);
+    return {bytes,location:response.headers().location};
+  }
+  const query="/purchase-history?kind=supplier&code="+supplierCode;
+  async function history(){const response=await request.get(query,{headers});expect(response.status()).toBe(200);return response.text();}
+  const noEvidence="No purchase observations match this identifier";
+  await upload("Open","99.00");
+  expect(await history()).toContain(noEvidence);
+  const [open]=await sql`SELECT id FROM mrms_delivery.imports WHERE store_id=1 ORDER BY id DESC LIMIT 1`;
+  const review=await request.get("/deliveries/"+open.id,{headers});
+  expect(review.status()).toBe(200);expect(await review.text()).toContain("Reported MSP status: Open");
+  const closed=await upload("Closed","4.25");
+  expect(await history()).toContain("4.25");
+  const duplicate=await request.post("/api/delivery-imports",{headers,multipart:multipart(closed.bytes,1),maxRedirects:0});
+  expect(duplicate.headers().location).toContain("result=duplicate");
+  await upload("Close","5.25");
+  const revised=await history();
+  expect(revised).toContain("5.25");expect(revised).not.toContain("4.25");expect(revised).not.toContain("99.00");
+  const report=await request.get("/purchase-history/supplier-report?item=000321&store=1",{headers});
+  expect(await report.text()).toContain(barcode);
+  await upload("Suspended","88.00");
+  expect(await history()).toContain(noEvidence);
+  await upload("Deleted","77.00");
+  expect(await history()).toContain(noEvidence);
+  await upload("","13.00","STATUS-UNKNOWN");
+  expect(await history()).toContain(noEvidence);
+  const mixed=new ExcelJS.Workbook(), sheet=mixed.addWorksheet("Fixture");
+  sheet.addRow(["Delivery","Date","Shop","Supplier","Quantity","Barcode","ItemCode","Vendor code","Unit cost","Case size","Source status"]);
+  sheet.addRow(["STATUS-MIXED",day,"Hounslow","0009","1",barcode,"000321",supplierCode,"8","12","Closed"]);
+  sheet.addRow(["STATUS-MIXED",day,"Hounslow","0009","1","00099999992","000322","OTHER","7","12","Open"]);
+  const mixedBuffer=Buffer.from(await mixed.xlsx.writeBuffer());
+  expect((await request.post("/api/delivery-imports",{headers,multipart:multipart(mixedBuffer,1),maxRedirects:0})).headers().location).toContain("result=saved");
+  expect(await history()).toContain(noEvidence);
 });

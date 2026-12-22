@@ -62,3 +62,34 @@ This is a tested design increment, not full UI/backend acceptance of the 59
 bookkeeping requirements, all 19 pilot cases, or the broader 62-item register.
 No production deployment or real office writes. Preserve remaining requirements,
 complete further UI acceptance and bridge independently verified integrations later.
+
+## Subsequent pass — reported Closed-only historical eligibility
+
+The MRMS purchase history, supplier-code mappings, latest barcode/supplier-cost
+report, whole-case order review barcode, and positive historical supplier-code
+suggestions now require a latest fully reported-closed logical delivery snapshot.
+The only accepted closed tokens are case-insensitive trimmed `Close` and `Closed`.
+Unknown, Open, Suspended, Deleted and mixed-status groups fail closed; a newer
+snapshot of the same scoped logical delivery suppresses its older version.
+Conservative catalogue conflict detection still considers conflicting observations
+rather than offering a misleading positive match. Open sources remain available
+for bookkeeping review; no original data is erased. There is no separate final
+publication side effect, just eligible historical reads. Existing unmapped legacy
+rows no longer count as purchase/ordering evidence; they require verified status
+reimport before use. No automatic promotion, booking or claim action.
+
+Tested in disposable DB: Open → Closed → duplicate replay → revised Closed →
+Suspended → Deleted; latest status wins, unknown and mixed groups excluded.
+Ordering workbook uses the older eligible closed barcode rather than a newer
+open one; after the closed group is superseded by Suspended, no barcode is
+inferred. Historical supplier suggestions exclude open positive candidates.
+Production build and 10 focused authenticated delivery/ordering/quality
+workflows passed. Initial quality fixture needed its mapped status heading
+added; corrected and reran successfully. No production deployment.
+
+Still required: actual MSP Report 3 worker mode (closed default, open explicit
+temporary), validated source status mapping when exports do not include status,
+complete source coverage and empty/deleted tombstones, revision identity and
+authorised staged migration of previously imported legacy history. The
+read-only closed filter cannot detect a source deletion that has not been
+reported/imported; it does not prove source completeness.
