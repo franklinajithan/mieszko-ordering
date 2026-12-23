@@ -23,10 +23,9 @@ export default async function DeliveryImportsPage({ searchParams }: {
   if (!account || account.must_change_password) redirect("/account");
   const { before, error, result, batch } = await searchParams;
   const counts = typeof batch === "string" ? /^([0-4])-([0-4])-([0-4])$/.exec(batch) : null;
-  const { stores, imports } = await deliveryHistory(digest, userId(before ?? null));
-  const rows = imports.slice(0, 30);
-
   const showNebula = account.can_manage_users && nebulaEnabled();
+  const { stores, imports } = showNebula ? { stores: [], imports: [] } : await deliveryHistory(digest, userId(before ?? null));
+  const rows = imports.slice(0, 30);
   return (
     <main className="mx-auto max-w-[1536px] space-y-5 px-4 py-5 sm:px-6">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
@@ -35,15 +34,15 @@ export default async function DeliveryImportsPage({ searchParams }: {
         <p className="mt-1 text-sm text-slate-600">Review source workbooks, verify delivery evidence and trace historical imports by store.</p>
       </header>
       {showNebula && <NebulaDownload/>}
-      <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}>
+      {!showNebula && <details className="rounded-xl border border-slate-200 bg-white" open>
         <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Delivery lifecycle and source status</summary>
         <div className="px-4 pb-4"><DeliveryStatusPolicy/></div>
-      </details>
+      </details>}
       {error && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">{error.slice(0, 300)}</p>}
       {result === "saved" && <p role="status" className="mt-3">Workbook imported.</p>}
       {result === "duplicate" && <p role="status" className="mt-3">This workbook was already imported for the selected store.</p>}
       {counts && <p role="status" className="mt-3">{counts[1]} imported · {counts[2]} already imported · {counts[3]} failed</p>}
-      {stores.length > 0 && <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}><summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Manual Excel workbook import</summary><form action="/api/delivery-imports" method="post" encType="multipart/form-data"
+      {!showNebula && stores.length > 0 && <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}><summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Manual Excel workbook import</summary><form action="/api/delivery-imports" method="post" encType="multipart/form-data"
         className="grid max-w-3xl gap-4 p-5">
         <div>
           <h2 className="mb-2 font-semibold">Import source workbook</h2>
@@ -68,7 +67,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
         </p>
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import workbook</button>
       </form></details>}
-      <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}><summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Saved delivery archive / import history</summary>
+      {!showNebula && <details className="rounded-xl border border-slate-200 bg-white" open><summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Saved delivery archive / import history</summary>
       <WorkbookGrid title="Delivery import history" scopeLabel="Current history page"
         columns={[{key:"book",label:"Workbook"},{key:"store",label:"Store"},{key:"rows",label:"Rows",kind:"number"},
           {key:"date",label:"Imported (London)"},{key:"status",label:"Source status"},{key:"original",label:"Original"}]}
@@ -76,7 +75,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
           rows:{text:String(row.count)},date:{text:row.local_time},status:{text:row.status_summary?row.status_summary+(row.status_missing?" · Some not supplied":""):"Not supplied"},
           original:row.can_export?{text:"Download "+row.name,href:`/api/delivery-imports/${row.id}`}:{text:"Unavailable"}}}))}/>
       {imports.length > rows.length && <Link className="mt-4 inline-block underline"
-        href={`/deliveries?before=${rows.at(-1)!.id}`}>Older imports</Link>}</details>
+        href={`/deliveries?before=${rows.at(-1)!.id}`}>Older imports</Link>}</details>}
     </main>
   );
 }
