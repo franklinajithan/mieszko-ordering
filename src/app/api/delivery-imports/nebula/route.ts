@@ -53,7 +53,11 @@ export const GET=guardApi(async(request:Request)=>{
       return json(await nebulaPreview(file.bytes,Math.floor(after)));
     }
     const all=await resultRows(result);
-    return json({status:result.status,dryRun:result.job.dryRun,rows:all.map(({file,...row})=>({...row,available:!result.job.dryRun&&["completed","partial"].includes(result.status)&&["DOWNLOADED","SKIPPED"].includes(row.status)}))});
+    const saved=await getDb().execute<{manifest_index:number}>(sql`
+      SELECT manifest_index FROM mrms_delivery.nebula_lifecycle WHERE job_id=${result.id}
+    `);
+    const archived=new Set(saved.map(r=>r.manifest_index));
+    return json({status:result.status,dryRun:result.job.dryRun,rows:all.map(({file,...row})=>({...row,archived:archived.has(row.index),available:!result.job.dryRun&&["completed","partial"].includes(result.status)&&["DOWNLOADED","SKIPPED"].includes(row.status)}))});
   }catch(error){return json({error:error instanceof DeliveryInputError?error.message:"This run or workbook is unavailable."},400);}
 });
 export const POST=guardApi(async(request:Request)=>{
@@ -89,6 +93,25 @@ export const POST=guardApi(async(request:Request)=>{
       GROUP BY i.id
     `);
     if(!match)return json({error:"Identical workbook already exists without matching verified delivery metadata. Review the existing import before linking."},409);
+    if(record.observedAt){
+      // A later status can refer to identical workbook bytes. Keep a separate
+      // immutable observation instead of mutating existing purchase evidence.
+      const [event]=await getDb().execute<{import_id:string}>(sql`
+        WITH saved AS (
+          INSERT INTO mrms_delivery.nebula_lifecycle(job_id,manifest_index,import_id,lifecycle,observed_at)
+          SELECT ${result.id},${selected.data.index},i.id,${record.lifecycle},${record.observedAt}::timestamptz
+          FROM mrms_delivery.imports i WHERE i.id=${match.id}
+            AND mrms_identity.store_session_allows(${auth.digest},'delivery','create',i.store_id)
+          ON CONFLICT(job_id,manifest_index) DO NOTHING RETURNING import_id
+        )
+        SELECT import_id::text FROM saved
+        UNION ALL
+        SELECT import_id::text FROM mrms_delivery.nebula_lifecycle
+          WHERE job_id=${result.id} AND manifest_index=${selected.data.index}
+        LIMIT 1
+      `);
+      if(!event||event.import_id!==match.id)return json({error:"Lifecycle observation could not be recorded safely."},409);
+    }
     return json({outcome,deliveryUrl:"/deliveries/"+match.id,invoiceUrl:"/deliveries/"+match.id+"/invoice-scan/"+match.row});
   }catch(error){return json({error:error instanceof DeliveryInputError?error.message:"Download or import could not be completed. Review server configuration and run history."},400);}
 });

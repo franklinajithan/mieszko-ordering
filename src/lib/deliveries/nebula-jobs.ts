@@ -90,10 +90,14 @@ export async function resultRows(result:Awaited<ReturnType<typeof jobFor>>) {
     rows=parseManifest(await readFile(file,"utf8"));
   } catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT") return [];throw e;}
   const expected=["store","supplier","delivery_date","delivery_no","dispatch_no","status","file","message"];
-  if(JSON.stringify(rows.shift())!==JSON.stringify(expected)) return [];
+  const header=rows.shift();
+  const legacy=JSON.stringify(header)===JSON.stringify(expected);
+  if(!legacy&&JSON.stringify(header)!==JSON.stringify([...expected,"lifecycle","observed_at"])) return [];
   return rows.flatMap((r,index)=>{
-    if(r.length!==8||!result.job.stores.includes(r[0])) return [];
-    return [{index,store:r[0],supplier:r[1],date:r[2],delivery:r[3],dispatch:r[4],status:r[5],file:r[6]}];
+    if(r.length!==(legacy?8:10)||!result.job.stores.includes(r[0])) return [];
+    const lifecycle=["Open","Suspended","Closed","Cancelled","Deleted"].includes(r[8])?r[8]:"Unknown";
+    const observedAt=r[9]&&Number.isFinite(Date.parse(r[9]))?new Date(r[9]).toISOString():null;
+    return [{index,store:r[0],supplier:r[1],date:r[2],delivery:r[3],dispatch:r[4],status:r[5],file:r[6],lifecycle,observedAt}];
   });
 }
 export async function originalFile(result:Awaited<ReturnType<typeof jobFor>>,index:number) {

@@ -19,8 +19,8 @@ function contents(cell:GridCell|undefined){
   });
 }
 
-export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell,onRowOpen,canOpenRow,requiredColumns=[]}:{
-  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;onRowOpen?:(row:GridRow)=>void;canOpenRow?:(row:GridRow)=>boolean;requiredColumns?:string[];
+export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell,onRowOpen,canOpenRow,requiredColumns=[],rowTone}:{
+  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;onRowOpen?:(row:GridRow)=>void;canOpenRow?:(row:GridRow)=>boolean;requiredColumns?:string[];rowTone?:(row:GridRow)=>"green"|undefined;
 }){
   const id=useId(), router=useRouter();
   const [search,setSearch]=useState(""),[filters,setFilters]=useState<Record<string,string>>({});
@@ -144,7 +144,7 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
                   select({row:r,col:n},e.shiftKey,true);
                 }}
                 onKeyDown={e=>onKey(e,r,n,cell)}
-                className={`${compact?"whitespace-nowrap px-2 py-1.5 align-middle":"max-w-md whitespace-pre-wrap break-words px-3 py-2"} border-b border-r border-slate-200 outline-offset-[-2px] focus:outline-2 focus:outline-emerald-800 ${c.kind==="number"?"text-right tabular-nums":""} ${selected?"bg-emerald-100":r%2?"bg-slate-50":"bg-white"} ${n===0?"sticky left-0 z-[1] font-medium":""} ${rowOpens(row)&&!selected?"group-hover:bg-emerald-50":""}`}>
+                className={`${compact?"whitespace-nowrap px-2 py-1.5 align-middle":"max-w-md whitespace-pre-wrap break-words px-3 py-2"} border-b border-r border-slate-200 outline-offset-[-2px] focus:outline-2 focus:outline-emerald-800 ${c.kind==="number"?"text-right tabular-nums":""} ${selected?"bg-emerald-100":rowTone?.(row)==="green"?"bg-green-100 text-green-950":r%2?"bg-slate-50":"bg-white"} ${n===0?"sticky left-0 z-[1] font-medium":""} ${rowOpens(row)&&!selected?(rowTone?.(row)==="green"?"group-hover:bg-green-200":"group-hover:bg-emerald-50"):""}`}>
                 {renderCell?.(row,c)??contents(cell)}
               </td>;
             })}

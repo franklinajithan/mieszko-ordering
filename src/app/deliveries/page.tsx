@@ -68,6 +68,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
         </p>
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import workbook</button>
       </form></details>}
+      <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}><summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Saved delivery archive / import history</summary>
       <WorkbookGrid title="Delivery import history" scopeLabel="Current history page"
         columns={[{key:"book",label:"Workbook"},{key:"store",label:"Store"},{key:"rows",label:"Rows",kind:"number"},
           {key:"date",label:"Imported (London)"},{key:"status",label:"Source status"},{key:"original",label:"Original"}]}
@@ -75,7 +76,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
           rows:{text:String(row.count)},date:{text:row.local_time},status:{text:row.status_summary?row.status_summary+(row.status_missing?" · Some not supplied":""):"Not supplied"},
           original:row.can_export?{text:"Download "+row.name,href:`/api/delivery-imports/${row.id}`}:{text:"Unavailable"}}}))}/>
       {imports.length > rows.length && <Link className="mt-4 inline-block underline"
-        href={`/deliveries?before=${rows.at(-1)!.id}`}>Older imports</Link>}
+        href={`/deliveries?before=${rows.at(-1)!.id}`}>Older imports</Link>}</details>
     </main>
   );
 }

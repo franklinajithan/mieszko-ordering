@@ -52,8 +52,8 @@ export async function deliveryHistory(digest: string, before: string | null) {
       WHERE store_id = s.id ${before ? sql`AND id < ${before}` : sql``}
       ORDER BY id DESC LIMIT 31
     ) i CROSS JOIN LATERAL (
-      SELECT string_agg(DISTINCT NULLIF(btrim(o.normalised_values->>'status'),''),', ' ORDER BY NULLIF(btrim(o.normalised_values->>'status'),'')) AS status_summary,
-        count(*) FILTER(WHERE NULLIF(btrim(o.normalised_values->>'status'),'') IS NULL)::int AS status_missing
+      SELECT string_agg(DISTINCT NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=o.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),o.normalised_values->>'status')),''),', ' ORDER BY NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=o.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),o.normalised_values->>'status')),'')) AS status_summary,
+        count(*) FILTER(WHERE NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=o.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),o.normalised_values->>'status')),'') IS NULL)::int AS status_missing
       FROM mrms_delivery.observations o WHERE o.import_id=i.id
     ) status
     ORDER BY i.id DESC LIMIT 31
@@ -88,13 +88,13 @@ export async function deliveryImportDetails(digest: string, id: string, after: n
         SELECT source_row AS row, delivery_ref AS delivery, to_char(business_date, 'YYYY-MM-DD') AS day,
           supplier_ref AS supplier, delivered_quantity::text AS quantity,
           normalised_values->>'itemCode' AS code, normalised_values->>'barcode' AS barcode,
-          normalised_values->>'productName' AS product,NULLIF(btrim(normalised_values->>'status'),'') AS status
+          normalised_values->>'productName' AS product,NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=mrms_delivery.observations.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),normalised_values->>'status')),'') AS status
         FROM mrms_delivery.observations WHERE import_id = i.id AND source_row > ${after}
         ORDER BY source_row LIMIT 31
       ) row_data
     ) page CROSS JOIN LATERAL (
-      SELECT string_agg(DISTINCT NULLIF(btrim(o.normalised_values->>'status'),''),', ' ORDER BY NULLIF(btrim(o.normalised_values->>'status'),'')) AS status_summary,
-        count(*) FILTER(WHERE NULLIF(btrim(o.normalised_values->>'status'),'') IS NULL)::int AS status_missing
+      SELECT string_agg(DISTINCT NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=o.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),o.normalised_values->>'status')),''),', ' ORDER BY NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=o.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),o.normalised_values->>'status')),'')) AS status_summary,
+        count(*) FILTER(WHERE NULLIF(btrim(COALESCE((SELECT e.lifecycle FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=o.import_id ORDER BY e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC LIMIT 1),o.normalised_values->>'status')),'') IS NULL)::int AS status_missing
       FROM mrms_delivery.observations o WHERE o.import_id=i.id
     ) status
     WHERE i.id = ${id} AND mrms_identity.store_session_allows(${digest}, 'delivery', 'view', i.store_id)

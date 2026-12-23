@@ -29,7 +29,7 @@ def run(root, job):
     if end < start or end - start > timedelta(days=30):
         raise ValueError("invalid dates")
     output = job / "Deliveries"
-    args = [sys.executable, str(root / "delivery_downloader.py"), "--config", str(root / "stores.json"),
+    args = [sys.executable, str(HERE / "lifecycle_downloader.py"), str(root / "delivery_downloader.py"), "--config", str(root / "stores.json"),
             "--headless", "--start", start.isoformat(), "--end", end.isoformat(), "--output", str(output)]
     for s in stores: args.extend(["--store", s])
     for s in suppliers: args.extend(["--supplier", s])
