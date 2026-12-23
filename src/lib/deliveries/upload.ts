@@ -126,10 +126,11 @@ async function checkedArchive(bytes: Buffer, nebulaWideDefaultColumn = false) {
       }
       let text = new TextDecoder("utf-8", { fatal: true }).decode(NodeBuffer.concat(parts));
       // Nebula exports format all unused columns to XFD. Remove only the
-      // verified trailing formatting declaration, never cells or row data.
+      // known trailing formatting declaration, never cells or row data.
+      // The starting column varies with the user's Nebula column layout.
       // The same structural validator still rejects cells/ranges over 256.
       if (nebulaWideDefaultColumn && name === "xl/worksheets/sheet1.xml") {
-        text = text.replace(/<col min="67" max="16384" width="[0-9]+(?:\.[0-9]+)?" customWidth="1" style="[0-9]+"\/>/g, "");
+        text = text.replace(/<col min="([1-9][0-9]{0,2})" max="16384" width="[0-9]+(?:\.[0-9]+)?" customWidth="1" style="[0-9]+"\/>/g, (declaration, start: string) => Number(start) >= 2 && Number(start) <= maxSheetColumn ? "" : declaration);
       }
       validateXml(text);
       safe.file(name, text);

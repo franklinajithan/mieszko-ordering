@@ -24,13 +24,24 @@ describe("Nebula source deliveries",()=>{
     const out=await decodeNebulaWorkbook(await example(undefined,true),meta,store);
     expect(out.rows[0].source_row).toBe(2);
   });
-  it("clips only the Nebula trailing default formatting declaration",async()=>{
+  it.each([57,59,67,82])("clips the Nebula trailing default formatting declaration starting at %i",async(start)=>{
     const zip=await JSZip.loadAsync(await example());
     const name="xl/worksheets/sheet1.xml";
     const xml=await zip.file(name)!.async("string");
-    zip.file(name,xml.replace("<sheetData>",'<cols><col min="67" max="16384" width="9.140625" customWidth="1" style="1"/></cols><sheetData>'));
+    zip.file(name,xml.replace("<sheetData>",`<cols><col min="${start}" max="16384" width="9.140625" customWidth="1" style="1"/></cols><sheetData>`));
     const bytes=await zip.generateAsync({type:"nodebuffer"});
     expect((await decodeNebulaWorkbook(bytes,meta,store)).rows).toHaveLength(1);
+  });
+  it("does not bypass actual out-of-range cells or unsupported column declarations",async()=>{
+    const name="xl/worksheets/sheet1.xml";
+    for(const change of [
+      (s:string)=>s.replace("<sheetData>",'<cols><col min="59" max="16384" width="9.140625" customWidth="1" style="1"/></cols><sheetData>').replace("</row>",'<c r="XFD1" t="n"><v>1</v></c></row>'),
+      (s:string)=>s.replace("<sheetData>",'<cols><col min="1" max="16384" width="9.140625" customWidth="1" style="1"/></cols><sheetData>'),
+    ]){
+      const zip=await JSZip.loadAsync(await example());
+      zip.file(name,change(await zip.file(name)!.async("string")));
+      await expect(decodeNebulaWorkbook(await zip.generateAsync({type:"nodebuffer"}),meta,store)).rejects.toThrow("exceeds the workbook limits");
+    }
   });
   it("fails closed if the delivered quantity header changes",async()=>expect(decodeNebulaWorkbook(await example("Del Total Unit"),meta,store)).rejects.toThrow("Del Total Unit"));
   it("previews delivered and received quantities and source margin separately",async()=>{
