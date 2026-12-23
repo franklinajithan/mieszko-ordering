@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchDraftToReceipt, type ReceiptEvidenceLine } from "./draft-receipt-match";
+import { matchDraftToReceipt, ordinaryShortageCandidate, isWeightedDraft, draftDescriptionCheck, draftSupplierCheck, type ReceiptEvidenceLine } from "./draft-receipt-match";
 import type { ExtractedInvoice } from "./scan-extraction";
 
 const line: ExtractedInvoice["lines"][number] = {description:"Test",supplierProductCode:"0001",barcode:"00012",
@@ -38,6 +38,14 @@ describe("draft v receipt evidence",()=>{
     expect(matchDraftToReceipt([{...line,quantity:"10.5",netUnitCost:"4",netLineTotal:"41.90"}],
       [{...evidence,quantity:"10000",unit_cost:"0.004"}],true).rows[0].netEffects).toMatchObject({
       gap:"1.9",quantityEffect:"2",costEffect:"0",residual:"-0.1"});
+  });
+  it("separates weight from piece shortages and identifies discrepancies without a readable cost",()=>{
+    const kg=matchDraftToReceipt([line],[{...evidence,quantity:"1300"}],true).rows[0];
+    expect(isWeightedDraft(kg)).toBe(true);expect(ordinaryShortageCandidate(kg)).toBe(false);
+    const piece=matchDraftToReceipt([{...line,unit:"each",quantity:"3",netUnitCost:null}],[{...evidence,unit:"each",quantity:"2",unit_cost:null,product_name:"Other"}],true).rows[0];
+    expect(piece.quantityDifference).toBe("1");expect(ordinaryShortageCandidate(piece)).toBe(true);
+    expect(draftDescriptionCheck(piece)).toBe("Descriptions differ");expect(draftSupplierCheck(piece)).toBe("Supplier codes agree");
+    expect(ordinaryShortageCandidate(matchDraftToReceipt([{...line,unit:"unknown"}],[],true).rows[0])).toBe(false);
   });
   it("converts cases only after the explicit pack check",()=>{
     const billed={...line,unit:"case",packSize:"12",quantity:"2",netUnitCost:"24",netLineTotal:"48"};

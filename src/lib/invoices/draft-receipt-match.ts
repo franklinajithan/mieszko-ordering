@@ -5,7 +5,7 @@ import type { ExtractedInvoice } from "./scan-extraction";
 type DraftLine = ExtractedInvoice["lines"][number];
 export type ReceiptEvidenceLine = {
   row:number; item_code:string|null; barcode:string|null; supplier_code:string|null;
-  quantity:string; unit:string|null; unit_cost:string|null; case_size?:string|null;
+  product_name?:string|null; quantity:string; unit:string|null; unit_cost:string|null; case_size?:string|null;
 };
 const D = Decimal.clone({ precision:60 });
 function decimal(value:string|null) {
@@ -30,8 +30,8 @@ const label = {
 } as const;
 type State = keyof typeof label;
 type NetEffects = { invoiceNet:string; scannedNet:string; gap:string; quantityEffect:string; costEffect:string; residual:string };
-type Match = { invoiceRow:number; line:DraftLine; receipt:ReceiptEvidenceLine|null; state:State; label:string;
-  quantityCheck:string|null; costCheck:string|null; netEffects:NetEffects|null };
+export type DraftMatch = { invoiceRow:number; line:DraftLine; receipt:ReceiptEvidenceLine|null; state:State; label:string;
+  quantityCheck:string|null; costCheck:string|null; netEffects:NetEffects|null; quantityDifference:string|null; quantityDimension:"count"|"weight"|null };
 
 function indexed(list:ReceiptEvidenceLine[], key:"barcode"|"supplier_code") {
   const map=new Map<string,ReceiptEvidenceLine[]>();
@@ -46,7 +46,7 @@ function indexed(list:ReceiptEvidenceLine[], key:"barcode"|"supplier_code") {
 }
 export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidenceLine[], confirmedBasis = false, confirmedPacks = false) {
   const barcodes=indexed(evidence,"barcode"), supplier=indexed(evidence,"supplier_code");
-  const matches:Match[]=lines.map((line,index)=>{
+  const matches:DraftMatch[]=lines.map((line,index)=>{
     const barcode=line.barcode?.trim(), code=line.supplierProductCode?.trim();
     const b=(barcode?barcodes.get(barcode):null)??[], s=(code?supplier.get(code):null)??[];
     let state:State="not_found";
@@ -69,7 +69,7 @@ export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidence
       if(found.length===1) {candidate=found[0];state="match";}
       else if(found.length>1) state="ambiguous";
     }
-    return {invoiceRow:index+1,line,receipt:candidate,state,label:label[state],quantityCheck:null,costCheck:null,netEffects:null};
+    return {invoiceRow:index+1,line,receipt:candidate,state,label:label[state],quantityCheck:null,costCheck:null,netEffects:null,quantityDifference:null,quantityDimension:null};
   });
   const uses=new Map<number,number>();
   for(const m of matches) if(m.receipt && m.state==="match") uses.set(m.receipt.row,(uses.get(m.receipt.row)??0)+1);
@@ -93,6 +93,7 @@ export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidence
       continue;
     }
     const asQty=(qty:Decimal, factor:Decimal)=>qty.mul(factor);
+    if(iq&&rq){m.quantityDifference=asQty(iq,af.factor).minus(asQty(rq,bf.factor)).toFixed();m.quantityDimension=af.dimension;}
     m.quantityCheck=!iq||!rq?"Quantity unreadable or absent":asQty(iq,af.factor).eq(asQty(rq,bf.factor))?"Reported quantities agree":"Reported quantity differs";
     const perUnit=(cost:Decimal,factor:Decimal)=>cost.div(factor);
     m.costCheck=!invoiceCost||!receiptCost?"Reported cost unavailable":
@@ -110,4 +111,24 @@ export function matchDraftToReceipt(lines: DraftLine[], evidence:ReceiptEvidence
     }
   }
   return { rows:matches, unpaired:evidence.filter(line=>!used.has(line.row)) };
+}
+
+
+// Present discrepancies per verified unit dimension, independently of whether the price was readable.
+export function isWeightedDraft(m:DraftMatch){return basis(m.line.unit)==="kg"||basis(m.line.unit)==="g"||basis(m.receipt?.unit??null)==="kg"||basis(m.receipt?.unit??null)==="g";}
+export function ordinaryShortageCandidate(m:DraftMatch){
+  if(isWeightedDraft(m))return false;
+  const u=basis(m.line.unit);
+  return (m.state==="not_found"&&(u==="each"||u==="case"))||(m.state==="match"&&m.quantityDimension==="count"&&m.quantityDifference!==null&&new D(m.quantityDifference).gt(0));
+}
+export function draftDescriptionCheck(m:DraftMatch){
+  if(m.state!=="match"||!m.receipt)return "Verify product identity first";
+  const normal=(x:string|null|undefined)=>x?.trim().replace(/\s+/g," ").toLowerCase()??"";
+  const a=normal(m.line.description),b=normal(m.receipt.product_name);
+  return !a||!b?"Description missing":a===b?"Descriptions agree":"Descriptions differ";
+}
+export function draftSupplierCheck(m:DraftMatch){
+  if(!m.receipt||m.state!=="match")return m.label;
+  const a=m.line.supplierProductCode?.trim(),b=m.receipt.supplier_code?.trim();
+  return !a||!b?"Supplier code missing":a===b?"Supplier codes agree":"Supplier codes differ";
 }
