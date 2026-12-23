@@ -1,3 +1,5 @@
+import { NebulaDownload } from "@/components/deliveries/nebula-download";
+import { nebulaEnabled } from "@/lib/deliveries/nebula-jobs";
 import Link from "next/link";
 import {DeliveryStatusPolicy} from "@/components/deliveries/delivery-status-policy";
 import {WorkbookGrid} from "@/components/grid/workbook-grid";
@@ -32,6 +34,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
         <p className="mt-1 text-sm text-slate-600">Review source workbooks, verify delivery evidence and trace historical imports by store.</p>
       </header>
       <DeliveryStatusPolicy/>
+      {account.can_manage_users && nebulaEnabled() && <NebulaDownload/>}
       {error && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">{error.slice(0, 300)}</p>}
       {result === "saved" && <p role="status" className="mt-3">Workbook imported.</p>}
       {result === "duplicate" && <p role="status" className="mt-3">This workbook was already imported for the selected store.</p>}

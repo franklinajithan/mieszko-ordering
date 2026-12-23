@@ -101,7 +101,7 @@ function workbookXmlValidator() {
 }
 
 /** Decode and repackage bounded XML parts before passing the archive to ExcelJS. */
-async function checkedArchive(bytes: Buffer) {
+async function checkedArchive(bytes: Buffer, nebulaWideDefaultColumn = false) {
   const archive = await openArchive(bytes);
   const safe = new JSZip();
   const names = new Set<string>();
@@ -124,7 +124,13 @@ async function checkedArchive(bytes: Buffer) {
         if (expanded > maxExpandedSize) throw new Error("Expansion limit exceeded");
         parts.push(chunk);
       }
-      const text = new TextDecoder("utf-8", { fatal: true }).decode(NodeBuffer.concat(parts));
+      let text = new TextDecoder("utf-8", { fatal: true }).decode(NodeBuffer.concat(parts));
+      // Nebula exports format all unused columns to XFD. Remove only the
+      // verified trailing formatting declaration, never cells or row data.
+      // The same structural validator still rejects cells/ranges over 256.
+      if (nebulaWideDefaultColumn && name === "xl/worksheets/sheet1.xml") {
+        text = text.replace(/<col min="67" max="16384" width="[0-9]+(?:\.[0-9]+)?" customWidth="1" style="[0-9]+"\/>/g, "");
+      }
       validateXml(text);
       safe.file(name, text);
     }
@@ -135,11 +141,11 @@ async function checkedArchive(bytes: Buffer) {
   }
 }
 
-export async function loadCheckedWorkbook(bytes: Buffer) {
+export async function loadCheckedWorkbook(bytes: Buffer, nebulaWideDefaultColumn = false) {
   if (bytes.length < 1 || bytes.length > maxWorkbookSize) throw new DeliveryInputError("Upload an XLSX workbook of up to 4 MB.");
   const workbook = new ExcelJS.Workbook();
   try {
-    await workbook.xlsx.load(await checkedArchive(bytes));
+    await workbook.xlsx.load(await checkedArchive(bytes, nebulaWideDefaultColumn));
   } catch {
     throw new DeliveryInputError("This file is not a supported XLSX workbook or exceeds the workbook limits.");
   }
@@ -149,6 +155,11 @@ export async function loadCheckedWorkbook(bytes: Buffer) {
 
 export async function decodeDeliveryUpload(bytes: Buffer, mapping: DeliveryWorkbookMapping, store: { code: string; name: string }) {
   const workbook = await loadCheckedWorkbook(bytes);
+  return decodeDeliveryWorkbook(workbook, mapping, store);
+}
+
+/** Reuse the same bounded row validation for a verified Nebula detail export. */
+export function decodeDeliveryWorkbook(workbook: ExcelJS.Workbook, mapping: DeliveryWorkbookMapping, store: { code: string; name: string }) {
   const sheet = workbook.getWorksheet(mapping.worksheet);
   if (sheet && sheet.rowCount > maxRows + mapping.headerRow) throw new DeliveryInputError("Use up to 10,000 worksheet rows per import.");
   const allowedStores = [store.code.toLowerCase(), store.name.toLowerCase()];

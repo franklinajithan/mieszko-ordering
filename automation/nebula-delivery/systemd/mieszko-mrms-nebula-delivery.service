@@ -1,0 +1,16 @@
+[Unit]
+Description=MRMS read-only Nebula delivery download worker
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=backend
+Group=backend
+UMask=0077
+Environment=HOME=/home/backend
+Environment=PLAYWRIGHT_BROWSERS_PATH=/home/backend/.mrms-nebula-delivery/browsers
+ExecStart=/home/backend/.mrms-nebula-delivery/venv/bin/python /home/backend/mieszko-mrms-v2/automation/nebula-delivery/worker.py /home/backend/.mrms-nebula-delivery
+TimeoutStartSec=7500
+NoNewPrivileges=true
+PrivateTmp=true
+Nice=10

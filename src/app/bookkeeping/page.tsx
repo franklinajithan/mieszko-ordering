@@ -1,3 +1,4 @@
+import { nebulaEnabled } from "@/lib/deliveries/nebula-jobs";
 import Link from "next/link";
 import { WorkbookGrid } from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
@@ -100,6 +101,7 @@ export default async function BookkeepingPage({ searchParams }: {
         {catalogueFollowupsEnabled()&&<Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/catalogue">Catalogue and HO queue</Link>}
         <Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/closeout">Invoice closeout</Link>
         {claimFollowupsEnabled()&&<Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium" href="/bookkeeping/claims">Supplier claim follow-ups</Link>}
+        {account.can_manage_users && nebulaEnabled() && <Link className="rounded-lg bg-emerald-800 px-3 py-2 text-sm font-medium text-white" href="/deliveries#nebula-download">Download deliveries</Link>}
         {paymentBookImportsEnabled() && <Link className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-800" href="/bookkeeping/payment-book">Payment Book import</Link>}
       </div>
       <p className="mt-3 text-sm text-slate-600">Open is temporary invoice checking; closed history is separate. Unknown/mixed source status needs review. Suspended and deleted are held apart from the default queue.</p>

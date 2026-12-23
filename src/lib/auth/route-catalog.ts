@@ -88,6 +88,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/delivery-imports/[id]/catalogue/[row]": { module: "delivery", methods: { POST: "view" } },
   "/api/delivery-imports/[id]": { module: "delivery", methods: { GET: "export" } },
   "/api/delivery-imports": { module: "delivery", methods: { POST: "create" } },
+  "/api/delivery-imports/nebula": { module: "delivery", methods: { GET: "view", POST: "create" } },
   "/api/delivery-quality/[id]": { module: "delivery_quality", methods: { POST: "edit" } },
   "/api/departments/[id]": { module: "departments", methods: { PATCH: "edit" } },
   "/api/departments/mappings/apply": { module: "departments", methods: { POST: "create" } },
