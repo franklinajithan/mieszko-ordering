@@ -144,7 +144,9 @@ export function NebulaDownload(){
   },[job,status,archiveKey,retryArchive]);
   const running=status==="running"||status==="queued";
   const workbooks=rows.filter(r=>["DOWNLOADED","SKIPPED"].includes(r.status)).length;
-  const failures=rows.filter(r=>["FAILED","STORE_FAILED","NOT_FOUND"].includes(r.status));
+  const reused=rows.filter(r=>r.status==="ARCHIVED_CLOSED").length;
+  const unknown=rows.filter(r=>r.delivery&&(!r.lifecycle||r.lifecycle==="Unknown")).length;
+  const failures=rows.filter(r=>["FAILED","STORE_FAILED","NOT_FOUND","NOT_FOUND_ALL"].includes(r.status));
   const allResults=rows.filter(r=>r.delivery);
   const resultList=allResults.filter(r=>lifecycleFilter==="all"||
     (lifecycleFilter==="active"?["Open","Suspended"].includes(r.lifecycle):
@@ -206,8 +208,11 @@ export function NebulaDownload(){
         </select></label>
         <span role="status" className={"rounded px-2 py-1 text-xs font-semibold "+statusClass(status)}>{job?labelStatus(status||"loading"):"No run"}</span>
         <span className="font-medium text-slate-700">{workbooks} workbooks</span>
+        <span className="font-medium text-emerald-800">{reused} already archived</span>
         <span className={failures.length?"font-medium text-amber-800":"text-slate-600"}>{failures.length} errors</span>
       </div>
+      {running&&<p role="status" className="mb-2 rounded bg-sky-50 p-2 text-sm text-sky-900">Searching and downloading deliveries. Results appear as each workbook is saved.</p>}
+      {unknown>0&&<p className="mb-2 rounded bg-amber-50 p-2 text-sm text-amber-900">{unknown} unverified deliveries. <button type="button" className="font-semibold underline" onClick={()=>setLifecycleFilter("Unknown")}>View unverified deliveries</button>. They are excluded from confirmed ordering history.</p>}
       {opening!==null&&<p role="status" className="mb-2 text-sm font-medium text-emerald-800">Opening delivery…</p>}
       {error&&<p role="alert" className="mb-2 rounded bg-amber-50 p-2 text-sm text-amber-900">{error}</p>}
       {failures.filter(r=>!r.delivery).length>0&&<div role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{failures.filter(r=>!r.delivery).map(r=><div key={r.index}>{r.store}: {labelStatus(r.status)}</div>)}</div>}
@@ -244,6 +249,7 @@ export function NebulaDownload(){
             if(column.key==="delivery"&&r.available)return <button type="button" disabled={busy||archive.running} className="font-semibold text-emerald-800 underline underline-offset-2 disabled:opacity-50" onClick={()=>openDelivery(r)}>{r.delivery}</button>;
             if(column.key==="date")return formatDate(r.date);
             if(column.key==="lifecycle")return <span className={"rounded px-1.5 py-0.5 text-xs font-semibold "+(r.lifecycle==="Closed"?"bg-green-200 text-green-950":r.lifecycle==="Open"?"bg-sky-100 text-sky-900":r.lifecycle==="Suspended"?"bg-amber-100 text-amber-900":"bg-slate-200 text-slate-700")}>{r.lifecycle||"Unknown"}</span>;
+            if(column.key==="status"&&r.status==="ARCHIVED_CLOSED")return <span className="rounded bg-green-200 px-1.5 py-0.5 text-xs font-semibold text-green-950">Already archived</span>;
             if(column.key==="status")return <span className={"rounded px-1.5 py-0.5 text-xs font-medium "+statusClass(r.status)}>{labelStatus(r.status)}</span>;
             if(!r.available)return undefined;
             if(column.key==="items")return <button type="button" className={smallAction} disabled={busy} onClick={()=>view(r)}>View items</button>;

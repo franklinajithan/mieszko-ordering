@@ -8,8 +8,8 @@ import { guardApi } from "@/lib/auth/access";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
-import { deliveryHistory, deliveryImportsEnabled, deliveryStoreForUpload, saveDeliveryImport } from "@/lib/deliveries/imports";
-import { nebulaEnabled, nebulaChoices, jobHistory, jobFor, queueJob, startSchema, resultRows, originalFile } from "@/lib/deliveries/nebula-jobs";
+import { deliveryHistory, deliveryImportsEnabled, deliveryStoreForUpload, saveDeliveryImport, originalDeliveryFile } from "@/lib/deliveries/imports";
+import { nebulaEnabled, nebulaChoices, jobHistory, jobFor, queueJob, startSchema, resultRows, originalFile, type ClosedRecord } from "@/lib/deliveries/nebula-jobs";
 import { decodeNebulaWorkbook, nebulaPreview } from "@/lib/deliveries/nebula-workbook";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 
@@ -36,6 +36,44 @@ async function readInput(request:Request){
   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>32768){await reader.cancel();throw new DeliveryInputError("Request too large.");}chunks.push(value);}
   try{return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;}catch{throw new DeliveryInputError("Invalid request.");}
 }
+async function closedArchive(digest:string){
+  // The store + delivery number is the source identity, regardless of supplier
+  // or date changes. Rank all verified observations before filtering Closed.
+  const records=await getDb().execute<{store_id:number;delivery:string;id:string;supplier:string;date:string;dispatch:string}>(sql`
+    WITH latest AS (
+      SELECT DISTINCT ON (i.store_id,i.mapping->'nebula'->>'delivery')
+        i.store_id,i.mapping->'nebula'->>'delivery' AS delivery,i.id::text AS id,
+        i.mapping->'nebula'->>'supplier' AS supplier,i.mapping->'nebula'->>'date' AS date,
+        i.mapping->'nebula'->>'dispatch' AS dispatch,e.lifecycle
+      FROM mrms_delivery.nebula_lifecycle e JOIN mrms_delivery.imports i ON i.id=e.import_id
+      WHERE i.mapping->'nebula'->>'delivery' ~ '^[0-9]{1,20}$'
+        AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)
+        AND mrms_identity.store_session_allows(${digest},'delivery','create',i.store_id)
+      ORDER BY i.store_id,i.mapping->'nebula'->>'delivery',e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC
+    )
+    SELECT store_id,delivery,id,supplier,date,COALESCE(dispatch,'') AS dispatch
+      FROM latest WHERE lifecycle='Closed' AND date IS NOT NULL AND supplier IS NOT NULL
+  `);
+  const mapped:Record<number,Record<string,ClosedRecord>>={};
+  for(const r of records)(mapped[r.store_id]??={})[r.delivery]={id:r.id,supplier:r.supplier,date:r.date,dispatch:r.dispatch};
+  return mapped;
+}
+async function archivedLink(result:Awaited<ReturnType<typeof jobFor>>,index:number,digest:string){
+  const row=(await resultRows(result)).find(r=>r.index===index);
+  if(!row||row.status!=="ARCHIVED_CLOSED"||row.lifecycle!=="Closed")return null;
+  const candidate=result.job.closedByStore?.[row.store]?.[row.delivery];
+  if(!candidate)return null;
+  const [match]=await getDb().execute<{id:string;row:number}>(sql`
+    SELECT i.id::text AS id,min(o.source_row)::int AS row
+    FROM mrms_delivery.imports i JOIN mrms_delivery.observations o ON o.import_id=i.id
+    WHERE i.id=${candidate.id} AND i.store_id=${result.job.storeIds[row.store]}
+      AND i.mapping->'nebula'->>'delivery'=${row.delivery}
+      AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)
+      AND EXISTS(SELECT 1 FROM mrms_delivery.nebula_lifecycle e WHERE e.import_id=i.id AND e.lifecycle='Closed')
+    GROUP BY i.id
+  `);
+  return match??null;
+}
 export const GET=guardApi(async(request:Request)=>{
   const auth=await context(request);if(!auth)return denied();
   const q=new URL(request.url).searchParams,id=q.get("id");
@@ -44,7 +82,9 @@ export const GET=guardApi(async(request:Request)=>{
     const result=await jobFor(id,auth.account.id,auth.stores);
     if(q.has("index")){
       const parsed=selection.parse({id,index:Number(q.get("index"))});
-      const file=await originalFile(result,parsed.index);
+      const saved=await archivedLink(result,parsed.index,auth.digest);
+      const archivedFile=saved?await originalDeliveryFile(auth.digest,saved.id):null;
+      const file=archivedFile?{bytes:archivedFile.original_file,name:archivedFile.original_name}:await originalFile(result,parsed.index);
       if(q.get("download")==="1"){
         const name=file.name.replace(/[^a-zA-Z0-9_.-]/g,"_").slice(0,180);
         return new Response(new Uint8Array(file.bytes),{headers:{...headers,"Content-Type":"application/octet-stream","X-Content-Type-Options":"nosniff","Content-Disposition":'attachment; filename="'+name+'"'}});
@@ -57,7 +97,7 @@ export const GET=guardApi(async(request:Request)=>{
       SELECT manifest_index FROM mrms_delivery.nebula_lifecycle WHERE job_id=${result.id}
     `);
     const archived=new Set(saved.map(r=>r.manifest_index));
-    return json({status:result.status,dryRun:result.job.dryRun,rows:all.map(({file,...row})=>({...row,archived:archived.has(row.index),available:!result.job.dryRun&&["completed","partial"].includes(result.status)&&["DOWNLOADED","SKIPPED"].includes(row.status)}))});
+    return json({status:result.status,dryRun:result.job.dryRun,rows:all.map(({file,...row})=>({...row,archived:archived.has(row.index)||row.status==="ARCHIVED_CLOSED",available:!result.job.dryRun&&["running","completed","partial"].includes(result.status)&&["DOWNLOADED","SKIPPED","ARCHIVED_CLOSED"].includes(row.status)}))});
   }catch(error){return json({error:error instanceof DeliveryInputError?error.message:"This run or workbook is unavailable."},400);}
 });
 export const POST=guardApi(async(request:Request)=>{
@@ -67,11 +107,13 @@ export const POST=guardApi(async(request:Request)=>{
     if(start.success){
       const recent=await jobHistory(auth.account.id,auth.stores);
       if(recent.some(x=>x.status==="queued"||x.status==="running"))return json({error:"A download is already queued or running."},409);
-      return json({id:await queueJob(start.data,auth.account.id,auth.stores)},202);
+      return json({id:await queueJob(start.data,auth.account.id,auth.stores,await closedArchive(auth.digest))},202);
     }
     const selected=importSchema.safeParse(body);
     if(!selected.success)return json({error:"Choose valid shops, dates (up to 31 days), or a downloaded delivery."},400);
     const result=await jobFor(selected.data.id,auth.account.id,auth.stores);
+    const archived=await archivedLink(result,selected.data.index,auth.digest);
+    if(archived)return json({outcome:"already archived",deliveryUrl:"/deliveries/"+archived.id,invoiceUrl:"/deliveries/"+archived.id+"/invoice-scan/"+archived.row});
     const {record,bytes,name}=await originalFile(result,selected.data.index);
     const store=await deliveryStoreForUpload(auth.digest,result.job.storeIds[record.store]);
     if(!store)return denied();

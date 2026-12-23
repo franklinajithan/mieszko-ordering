@@ -13,10 +13,12 @@ const root = () => {
 const readJson = async (file: string) => JSON.parse(await readFile(file, "utf8")) as unknown;
 const storeConfig = z.record(z.string(), z.object({name:z.string(),url:z.string()}));
 const suppliersSchema = z.array(z.object({name:z.string()}));
+const closedRecord = z.object({id:z.string().regex(/^[1-9][0-9]{0,18}$/),supplier:z.string(),date:z.string(),dispatch:z.string()});
+export type ClosedRecord=z.infer<typeof closedRecord>;
 const jobSchema = z.object({
   owner:z.string(), stores:z.array(z.string()), storeIds:z.record(z.string(),z.number().int().positive()),
   start:z.string(),end:z.string(),suppliers:z.array(z.string()),deliveryIds:z.array(z.string()),
-  dryRun:z.boolean(),created:z.string(),
+  dryRun:z.boolean(),created:z.string(),closedByStore:z.record(z.string(),z.record(z.string(),closedRecord)).optional(),
 });
 export type Job = z.infer<typeof jobSchema>;
 export type Shop = {id:number;name:string;code:string};
@@ -38,7 +40,7 @@ export const startSchema = z.object({
   suppliers:z.array(z.string()).max(100),deliveryIds:z.array(z.string().regex(/^\d{1,20}$/)).max(100),
   start:day,end:day,dryRun:z.boolean(),
 }).strict().refine(v=>v.start<=v.end && Date.parse(v.end)-Date.parse(v.start)<=30*86400000,"Choose at most 31 days");
-export async function queueJob(input:z.infer<typeof startSchema>, owner:string, stores:Shop[]) {
+export async function queueJob(input:z.infer<typeof startSchema>, owner:string, stores:Shop[], archived:Record<number,Record<string,ClosedRecord>>={}) {
   const choices = await nebulaChoices(stores);
   const keys = [...new Set(input.stores)];
   const storeIds:Record<string,number> = {};
@@ -53,7 +55,8 @@ export async function queueJob(input:z.infer<typeof startSchema>, owner:string, 
   const id = randomUUID().replace(/-/g,"");
   const dir=path.join(jobs,id);
   await mkdir(dir,{mode:0o700});
-  const spec:Job={owner,stores:keys,storeIds,start:input.start,end:input.end,suppliers:[...new Set(input.suppliers)],deliveryIds:[...new Set(input.deliveryIds)],dryRun:input.dryRun,created:new Date().toISOString()};
+  const closedByStore=Object.fromEntries(keys.map(key=>[key,archived[storeIds[key]]??{}]));
+  const spec:Job={owner,stores:keys,storeIds,closedByStore,start:input.start,end:input.end,suppliers:[...new Set(input.suppliers)],deliveryIds:[...new Set(input.deliveryIds)],dryRun:input.dryRun,created:new Date().toISOString()};
   await writeFile(path.join(dir,"request.tmp"),JSON.stringify(spec),{mode:0o600,flag:"wx"});
   await writeFile(path.join(dir,"state.json"),JSON.stringify({status:"queued"}),{mode:0o600,flag:"wx"});
   await rename(path.join(dir,"request.tmp"),path.join(dir,"request.json"));
@@ -101,7 +104,7 @@ export async function resultRows(result:Awaited<ReturnType<typeof jobFor>>) {
   });
 }
 export async function originalFile(result:Awaited<ReturnType<typeof jobFor>>,index:number) {
-  if(!["completed","partial"].includes(result.status)||result.job.dryRun) throw new Error("Run not ready");
+  if(!["running","completed","partial"].includes(result.status)||result.job.dryRun) throw new Error("Run not ready");
   const record=(await resultRows(result)).find(r=>r.index===index);
   if(!record||!["DOWNLOADED","SKIPPED"].includes(record.status)||!record.file.toLowerCase().endsWith(".xlsx")) throw new Error("No verified workbook");
   const dir=await realpath(path.join(result.dir,"Deliveries")), file=await realpath(record.file);
