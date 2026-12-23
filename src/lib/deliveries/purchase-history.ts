@@ -1,6 +1,7 @@
 import "server-only";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import {observedLifecycleFences} from "./nebula-jobs";
 import {closedHistoryPredicate} from "./closed-history";
 import { userId } from "@/lib/auth/admin-form";
 
@@ -46,12 +47,13 @@ function permittedPurchaseStores(digest: string, store: number | null) {
   `;
 }
 
-export function observedPurchaseHistory(input: {
+export async function observedPurchaseHistory(input: {
   digest: string; code: string; kind: keyof typeof identifierFields; store: number | null;
   cursor: ReturnType<typeof purchaseHistoryCursor>;
 }) {
   const { digest, code, kind, store, cursor } = input;
   const field = identifierFields[kind];
+  const fences=await observedLifecycleFences();
   return getDb().execute<PurchaseObservation>(sql`
     WITH permitted_stores AS MATERIALIZED (${permittedPurchaseStores(digest, store)})
     SELECT o.import_id, o.source_row AS row, to_char(o.business_date, 'YYYY-MM-DD') AS day,
@@ -63,13 +65,14 @@ export function observedPurchaseHistory(input: {
     JOIN mrms_delivery.imports i ON i.id = o.import_id
     JOIN permitted_stores s ON s.id = i.store_id
     WHERE ${field} = ${code}
-      ${closedHistoryPredicate("i")}
+      ${closedHistoryPredicate("i",fences)}
       ${cursor ? sql`AND (o.business_date, o.import_id, o.source_row) < (${cursor.day}::date, ${cursor.id}::bigint, ${cursor.row}::integer)` : sql``}
     ORDER BY o.business_date DESC, o.import_id DESC, o.source_row DESC LIMIT 31
   `);
 }
 
-export function observedSupplierMappings(digest: string, code: string, store: number | null) {
+export async function observedSupplierMappings(digest: string, code: string, store: number | null) {
+  const fences=await observedLifecycleFences();
   return getDb().execute<{
     store_id: number; store: string; supplier_ref: string; item_code: string | null; barcode: string | null;
     case_size: string | null; first_seen: string; last_seen: string;
@@ -84,7 +87,7 @@ export function observedSupplierMappings(digest: string, code: string, store: nu
       JOIN mrms_delivery.imports i ON i.id = o.import_id
       JOIN permitted_stores s ON s.id = i.store_id
       WHERE (o.normalised_values->>'supplierProductCode') = ${code}
-        ${closedHistoryPredicate("i")}
+        ${closedHistoryPredicate("i",fences)}
     )
     SELECT store_id, store, supplier_ref, item_code, barcode, case_size,
       to_char(min(business_date), 'YYYY-MM-DD') AS first_seen,
@@ -112,11 +115,12 @@ export function supplierReportCursor(input?: string) {
   }
 }
 
-export function latestBarcodeSuppliers(input: {
+export async function latestBarcodeSuppliers(input: {
   digest: string; store: number | null; item: string;
   after: ReturnType<typeof supplierReportCursor>;
 }) {
   const { digest, store, item, after } = input;
+  const fences=await observedLifecycleFences();
   return getDb().execute<{
     item_code: string; product_name: string | null; barcode: string; barcode_date: string;
     supplier_id: string; supplier_name: string | null; supplier_product_code: string;
@@ -139,7 +143,7 @@ export function latestBarcodeSuppliers(input: {
       JOIN mrms_delivery.imports i ON i.id = o.import_id
       JOIN permitted_stores s ON s.id = i.store_id
       WHERE o.delivered_quantity > 0
-        ${closedHistoryPredicate("i")}
+        ${closedHistoryPredicate("i",fences)}
         AND NULLIF(o.normalised_values->>'itemCode', '') IS NOT NULL
         AND NULLIF(o.normalised_values->>'barcode', '') IS NOT NULL
         ${item ? sql`AND (o.normalised_values->>'itemCode') = ${item}` : sql``}

@@ -9,7 +9,7 @@ import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
 import { readSession } from "@/lib/auth/session";
 import { deliveryHistory, deliveryImportsEnabled, deliveryStoreForUpload, saveDeliveryImport, originalDeliveryFile } from "@/lib/deliveries/imports";
-import { nebulaEnabled, nebulaChoices, jobHistory, jobFor, queueJob, startSchema, resultRows, originalFile, type ClosedRecord } from "@/lib/deliveries/nebula-jobs";
+import { nebulaEnabled, nebulaChoices, jobHistory, jobFor, queueJob, startSchema, resultRows, originalFile, observedLifecycleFences, lifecycleFenceAllows, type ClosedRecord } from "@/lib/deliveries/nebula-jobs";
 import { decodeNebulaWorkbook, nebulaPreview } from "@/lib/deliveries/nebula-workbook";
 import { DeliveryInputError } from "@/lib/deliveries/upload";
 
@@ -39,23 +39,27 @@ async function readInput(request:Request){
 async function closedArchive(digest:string){
   // The store + delivery number is the source identity, regardless of supplier
   // or date changes. Rank all verified observations before filtering Closed.
-  const records=await getDb().execute<{store_id:number;delivery:string;id:string;supplier:string;date:string;dispatch:string}>(sql`
+  const fences=await observedLifecycleFences();
+  const records=await getDb().execute<{store_id:number;delivery:string;id:string;supplier:string;date:string;dispatch:string;verified_at:string;verified_job:string}>(sql`
     WITH latest AS (
       SELECT DISTINCT ON (i.store_id,i.mapping->'nebula'->>'delivery')
         i.store_id,i.mapping->'nebula'->>'delivery' AS delivery,i.id::text AS id,
         i.mapping->'nebula'->>'supplier' AS supplier,i.mapping->'nebula'->>'date' AS date,
-        i.mapping->'nebula'->>'dispatch' AS dispatch,e.lifecycle
+        i.mapping->'nebula'->>'dispatch' AS dispatch,e.lifecycle,e.observed_at::text AS verified_at,e.job_id AS verified_job
       FROM mrms_delivery.nebula_lifecycle e JOIN mrms_delivery.imports i ON i.id=e.import_id
       WHERE i.mapping->'nebula'->>'delivery' ~ '^[0-9]{1,20}$'
         AND mrms_identity.store_session_allows(${digest},'delivery','view',i.store_id)
         AND mrms_identity.store_session_allows(${digest},'delivery','create',i.store_id)
       ORDER BY i.store_id,i.mapping->'nebula'->>'delivery',e.observed_at DESC,e.recorded_at DESC,e.job_id DESC,e.manifest_index DESC
     )
-    SELECT store_id,delivery,id,supplier,date,COALESCE(dispatch,'') AS dispatch
+    SELECT store_id,delivery,id,supplier,date,COALESCE(dispatch,'') AS dispatch,verified_at,verified_job
       FROM latest WHERE lifecycle='Closed' AND date IS NOT NULL AND supplier IS NOT NULL
   `);
   const mapped:Record<number,Record<string,ClosedRecord>>={};
-  for(const r of records)(mapped[r.store_id]??={})[r.delivery]={id:r.id,supplier:r.supplier,date:r.date,dispatch:r.dispatch};
+  for(const r of records){
+    if(!lifecycleFenceAllows(fences,r.store_id,r.delivery,r.verified_at,r.verified_job))continue;
+    (mapped[r.store_id]??={})[r.delivery]={id:r.id,supplier:r.supplier,date:r.date,dispatch:r.dispatch,verifiedAt:new Date(r.verified_at).toISOString(),verifiedJob:r.verified_job};
+  }
   return mapped;
 }
 async function archivedLink(result:Awaited<ReturnType<typeof jobFor>>,index:number,digest:string){
@@ -63,6 +67,8 @@ async function archivedLink(result:Awaited<ReturnType<typeof jobFor>>,index:numb
   if(!row||row.status!=="ARCHIVED_CLOSED"||row.lifecycle!=="Closed")return null;
   const candidate=result.job.closedByStore?.[row.store]?.[row.delivery];
   if(!candidate)return null;
+  const current=(await closedArchive(digest))[result.job.storeIds[row.store]]?.[row.delivery];
+  if(!current||current.id!==candidate.id)return null;
   const [match]=await getDb().execute<{id:string;row:number}>(sql`
     SELECT i.id::text AS id,min(o.source_row)::int AS row
     FROM mrms_delivery.imports i JOIN mrms_delivery.observations o ON o.import_id=i.id
@@ -97,7 +103,15 @@ export const GET=guardApi(async(request:Request)=>{
       SELECT manifest_index FROM mrms_delivery.nebula_lifecycle WHERE job_id=${result.id}
     `);
     const archived=new Set(saved.map(r=>r.manifest_index));
-    return json({status:result.status,dryRun:result.job.dryRun,rows:all.map(({file,...row})=>({...row,archived:archived.has(row.index)||row.status==="ARCHIVED_CLOSED",available:!result.job.dryRun&&["running","completed","partial"].includes(result.status)&&["DOWNLOADED","SKIPPED","ARCHIVED_CLOSED"].includes(row.status)}))});
+    const current=all.some(r=>r.status==="ARCHIVED_CLOSED")?await closedArchive(auth.digest):{};
+    return json({status:result.status,dryRun:result.job.dryRun,rows:all.map(({file,...row})=>{
+      const archive=row.status==="ARCHIVED_CLOSED"&&row.lifecycle==="Closed"&&!!result.job.closedByStore?.[row.store]?.[row.delivery]
+        &&current[result.job.storeIds[row.store]]?.[row.delivery]?.id===result.job.closedByStore[row.store][row.delivery].id;
+      const stale=row.status==="ARCHIVED_CLOSED"&&!archive;
+      return {...row,archived:!stale&&(archived.has(row.index)||archive),
+        available:!result.job.dryRun&&["running","completed","partial"].includes(result.status)&&(["DOWNLOADED","SKIPPED"].includes(row.status)||archive),
+        ...(stale?{status:"RECHECK_REQUIRED",lifecycle:"Unknown",message:"Saved Closed copy no longer covers the latest source observation. Recheck delivery."}:{})};
+    })});
   }catch(error){return json({error:error instanceof DeliveryInputError?error.message:"This run or workbook is unavailable."},400);}
 });
 export const POST=guardApi(async(request:Request)=>{

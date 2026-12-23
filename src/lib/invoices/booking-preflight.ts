@@ -1,5 +1,7 @@
 import "server-only";
 import {createHash} from "node:crypto";
+import {observedLifecycleFences} from "@/lib/deliveries/nebula-jobs";
+import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import {sql} from "drizzle-orm";
 import {matchedTaxReview,taxReviewRequired,taxReviewEnabled} from "./invoice-tax-review";
 import Decimal from "decimal.js";
@@ -23,6 +25,7 @@ export function bookingBlockers(s:BookingSnapshot){
 }
 // Always re-run from scoped current source records, not the browser preview.
 export async function bookingSnapshot(db:Executor,digest:string,id:string):Promise<BookingSnapshot|undefined>{
+ const fences=await observedLifecycleFences();
  const [snapshot]=await db.execute<BookingSnapshot>(sql`
  WITH i AS MATERIALIZED (
  SELECT v.*,rv.delivery_import_id,rv.outcome,rv.verified_basis,t.gross_amount
@@ -70,7 +73,7 @@ export async function bookingSnapshot(db:Executor,digest:string,id:string):Promi
  FROM booked_lines l LEFT JOIN checked c ON c.mapped=l.source_row GROUP BY l.source_row,l.invoiced_units,l.net_unit_cost
  ), claims AS (
  SELECT r.id,r.affected_qty::text,r.reason,d.version,d.confirmation_id,dispatch.version AS sent_version,
- (SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row) AS latest_count,
+ CASE WHEN ${reviewedScanSourceCurrent(sql`r.invoice_id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=d.confirmation_id)`,fences)} THEN (SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row) END AS latest_count,
  (d.net_value+d.vat_value)::text AS claim_gross,
  COALESCE((SELECT sum(a.gross_amount) FROM mrms_invoice.claim_credit_allocations a WHERE a.issue_id=r.id),0)::text AS credited
  FROM i JOIN mrms_invoice.receiving_issues r ON r.invoice_id=i.id
@@ -85,8 +88,8 @@ export async function bookingSnapshot(db:Executor,digest:string,id:string):Promi
  (SELECT count(*)::int FROM compared WHERE received<>invoiced_units OR NOT prices_ok) AS different_lines,
  (SELECT count(*)::int FROM claims WHERE sent_version IS NULL OR confirmation_id IS DISTINCT FROM latest_count OR claim_gross::numeric IS DISTINCT FROM credited::numeric OR claim_gross::numeric<=0) AS pending_claims,
  (SELECT count(*)::int FROM (SELECT DISTINCT ON (c.line_row) c.line_row,c.outcome,c.same_invoice_value FROM mrms_invoice.receipt_confirmations c WHERE c.invoice_id=i.id ORDER BY c.line_row,c.id DESC) latest WHERE (latest.outcome='shortage_review' OR NOT latest.same_invoice_value) AND NOT EXISTS(SELECT 1 FROM mrms_invoice.receiving_issues r WHERE r.invoice_id=i.id AND r.line_row=latest.line_row)) AS unresolved_counts,
- CASE WHEN EXISTS(SELECT 1 FROM selected) THEN EXISTS(SELECT 1 FROM selected a WHERE (a.review_version+1=i.review_version OR (i.outcome='reconciled' AND i.verified_basis AND a.review_version<i.review_version)) AND NOT EXISTS(SELECT 1 FROM mrms_invoice.allocation_revisions n WHERE n.invoice_id=a.invoice_id AND n.version>a.version))
- ELSE COALESCE(i.outcome='reconciled' AND i.verified_basis AND i.delivery_import_id IS NOT NULL,false) END AS review_ok,
+ (${reviewedScanSourceCurrent(sql`i.id`,sql`clock_timestamp()`,fences)} AND CASE WHEN EXISTS(SELECT 1 FROM selected) THEN EXISTS(SELECT 1 FROM selected a WHERE (a.review_version+1=i.review_version OR (i.outcome='reconciled' AND i.verified_basis AND a.review_version<i.review_version)) AND NOT EXISTS(SELECT 1 FROM mrms_invoice.allocation_revisions n WHERE n.invoice_id=a.invoice_id AND n.version>a.version))
+ ELSE COALESCE(i.outcome='reconciled' AND i.verified_basis AND i.delivery_import_id IS NOT NULL,false) END) AS review_ok,
  (SELECT COALESCE(jsonb_agg(to_jsonb(claims) ORDER BY id),'[]') FROM claims) AS claim_state,
  (SELECT COALESCE(jsonb_agg(jsonb_build_array(import_id::text,source_row,invoice_row,qty::text,item,price,invalid,delivery_ref,business_date::text) ORDER BY import_id,source_row,invoice_row),'[]') FROM checked) AS receipt_state,
  (SELECT COALESCE(jsonb_agg(jsonb_build_array(v.line_row,v.id::text) ORDER BY v.line_row),'[]') FROM

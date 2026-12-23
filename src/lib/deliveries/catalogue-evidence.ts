@@ -1,10 +1,12 @@
 import "server-only";
 import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
+import {observedLifecycleFences} from "./nebula-jobs";
 import {closedHistoryPredicate} from "./closed-history";
 import type {ExactSupplierObservation} from "./catalogue-suggestion";
 
-export function exactSupplierCodeEvidence(digest:string,issue:string){
+export async function exactSupplierCodeEvidence(digest:string,issue:string){
+  const fences=await observedLifecycleFences();
   return getDb().execute<ExactSupplierObservation>(sql`
     WITH target AS MATERIALIZED (
       SELECT d.store_id,o.supplier_ref,NULLIF(o.normalised_values->>'itemCode','') AS item_code,
@@ -25,7 +27,7 @@ export function exactSupplierCodeEvidence(digest:string,issue:string){
       JOIN mrms_delivery.observations o ON o.import_id=d.id AND o.supplier_ref=t.supplier_ref
         AND o.normalised_values->>'itemCode'=t.item_code AND o.normalised_values->>'barcode'=t.barcode
       WHERE t.case_size>0 AND o.delivered_quantity>0
-        ${closedHistoryPredicate("d")} AND NULLIF(o.normalised_values->>'supplierProductCode','') IS NOT NULL
+        ${closedHistoryPredicate("d",fences)} AND NULLIF(o.normalised_values->>'supplierProductCode','') IS NOT NULL
         AND (CASE WHEN o.normalised_values->>'caseSize' ~ '^[0-9]+([.][0-9]+)?$'
           THEN (o.normalised_values->>'caseSize')::numeric END)=t.case_size
         AND (o.business_date,o.import_id,o.source_row)<(t.business_date,t.import_id,t.source_row)

@@ -9,11 +9,15 @@ import {pageModule} from "../auth/route-catalog";
 import {bookkeepingCloseout} from "./bookkeeping-closeout";
 beforeAll(async()=>{
  await db.exec(`
- CREATE SCHEMA mrms_invoice; CREATE SCHEMA mrms_identity;
+ CREATE SCHEMA mrms_invoice; CREATE SCHEMA mrms_identity; CREATE SCHEMA mrms_delivery;
+ CREATE TABLE mrms_delivery.imports(id bigint PRIMARY KEY,store_id integer,mapping jsonb);
+ CREATE TABLE mrms_delivery.observations(import_id bigint,source_row integer,delivery_ref text,business_date date,supplier_ref text);
+ CREATE TABLE mrms_delivery.nebula_lifecycle(import_id bigint,recorded_at timestamptz,lifecycle text,observed_at timestamptz,job_id text,manifest_index integer);
+ CREATE TABLE mrms_invoice.delivery_scans(store_id integer,file_sha256 text,document_kind text,import_id bigint,source_row integer);
  CREATE TABLE public.stores(id int PRIMARY KEY,name text);
  CREATE FUNCTION mrms_identity.store_session_allows(digest text,module text,action text,store int)
  RETURNS boolean LANGUAGE sql AS $$SELECT digest='office' AND store=1$$;
- CREATE TABLE mrms_invoice.invoices(id bigint PRIMARY KEY,store_id int,supplier_ref text,invoice_ref text,invoice_date date,review_version int);
+ CREATE TABLE mrms_invoice.invoices(id bigint PRIMARY KEY,store_id int,supplier_ref text,invoice_ref text,invoice_date date,review_version int,file_sha256 text);
  CREATE TABLE mrms_invoice.lines(invoice_id bigint,item_code text,invoiced_units numeric,net_unit_cost numeric);
  CREATE TABLE mrms_invoice.reviews(invoice_id bigint,review_version int,outcome text,verified_basis bool);
  CREATE TABLE mrms_invoice.allocation_revisions(invoice_id bigint,version int,status text);
@@ -22,7 +26,7 @@ beforeAll(async()=>{
  CREATE TABLE mrms_invoice.settlement_allocations(evidence_id bigint,invoice_id bigint,gross_amount numeric);
  CREATE TABLE mrms_invoice.settlement_evidence(id bigint,store_id int,supplier_ref text,evidence_type text);
  CREATE TABLE mrms_invoice.receiving_issues(id bigint,invoice_id bigint,line_row int);
- CREATE TABLE mrms_invoice.receipt_confirmations(id bigint,invoice_id bigint,line_row int);
+ CREATE TABLE mrms_invoice.receipt_confirmations(id bigint,invoice_id bigint,line_row int,confirmed_at timestamptz);
  CREATE TABLE mrms_invoice.claim_drafts(issue_id bigint,version int,confirmation_id bigint,net_value numeric,vat_value numeric);
  CREATE TABLE mrms_invoice.claim_dispatch_evidence(issue_id bigint,version int);
  CREATE TABLE mrms_invoice.claim_credit_allocations(issue_id bigint,gross_amount numeric);

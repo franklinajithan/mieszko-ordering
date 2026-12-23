@@ -1,16 +1,27 @@
 import {expect,test} from "@playwright/test";
 import postgres from "postgres";
 import {issueSessionToken} from "../../src/lib/auth/credentials";
+import {mkdir,writeFile,rm} from "node:fs/promises";
+import fsPath from "node:path";
 import {createHash} from "node:crypto";
 const origin="http://127.0.0.1:3100";
 const db=postgres("postgresql://postgres:postgres@127.0.0.1:55432/postgres?sslmode=disable",{max:1,prepare:false});
 const hash=(x:Buffer|string)=>createHash("sha256").update(x).digest("hex");
+const fixtureRoot=process.env.MRMS_TEST_REVIEWED_ROOT;
+test.skip(!fixtureRoot||!/^\/tmp\/mrms-reviewed-test-[a-zA-Z0-9_-]+$/.test(fixtureRoot)||fixtureRoot!==process.env.MRMS_NEBULA_DELIVERY_DIR,"requires isolated reviewed-scan fixture");
 test.afterAll(()=>db.end());
 test("reviews exact original before internal registration, then requires physical count before a supplier claim draft",async({page,request})=>{
  const token=issueSessionToken(),[user]=await db`INSERT INTO mrms_identity.users(username,display_name,password_hash,must_change_password) VALUES('reviewed.scan.fixture','Reviewer',repeat('x',80),false) RETURNING id`;
  await db`INSERT INTO mrms_identity.user_roles(user_id,role_code) VALUES(${user.id},'super_admin')`;
  await db`INSERT INTO mrms_identity.sessions(user_id,token_digest,expires_at) VALUES(${user.id},${token.digest},now()+interval '1 hour')`;
  const day="2026-12-23",supplier="REVIEWED-SUP";
+ const root=fixtureRoot!;
+ expect(root).toBeTruthy();
+ const hold=async(store:number,delivery:string,job:string,time:string,lifecycle="Open")=>{
+   const dir=fsPath.join(root,"lifecycle-holds",String(store));await mkdir(dir,{recursive:true});
+   await writeFile(fsPath.join(dir,delivery+".json"),JSON.stringify({job_id:job.repeat(32),observed_at:day+"T"+time+":00Z",lifecycle}));
+ };
+ const clear=async(store:number,delivery:string)=>rm(fsPath.join(root,"lifecycle-holds",String(store),delivery+".json"),{force:true});
  async function receipt(store:number,ref:string,code:string,barcode:string,supp:string,job:string,status:string){
   const [i]=await db`INSERT INTO mrms_delivery.imports(store_id,imported_by,original_name,sha256,original_file,mapping,row_count) VALUES(${store},${user.id},'delivery.xlsx',${hash(ref+store)},decode('504b','hex'),${db.json({nebula:{delivery:ref,supplier,date:day,dispatch:"D-"+ref}})},1) RETURNING id`;
   await db`INSERT INTO mrms_delivery.observations(import_id,source_row,delivery_ref,business_date,supplier_ref,delivered_quantity,normalised_values,raw_values) VALUES(${i.id},2,${ref},${day},${supplier},2,${db.json({itemCode:code,barcode,supplierProductCode:supp,unitOfMeasure:"each",unitCost:"2"})},'{}')`;
@@ -38,6 +49,23 @@ test("reviews exact original before internal registration, then requires physica
  expect((await post(id,fp,"no")).headers().location).toContain("registrationHeld");
  await db`INSERT INTO mrms_delivery.nebula_lifecycle(job_id,manifest_index,import_id,lifecycle,observed_at) VALUES(${"4".repeat(32)},0,${id},'Open',${day+"T11:00:00Z"})`;
  expect((await post(id,fp,"yes")).headers().location).toContain("registrationHeld");
+ await hold(1,"89101","6","11:30");
+ await hold(2,"89101","7","13:00","Deleted");
+ expect((await post(id,fp,"yes")).headers().location).toContain("registrationHeld");
+ await page.reload();await expect(page.locator('input[name="fingerprint"]')).toHaveCount(0);
+ await db`INSERT INTO mrms_delivery.nebula_lifecycle(job_id,manifest_index,import_id,lifecycle,observed_at) VALUES(${"6".repeat(32)},0,${id},'Open',${day+"T11:30:00Z"})`;
+ await page.reload();
+ const fresh=await page.locator('input[name="fingerprint"]').inputValue();
+ // A same-timestamp hold with the wrong job or status is not proof of the imported event.
+ await hold(1,"89101","9","11:30");
+ expect((await post(id,fresh,"yes")).headers().location).toContain("registrationHeld");
+ await hold(1,"89101","6","11:30","Suspended");
+ expect((await post(id,fresh,"yes")).headers().location).toContain("registrationHeld");
+ await hold(1,"89101","6","11:30");
+ // Historic fallback cannot use a Closed observation now known to be open.
+ await hold(1,"89100","8","11:45");
+ await page.reload();await expect(page.getByRole("button",{name:"Register reviewed invoice"})).toHaveCount(0);
+ await clear(1,"89100");
  await page.reload();
  await page.getByLabel("I checked the original invoice, store, delivery, supplier, all ItemCodes",{exact:false}).check();
  await page.getByRole("button",{name:"Register reviewed invoice"}).click();
@@ -59,9 +87,16 @@ test("reviews exact original before internal registration, then requires physica
  const [issue]=await db`SELECT id FROM mrms_invoice.receiving_issues WHERE invoice_id=${invoiceId}`;
  const draft={action:"draft",issue:String(issue.id),supplierCode:"A1",barcode:"0000123456789",basis:"each",vatRate:"0",verified:"yes"};
  expect((await send(draft)).status()).toBe(409);
+ expect((await send({action:"count",row:"2",basis:"case",actual:"2",lineNet:"6.00",note:"Wrong basis",verified:"yes"})).status()).toBe(201);
+ expect((await send({...draft,basis:"case"})).status()).toBe(409);
  expect((await send({action:"count",row:"2",basis:"each",actual:"2",lineNet:"6.00",note:"Physical count confirmed",verified:"yes"})).status()).toBe(201);
  expect(await (await send(draft)).json()).toEqual({saved:true,status:"draft",sent:false});
  const [evidence]=await db`SELECT count(*)::int AS count FROM mrms_invoice.claim_dispatch_evidence WHERE issue_id=${issue.id}`;expect(evidence.count).toBe(0);
+ await hold(1,"89101","5","12:00");
+ expect((await request.get(endpoint+"?download=claim",{headers})).status()).toBe(409);
+ expect((await send(draft)).status()).toBe(409);
+ expect((await send({action:"count",row:"2",basis:"each",actual:"1",lineNet:"6.00",note:"Count while new file pending",verified:"yes"})).status()).toBe(201);
+ const [heldVersions]=await db`SELECT count(*)::int AS count FROM mrms_invoice.claim_drafts WHERE issue_id=${issue.id}`;expect(heldVersions.count).toBe(1);
  await db`INSERT INTO mrms_delivery.nebula_lifecycle(job_id,manifest_index,import_id,lifecycle,observed_at) VALUES(${"5".repeat(32)},0,${id},'Open',${day+"T12:00:00Z"})`;
  expect((await request.get(endpoint+"?download=claim",{headers})).status()).toBe(409);
  expect((await send(draft)).status()).toBe(409);
@@ -70,8 +105,29 @@ test("reviews exact original before internal registration, then requires physica
  expect((await count("1")).status()).toBe(201);
  const versions=await db`SELECT version,adjusted_quantity::text,net_value::text FROM mrms_invoice.claim_drafts WHERE issue_id=${issue.id} ORDER BY version`;
  expect(versions).toHaveLength(3);expect(versions[0]).toMatchObject({version:1,adjusted_quantity:null,net_value:"2.00"});expect(versions[2]).toMatchObject({version:3,adjusted_quantity:"2.000000",net_value:"4.00"});
+ // A malformed hold anywhere in configured storage fails closed.
+ const corrupt=fsPath.join(root,"lifecycle-holds","1","89101.json");
+ await writeFile(corrupt,"not json");
+ expect((await request.get(endpoint+"?download=claim",{headers})).status()).toBe(409);
+ await hold(1,"89101","5","12:00","Deleted");
+ expect((await request.get(endpoint+"?download=claim",{headers})).status()).toBe(409);
+ await hold(1,"89101","5","12:00");
+ // Changed source date/supplier cannot reuse the draft.
+ await db`UPDATE mrms_delivery.imports SET mapping=jsonb_set(mapping,'{nebula,supplier}','"OTHER"') WHERE id=${id}`;
+ expect((await request.get(endpoint+"?download=claim",{headers})).status()).toBe(409);
+ await db`UPDATE mrms_delivery.imports SET mapping=jsonb_set(mapping,'{nebula,supplier}',to_jsonb(${supplier}::text)) WHERE id=${id}`;
  const claim=await request.get(endpoint+"?download=claim",{headers});expect(claim.status()).toBe(200);expect(await claim.text()).toContain("2 each");
  expect((await send({action:"dispatch-evidence",issue:String(issue.id),version:"3",sentDate:day,sourceReference:"SYNTHETIC-SENT",verified:"yes"})).status()).toBe(201);
+ // Sent evidence stays immutable, but a new unimported observation holds reuse.
+ await hold(1,"89101","a","12:30");
+ const follow=await request.get("/invoices/"+invoiceId+"/claim-followups",{headers});
+ expect(follow.status()).toBe(200);expect(await follow.text()).toContain("Review revised claim");
+ const followPost=await request.post("/api/invoices/"+invoiceId+"/claim-followups",{headers,maxRedirects:0,multipart:{claim:String(issue.id)+":3:0",status:"awaiting_response",due:"",note:"Fixture follow-up",verified:"yes"}});
+ expect(followPost.headers().location).toContain("result=stale");
+ const settlement=await request.get("/invoices/"+invoiceId+"/settlement",{headers});
+ expect(settlement.status()).toBe(200);expect(await settlement.text()).toContain("Needs review");
+ const closeout=await request.get("/bookkeeping/closeout?from="+day+"&to="+day+"&q=REVIEW-INV-1",{headers});expect(closeout.status()).toBe(200);expect(await closeout.text()).toContain("Source recheck required");
+ await hold(1,"89101","5","12:00");
  expect((await count("0")).status()).toBe(201);
  const [retained]=await db`SELECT count(*)::int AS count FROM mrms_invoice.claim_drafts WHERE issue_id=${issue.id}`;expect(retained.count).toBe(3);
  const [dispatch]=await db`SELECT version,source_reference FROM mrms_invoice.claim_dispatch_evidence WHERE issue_id=${issue.id}`;expect(dispatch).toMatchObject({version:3,source_reference:"SYNTHETIC-SENT"});
@@ -85,4 +141,5 @@ test("reviews exact original before internal registration, then requires physica
  expect((await send({action:"dispatch-evidence",issue:String(missing.id),version:"2",sentDate:day,sourceReference:"SHOULD-NOT-SEND",verified:"yes"})).status()).toBe(409);
  await page.goto(endpoint.replace("/api",""));await expect(page.getByText("Resolved by confirmed count · no claim to send",{exact:true})).toBeVisible();
  await page.goto(path);await expect(page.getByRole("link",{name:"Review physical count and claims"})).toBeVisible();
+ await clear(1,"89101");await clear(2,"89101");
 });

@@ -1,4 +1,6 @@
 import "server-only";
+import {observedLifecycleFences,type LifecycleFences} from "@/lib/deliveries/nebula-jobs";
+import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
 import {receivingIssuesEnabled} from "./receiving-issues";
@@ -20,12 +22,13 @@ function creditEntries(){
     JOIN mrms_invoice.settlement_evidence e ON e.id=a.evidence_id AND e.store_id=i.store_id AND e.supplier_ref=i.supplier_ref
     WHERE e.evidence_type='credit_note'`;
 }
-function claims(){
+function claims(fences:LifecycleFences){
   return sql`SELECT r.id,r.invoice_id,r.line_row,l.item_code,r.reason,d.version,
     d.net_value+d.vat_value AS gross,
     COALESCE((SELECT sum(c.gross_amount) FROM mrms_invoice.claim_credit_allocations c WHERE c.issue_id=r.id),0) AS attributed,
     d.version=(SELECT max(v.version) FROM mrms_invoice.claim_drafts v WHERE v.issue_id=r.id)
-      AND d.confirmation_id=(SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row) AS current
+      AND d.confirmation_id=(SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row)
+      AND ${reviewedScanSourceCurrent(sql`r.invoice_id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=d.confirmation_id)`,fences)} AS current
     FROM allowed i JOIN mrms_invoice.receiving_issues r ON r.invoice_id=i.id
     JOIN mrms_invoice.lines l ON l.invoice_id=r.invoice_id AND l.source_row=r.line_row
     JOIN LATERAL (
@@ -38,8 +41,9 @@ type Claim={id:string;item_code:string;reason:string;version:number;gross:string
 type Attribution={issue:string;version:number;source_ref:string;gross:string;recorded:string;actor:string;note:string};
 type ClaimCreditView={can_approve:boolean;can_export:boolean;credits:Credit[];claims:Claim[];history:Attribution[]};
 export async function claimCreditView(digest:string,id:string):Promise<ClaimCreditView|undefined>{
+  const fences=await observedLifecycleFences();
   const [view]=await getDb().execute<ClaimCreditView>(sql`
-    WITH allowed AS (${scope(digest,id)}), credits AS MATERIALIZED (${creditEntries()}), c AS MATERIALIZED (${claims()})
+    WITH allowed AS (${scope(digest,id)}), credits AS MATERIALIZED (${creditEntries()}), c AS MATERIALIZED (${claims(fences)})
     SELECT i.can_approve,i.can_export,
       COALESCE((SELECT jsonb_agg(to_jsonb(v) ORDER BY v.id) FROM (
         SELECT evidence_id::text AS id,source_ref,gross_amount::text AS gross,attributed::text,(gross_amount-attributed)::text AS remaining
@@ -71,8 +75,9 @@ export async function recordClaimCredit(digest:string,id:string,input:{issue:str
       JOIN mrms_invoice.lines l ON l.invoice_id=r.invoice_id AND l.source_row=r.line_row
       WHERE r.invoice_id=${id} AND r.id=${input.issue} FOR UPDATE OF l`);
     if(!line)return "invalid";
+    const fences=await observedLifecycleFences();
     const [check]=await tx.execute<{valid:boolean;duplicate:boolean;fits:boolean}>(sql`
-      WITH allowed AS (${scope(digest,id)}), credits AS (${creditEntries()}), c AS (${claims()})
+      WITH allowed AS (${scope(digest,id)}), credits AS (${creditEntries()}), c AS (${claims(fences)})
       SELECT COALESCE(c.current AND c.version=${input.version},false) AS valid,
         EXISTS(SELECT 1 FROM mrms_invoice.claim_credit_allocations a
           WHERE a.evidence_id=${input.evidence} AND a.invoice_id=${id} AND a.issue_id=${input.issue}) AS duplicate,

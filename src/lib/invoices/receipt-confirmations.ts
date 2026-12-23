@@ -2,6 +2,7 @@ import "server-only";
 import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
 import {reviseUnsentReviewedClaim} from "./reviewed-claim-revision";
+import {observedLifecycleFences} from "@/lib/deliveries/nebula-jobs";
 import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import {receiptDecision,type ReceiptBasis} from "./receipt-decision";
 
@@ -30,9 +31,10 @@ export async function saveReceiptConfirmation(digest:string,invoice:string,input
     if(!source) return "forbidden";
     const result=receiptDecision(source.billed,input.actual,input.basis);
     if(!result) return "quantity";
-    const [latest]=await tx.execute<{same:boolean}>(sql`
+    const fences=await observedLifecycleFences();
+ const [latest]=await tx.execute<{same:boolean}>(sql`
       SELECT basis=${input.basis} AND actual_qty=${input.actual}::numeric
-        AND original_line_net=${input.lineNet}::numeric AND note=${input.note} AND ${reviewedScanSourceCurrent(sql`${invoice}::bigint`,sql`confirmed_at`)} AS same
+        AND original_line_net=${input.lineNet}::numeric AND note=${input.note} AND ${reviewedScanSourceCurrent(sql`${invoice}::bigint`,sql`confirmed_at`,fences)} AS same
       FROM mrms_invoice.receipt_confirmations WHERE invoice_id=${invoice} AND line_row=${input.row}
       ORDER BY id DESC LIMIT 1`);
     if(latest?.same) return "duplicate";

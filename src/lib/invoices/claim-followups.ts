@@ -1,4 +1,6 @@
 import "server-only";
+import {observedLifecycleFences,type LifecycleFences} from "@/lib/deliveries/nebula-jobs";
+import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
 import {receivingIssuesEnabled} from "./receiving-issues";
@@ -15,14 +17,15 @@ function permitted(digest:string,invoice:string|null){
  WHERE mrms_identity.store_session_allows(${digest},'invoice','view',i.store_id)
  ${invoice===null?sql``:sql`AND i.id=${invoice}`}`;
 }
-function rowsSql(digest:string,invoice:string|null){
+function rowsSql(digest:string,invoice:string|null,fences:LifecycleFences){
  return sql`
  WITH allowed AS MATERIALIZED (${permitted(digest,invoice)}), sent AS (
  SELECT r.id AS issue,i.id AS invoice,i.store,i.supplier_ref AS supplier,i.invoice_ref AS reference,l.item_code AS item,
  d.version AS claim_version,d.sent_date,c.net_value+c.vat_value AS gross,
  COALESCE((SELECT sum(a.gross_amount) FROM mrms_invoice.claim_credit_allocations a WHERE a.issue_id=r.id),0) AS credited,
  (c.version=(SELECT max(v.version) FROM mrms_invoice.claim_drafts v WHERE v.issue_id=r.id)
- AND c.confirmation_id=(SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row)) IS TRUE AS current,
+ AND c.confirmation_id=(SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row)
+ AND ${reviewedScanSourceCurrent(sql`r.invoice_id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=c.confirmation_id)`,fences)}) IS TRUE AS current,
  COALESCE(f.revision,0) AS revision,f.status,f.next_due AS due,f.note
  FROM allowed i JOIN mrms_invoice.receiving_issues r ON r.invoice_id=i.id
  JOIN mrms_invoice.lines l ON l.invoice_id=r.invoice_id AND l.source_row=r.line_row
@@ -39,8 +42,9 @@ function rowsSql(digest:string,invoice:string|null){
  )`;
 }
 export async function claimFollowupRows(digest:string,invoice:string|null,activeOnly:boolean):Promise<FollowupRow[]>{
+ const fences=await observedLifecycleFences();
  return Array.from(await getDb().execute<FollowupRow>(sql`
- ${rowsSql(digest,invoice)}
+ ${rowsSql(digest,invoice,fences)}
  SELECT issue::text,invoice::text,store,supplier,reference,item,claim_version,sent_date::text,
  gross::text,credited::text,remaining::text,current,revision,status,due::text,due_state,note
  FROM review WHERE (${!activeOnly} OR due_state<>'Credit attributed')
@@ -67,9 +71,11 @@ export async function recordClaimFollowup(digest:string,id:string,input:{issue:s
   JOIN mrms_identity.sessions s ON s.token_digest=${digest}
   WHERE mrms_identity.store_session_allows(${digest},'invoice','approve',a.store_id) FOR UPDATE OF l`);
   if(!line)return "forbidden";
+  const fences=await observedLifecycleFences();
   const [sent]=await tx.execute<{version:number;current:boolean;date_ok:boolean}>(sql`
    SELECT d.version,(d.version=(SELECT max(v.version) FROM mrms_invoice.claim_drafts v WHERE v.issue_id=d.issue_id)
-     AND c.confirmation_id=(SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=${id} AND v.line_row=${line.row})) IS TRUE AS current,
+     AND c.confirmation_id=(SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=${id} AND v.line_row=${line.row})
+     AND ${reviewedScanSourceCurrent(sql`${id}::bigint`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=c.confirmation_id)`,fences)}) IS TRUE AS current,
    (${input.due}::date IS NULL OR ${input.due}::date>=d.sent_date) AS date_ok
    FROM mrms_invoice.claim_dispatch_evidence d JOIN mrms_invoice.claim_drafts c USING(issue_id,version)
    WHERE d.issue_id=${input.issue} ORDER BY d.version DESC LIMIT 1`);

@@ -2,7 +2,7 @@ import {beforeAll,afterAll,expect,it,vi} from "vitest";
 import {PGlite} from "@electric-sql/pglite";
 import {PgDialect} from "drizzle-orm/pg-core";
 import type {SQL} from "drizzle-orm";
-import {readFile} from "node:fs/promises";
+import {readFile,mkdtemp,mkdir,writeFile,rm} from "node:fs/promises";
 const db=new PGlite(),dialect=new PgDialect();
 function executor(conn:Pick<PGlite,"query">){return {execute:async(s:SQL)=>{const q=dialect.sqlToQuery(s);return (await conn.query(q.sql,q.params)).rows;}};}
 vi.mock("server-only",()=>({}));
@@ -19,16 +19,18 @@ beforeAll(async()=>{
  CREATE TABLE mrms_identity.sessions(token_digest text,user_id bigint);
  CREATE FUNCTION mrms_identity.store_session_allows(digest text,module text,action text,store integer)
  RETURNS boolean LANGUAGE sql AS $$ SELECT store=1 AND(digest='office' OR(digest='viewer' AND action='view')) $$;
- CREATE TABLE mrms_invoice.invoices(id bigint PRIMARY KEY,store_id integer,supplier_ref text,invoice_ref text,review_version integer);
+ CREATE TABLE mrms_invoice.invoices(id bigint PRIMARY KEY,store_id integer,supplier_ref text,invoice_ref text,review_version integer,file_sha256 text);
+ CREATE TABLE mrms_invoice.delivery_scans(store_id integer,file_sha256 text,document_kind text,import_id bigint,source_row integer);
  CREATE TABLE mrms_invoice.reviews(invoice_id bigint,review_version integer,delivery_import_id bigint,outcome text,verified_basis boolean,PRIMARY KEY(invoice_id,review_version));
  CREATE TABLE mrms_invoice.settlement_invoice_totals(invoice_id bigint PRIMARY KEY,gross_amount numeric);
  CREATE TABLE mrms_invoice.lines(invoice_id bigint,source_row integer,item_code text,invoiced_units numeric,net_unit_cost numeric,PRIMARY KEY(invoice_id,source_row));
- CREATE TABLE mrms_delivery.imports(id bigint PRIMARY KEY,store_id integer);
+ CREATE TABLE mrms_delivery.imports(id bigint PRIMARY KEY,store_id integer,mapping jsonb);
+ CREATE TABLE mrms_delivery.nebula_lifecycle(import_id bigint,recorded_at timestamptz,lifecycle text,observed_at timestamptz,job_id text,manifest_index integer);
  CREATE TABLE mrms_delivery.observations(import_id bigint,source_row integer,delivery_ref text,business_date date,supplier_ref text,delivered_quantity numeric,normalised_values jsonb,PRIMARY KEY(import_id,source_row));
  CREATE TABLE mrms_invoice.allocation_revisions(invoice_id bigint,version integer,review_version integer,status text,PRIMARY KEY(invoice_id,version));
  CREATE TABLE mrms_invoice.allocation_lines(invoice_id bigint,version integer,invoice_row integer,import_id bigint,receipt_row integer,quantity numeric);
  CREATE TABLE mrms_invoice.receiving_issues(id bigint PRIMARY KEY,invoice_id bigint,line_row integer,affected_qty numeric,reason text);
- CREATE TABLE mrms_invoice.receipt_confirmations(id bigint PRIMARY KEY,invoice_id bigint,line_row integer,outcome text,same_invoice_value boolean);
+ CREATE TABLE mrms_invoice.receipt_confirmations(id bigint PRIMARY KEY,invoice_id bigint,line_row integer,outcome text,same_invoice_value boolean,confirmed_at timestamptz);
  CREATE TABLE mrms_invoice.claim_drafts(issue_id bigint,version integer,confirmation_id bigint,net_value numeric,vat_value numeric);
  CREATE TABLE mrms_invoice.claim_dispatch_evidence(issue_id bigint,version integer);
  CREATE TABLE mrms_invoice.claim_credit_allocations(issue_id bigint,gross_amount numeric);
@@ -146,4 +148,26 @@ it("requires exact current mixed-rate review for strict booking, including adjus
  expect(await recordBookingEvidence("office","14",{...confirmation,preflight:2})).toBe("saved");
  expect((await taxReviewView("office","14"))?.revisions.map(r=>r.version)).toEqual([3,2,1]);
  vi.stubEnv("MRMS_BOOKING_REQUIRE_TAX_REVIEW","0");
+});
+
+it("blocks a reviewed scan's booking preflight when the worker observes a newer unimported lifecycle",async()=>{
+ const root=await mkdtemp("/tmp/mrms-booking-test-");
+ try{
+  vi.stubEnv("MRMS_NEBULA_DELIVERY_DIR",root);
+  await db.exec(`
+   INSERT INTO mrms_invoice.invoices VALUES(900,1,'S','I13',1,'scan-hash');
+   INSERT INTO mrms_invoice.reviews VALUES(900,1,901,'reconciled',true);
+   INSERT INTO mrms_invoice.settlement_invoice_totals VALUES(900,12);
+   INSERT INTO mrms_invoice.lines VALUES(900,2,'C',2,5);
+   INSERT INTO mrms_delivery.imports VALUES(901,1,'{"nebula":{"delivery":"83001","supplier":"S","date":"2026-12-21"}}');
+   INSERT INTO mrms_delivery.observations VALUES(901,2,'83001','2026-12-21','S',2,'{"invoiceNumber":"I13","itemCode":"C","unitCost":"5"}');
+   INSERT INTO mrms_invoice.delivery_scans VALUES(1,'scan-hash','invoice',901,2);
+   INSERT INTO mrms_delivery.nebula_lifecycle VALUES(901,'2026-12-21T10:01:00Z','Open','2026-12-21T10:00:00Z',repeat('a',32),0);
+  `);
+  expect((await bookingEvidenceView("office","900"))?.snapshot.review_ok).toBe(true);
+  await mkdir(root+"/lifecycle-holds/1",{recursive:true});
+  await writeFile(root+"/lifecycle-holds/1/83001.json",JSON.stringify({job_id:"b".repeat(32),observed_at:"2026-12-21T11:00:00Z",lifecycle:"Open"}));
+  expect((await bookingEvidenceView("office","900"))?.snapshot.review_ok).toBe(false);
+  expect(await prepareBooking("office","900",prepare)).toBe("blocked");
+ }finally{vi.stubEnv("MRMS_NEBULA_DELIVERY_DIR",undefined);await rm(root,{recursive:true,force:true});}
 });

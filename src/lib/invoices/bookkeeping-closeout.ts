@@ -1,4 +1,6 @@
 import "server-only";
+import {observedLifecycleFences} from "@/lib/deliveries/nebula-jobs";
+import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
 export const closeoutPageSize=50;
@@ -8,6 +10,7 @@ type CloseoutRow={id:string;store:string;supplier:string;reference:string;day:st
 type CloseoutTotals={invoices:number;booked_gross:string;known_gross:string;gross_missing:number;line_net:string;paid:string;credits:string;known_balance:string;issues:number;sent_open:string;booking_unknown:number;booking_pending:number;review_pending:number};
 export async function bookkeepingCloseout(input:{digest:string;store:number|null;from:string;to:string;search:string;filter:CloseoutFilter;page:number}):Promise<{totals:CloseoutTotals;rows:CloseoutRow[];filtered:number}>{
  const {digest,store,from,to,search,filter,page}=input;
+ const fences=await observedLifecycleFences();
  const [result]=await getDb().execute<{totals:CloseoutTotals;rows:CloseoutRow[];filtered:number}>(sql`
  WITH allowed AS MATERIALIZED (
   SELECT i.*,s.name AS store FROM mrms_invoice.invoices i JOIN public.stores s ON s.id=i.store_id
@@ -19,7 +22,8 @@ export async function bookkeepingCloseout(input:{digest:string;store:number|null
    OR EXISTS(SELECT 1 FROM mrms_invoice.lines l WHERE l.invoice_id=i.id AND strpos(lower(l.item_code),lower(${search}))>0))
  ), receipt_claims AS (
   SELECT i.id,r.id AS issue,d.net_value+d.vat_value AS gross,
-   (d.version IS NOT NULL AND dispatch.version IS NOT NULL AND d.confirmation_id=(SELECT max(c.id) FROM mrms_invoice.receipt_confirmations c WHERE c.invoice_id=i.id AND c.line_row=r.line_row)) IS TRUE AS current_sent,
+   (d.version IS NOT NULL AND dispatch.version IS NOT NULL AND d.confirmation_id=(SELECT max(c.id) FROM mrms_invoice.receipt_confirmations c WHERE c.invoice_id=i.id AND c.line_row=r.line_row)
+     AND ${reviewedScanSourceCurrent(sql`i.id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=d.confirmation_id)`,fences)}) IS TRUE AS current_sent,
    COALESCE((SELECT sum(a.gross_amount) FROM mrms_invoice.claim_credit_allocations a WHERE a.issue_id=r.id),0) AS credited
   FROM allowed i JOIN mrms_invoice.receiving_issues r ON r.invoice_id=i.id
   LEFT JOIN LATERAL(SELECT * FROM mrms_invoice.claim_drafts d WHERE d.issue_id=r.id ORDER BY version DESC LIMIT 1)d ON TRUE
@@ -34,7 +38,8 @@ export async function bookkeepingCloseout(input:{digest:string;store:number|null
   LEFT JOIN mrms_invoice.settlement_evidence e ON e.id=a.evidence_id AND e.store_id=i.store_id AND e.supplier_ref=i.supplier_ref GROUP BY i.id
  ), rows AS MATERIALIZED (
   SELECT i.id::text,i.store,i.supplier_ref AS supplier,i.invoice_ref AS reference,i.invoice_date::text AS day,
-   CASE WHEN r.outcome='reconciled' AND r.verified_basis THEN 'Reconciled review recorded'
+   CASE WHEN NOT ${reviewedScanSourceCurrent(sql`i.id`,sql`clock_timestamp()`,fences)} THEN 'Source recheck required'
+        WHEN r.outcome='reconciled' AND r.verified_basis THEN 'Reconciled review recorded'
         WHEN r.outcome='needs_review' THEN 'Needs review' ELSE 'Not reviewed' END AS review,
    CASE WHEN b.outcome='unknown' THEN 'Unknown - check destination'
         WHEN b.outcome='confirmed' AND b.review_version<>i.review_version THEN 'Booked - review revised'

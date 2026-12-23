@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone, timedelta
 
 WRAPPER = pathlib.Path(__file__).with_name("lifecycle_downloader.py")
 FAKE = r'''
@@ -57,9 +58,12 @@ def main():
 class LifecycleTest(unittest.TestCase):
     def test_closed_only_reuse_and_store_identity(self):
         with tempfile.TemporaryDirectory() as d:
-            p=pathlib.Path(d)
+            root=pathlib.Path(d)
+            p=root/"jobs"/"testjob"
+            p.mkdir(parents=True)
+            now=datetime.now(timezone.utc).isoformat()
             (p/"fake.py").write_text(FAKE)
-            (p/"request.json").write_text(json.dumps({"closedByStore":{"WAT":{"41":{"id":"1","supplier":"Saved","date":"2026-12-23","dispatch":"D"},"42":{"id":"2","supplier":"Saved","date":"2026-12-23","dispatch":"D"}}}}))
+            (p/"request.json").write_text(json.dumps({"storeIds":{"WAT":1,"HAY":2},"closedByStore":{"WAT":{"41":{"id":"1","supplier":"Saved","date":"2026-12-23","dispatch":"D","verifiedAt":now},"42":{"id":"2","supplier":"Saved","date":"2026-12-23","dispatch":"D","verifiedAt":now}}}}))
             subprocess.run([sys.executable,str(WRAPPER),str(p/"fake.py"),"--output",str(p/"Deliveries")],check=True)
             with (p/"Deliveries"/"delivery_manifest.csv").open() as f:
                 rows={(r["store"],r["delivery_no"]):r for r in csv.DictReader(f)}
@@ -70,4 +74,40 @@ class LifecycleTest(unittest.TestCase):
             self.assertEqual(rows["WAT","43"]["lifecycle"],"Suspended")
             self.assertEqual(rows["HAY","41"]["status"],"DOWNLOADED")
             self.assertEqual(rows["HAY","41"]["lifecycle"],"Closed")
+            holds=root/"lifecycle-holds"
+            self.assertFalse((holds/"1"/"41.json").exists())
+            self.assertTrue((holds/"1"/"42.json").is_file())
+            self.assertTrue((holds/"2"/"41.json").is_file())
+            # The hold of a genuinely imported Closed observation is covered
+            # by the exact same millisecond and job identity (no repeat download).
+            verified=json.loads((holds/"1"/"44.json").read_text())
+            q=root/"jobs"/"verified";q.mkdir(parents=True)
+            (q/"fake.py").write_text(FAKE)
+            (q/"request.json").write_text(json.dumps({"storeIds":{"WAT":1,"HAY":2},"closedByStore":{"WAT":{"44":{"id":"1","supplier":"Saved","date":"2026-12-23","dispatch":"D","verifiedAt":verified["observed_at"],"verifiedJob":verified["job_id"]}}}}))
+            subprocess.run([sys.executable,str(WRAPPER),str(q/"fake.py"),"--output",str(q/"Deliveries")],check=True)
+            with (q/"Deliveries"/"delivery_manifest.csv").open() as f:
+                newrows={(r["store"],r["delivery_no"]):r for r in csv.DictReader(f)}
+            self.assertEqual(newrows["WAT","44"]["status"],"ARCHIVED_CLOSED")
+
+    def test_interrupted_detail_and_queued_stale_archive(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=pathlib.Path(d)
+            p=root/"jobs"/"first";p.mkdir(parents=True)
+            (p/"fake.py").write_text(FAKE.replace('    log_record(log,store,delivery_id,"DOWNLOADED"', '    raise RuntimeError("interrupted detail")\n    log_record(log,store,delivery_id,"DOWNLOADED"'))
+            old=datetime.now(timezone.utc)-timedelta(days=1)
+            (p/"request.json").write_text(json.dumps({"storeIds":{"WAT":1,"HAY":2}}))
+            failure=subprocess.run([sys.executable,str(WRAPPER),str(p/"fake.py"),"--output",str(p/"Deliveries")],capture_output=True)
+            self.assertNotEqual(failure.returncode,0)
+            hold=root/"lifecycle-holds"/"1"/"42.json"
+            self.assertTrue(hold.is_file())
+            # A queued run's stale verified archive is not reused after another
+            # observation. Its Closed phase sees 41, with a simulated hold.
+            hold.rename(hold.with_name("41.json"))
+            q=root/"jobs"/"second";q.mkdir(parents=True)
+            (q/"fake.py").write_text(FAKE)
+            (q/"request.json").write_text(json.dumps({"storeIds":{"WAT":1,"HAY":2},"closedByStore":{"WAT":{"41":{"id":"1","supplier":"Saved","date":"2026-12-23","dispatch":"D","verifiedAt":old.isoformat()}}}}))
+            subprocess.run([sys.executable,str(WRAPPER),str(q/"fake.py"),"--output",str(q/"Deliveries")],check=True)
+            with (q/"Deliveries"/"delivery_manifest.csv").open() as f:
+                rows={(r["store"],r["delivery_no"]):r for r in csv.DictReader(f)}
+            self.assertEqual(rows["WAT","41"]["status"],"DOWNLOADED")
 if __name__=="__main__": unittest.main()

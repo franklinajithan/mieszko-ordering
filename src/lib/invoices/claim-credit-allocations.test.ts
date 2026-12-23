@@ -14,15 +14,19 @@ import {claimCreditView,recordClaimCredit} from "./claim-credit-allocations";
 
 beforeAll(async()=>{
  await db.exec(`
- CREATE SCHEMA mrms_invoice; CREATE SCHEMA mrms_identity;
+ CREATE SCHEMA mrms_invoice; CREATE SCHEMA mrms_identity; CREATE SCHEMA mrms_delivery;
+ CREATE TABLE mrms_delivery.imports(id bigint PRIMARY KEY,store_id integer,mapping jsonb);
+ CREATE TABLE mrms_delivery.observations(import_id bigint,source_row integer,delivery_ref text,business_date date,supplier_ref text);
+ CREATE TABLE mrms_delivery.nebula_lifecycle(import_id bigint,recorded_at timestamptz,lifecycle text,observed_at timestamptz,job_id text,manifest_index integer);
+ CREATE TABLE mrms_invoice.delivery_scans(store_id integer,file_sha256 text,document_kind text,import_id bigint,source_row integer);
  CREATE TABLE mrms_identity.users(id bigint PRIMARY KEY,display_name text);
  CREATE TABLE mrms_identity.sessions(token_digest text,user_id bigint);
  CREATE FUNCTION mrms_identity.store_session_allows(digest text,module text,action text,store integer)
  RETURNS boolean LANGUAGE sql AS $$ SELECT store=1 AND(digest='office' OR(digest='viewer' AND action='view')) $$;
- CREATE TABLE mrms_invoice.invoices(id bigint PRIMARY KEY,store_id integer,supplier_ref text);
+ CREATE TABLE mrms_invoice.invoices(id bigint PRIMARY KEY,store_id integer,supplier_ref text,file_sha256 text);
  CREATE TABLE mrms_invoice.lines(invoice_id bigint,source_row integer,item_code text,PRIMARY KEY(invoice_id,source_row));
  CREATE TABLE mrms_invoice.receiving_issues(id bigint PRIMARY KEY,invoice_id bigint,line_row integer,reason text);
- CREATE TABLE mrms_invoice.receipt_confirmations(id bigint PRIMARY KEY,invoice_id bigint,line_row integer);
+ CREATE TABLE mrms_invoice.receipt_confirmations(id bigint PRIMARY KEY,invoice_id bigint,line_row integer,confirmed_at timestamptz);
  CREATE TABLE mrms_invoice.claim_drafts(issue_id bigint,version integer,confirmation_id bigint,net_value numeric(42,2),vat_value numeric(42,2),PRIMARY KEY(issue_id,version));
  CREATE TABLE mrms_invoice.claim_dispatch_evidence(issue_id bigint,version integer,PRIMARY KEY(issue_id,version));
  CREATE TABLE mrms_invoice.settlement_evidence(id bigint PRIMARY KEY,store_id integer,supplier_ref text,evidence_type text,source_ref text);
