@@ -125,6 +125,7 @@ const apis: Record<string, { module: string; methods: Record<string, string> }> 
   "/api/invoices/[id]/tax-review": { module: "invoice", methods: { POST: "approve" } },
   "/api/invoices/[id]/review": { module: "invoice", methods: { POST: "approve" } },
   "/api/delivery-imports/[id]/invoice-scan/[row]": { module: "invoice", methods: { POST: "create", GET: "export" } },
+  "/api/delivery-imports/[id]/invoice-scan/[row]/register": { module: "invoice", methods: { POST: "create" } },
   "/api/bookkeeping/payment-book": { module: "invoice", methods: { POST: "create" } },
   "/api/bookkeeping/payment-book/[id]/review": { module: "invoice", methods: { POST: "approve" } },
   "/api/bookkeeping/payment-book/[id]/handoff": { module: "invoice", methods: { POST: "approve" } },

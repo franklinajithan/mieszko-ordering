@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { userId } from "@/lib/auth/admin-form";
 import { browserAuthConfig } from "@/lib/auth/browser-config";
 import { digestSessionToken } from "@/lib/auth/credentials";
+import {scanMime} from "@/lib/invoices/scan-extraction";
 import { invoiceOriginal, invoicesEnabled } from "@/lib/invoices/register";
 
 async function handleGet(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -17,7 +18,7 @@ async function handleGet(_request: Request, { params }: { params: Promise<{ id: 
   const name = original.file_name.replace(/[^a-zA-Z0-9._ -]/g, "_");
   return new Response(new Uint8Array(original.original_file), {
     headers: {
-      ...headers, "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      ...headers, "Content-Type": scanMime(Buffer.from(original.original_file))??"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": `attachment; filename="${name}"`,
     },
   });

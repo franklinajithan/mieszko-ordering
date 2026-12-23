@@ -11,7 +11,7 @@ export const scanMaxBytes = 4 * 1024 * 1024;
 export const scanEnabled = () => invoicesEnabled() && process.env.MRMS_INVOICE_SCAN_ENABLED === "1";
 export const providerReady = () => process.env.MRMS_INVOICE_SCAN_ALLOW_EXTERNAL === "1" && !!process.env.OPENAI_API_KEY;
 type Target = { store_id: number; store: string; delivery_ref: string; supplier_ref: string; day: string; can_upload: boolean; can_export: boolean };
-type Scan = { id: string; document_kind: DocumentKind; file_name: string; status: string; extracted: ExtractedInvoice | null; existing_invoice: string | null };
+type Scan = { id: string; document_kind: DocumentKind; file_name: string; status: string; extracted: ExtractedInvoice | null; existing_invoice: string | null; registered_scan: string | null };
 
 function targetCte(digest: string, id: string, row: number) {
   return sql`
@@ -35,7 +35,7 @@ export async function deliveryScanDetails(digest: string, id: string, row: numbe
   const scans = await getDb().execute<Scan>(sql`
     WITH target AS (${targetCte(digest, id, row)})
     SELECT x.id, x.file_name, x.status, x.document_kind, CASE WHEN x.id = ${scanId}::bigint THEN x.extracted END AS extracted,
-      i.id AS existing_invoice
+      i.id AS existing_invoice, CASE WHEN i.file_sha256=x.file_sha256 THEN i.id::text END AS registered_scan
     FROM target t
     JOIN mrms_invoice.delivery_scans x ON x.store_id = t.store_id
     JOIN mrms_delivery.observations o ON o.import_id = x.import_id AND o.source_row = x.source_row

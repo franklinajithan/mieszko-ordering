@@ -2,6 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "@/db/client";
+import {draftQuantity,scanBackedInvoice} from "./reviewed-claim-revision";
+import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import { claimDraftAmount } from "./claim-draft";
 import { invoicesEnabled } from "./register";
 
@@ -26,7 +28,7 @@ export function receivingIssueLines(digest:string,invoice:string) {
     FROM allowed a JOIN mrms_invoice.lines l ON l.invoice_id=a.id ORDER BY l.source_row`);
 }
 type DispatchEvidence = {version:number;sent_date:string;source_reference:string;recorded_at:string;reviewer:string};
-type Draft = {version:number;supplier_product_code:string;barcode:string|null;basis:"each"|"case";vat_rate:string;net_value:string;vat_value:string;gross_value:string;prepared_at:string;count_changed:boolean;dispatch:DispatchEvidence|null};
+type Draft = {version:number;quantity:string;adjusted:boolean;supplier_product_code:string;barcode:string|null;basis:"each"|"case";vat_rate:string;net_value:string;vat_value:string;gross_value:string;prepared_at:string;count_changed:boolean;source_changed:boolean;dispatch:DispatchEvidence|null};
 type Issue = {draft:Draft|null;id:string;line_row:number;item_code:string;reason:IssueReason;affected_qty:string;notes:string;printed_date:string|null;lot:string|null;photos:{id:string;name:string}[];last_dispatch:DispatchEvidence|null};
 export function receivingIssues(digest:string,invoice:string,offset:number) {
   return getDb().execute<Issue>(sql`
@@ -39,12 +41,13 @@ export function receivingIssues(digest:string,invoice:string,offset:number) {
       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id::text,'name',p.name) ORDER BY p.id)
         FROM mrms_invoice.receiving_issue_photos p WHERE p.issue_id=r.id),'[]'::jsonb) AS photos,
       CASE WHEN c.issue_id IS NOT NULL THEN jsonb_build_object(
-        'version',c.version,'supplier_product_code',c.supplier_product_code,'barcode',c.barcode,'basis',c.basis,
+        'version',c.version,'quantity',trim_scale(${draftQuantity(sql`c`,sql`r`)})::text,'adjusted',c.adjusted_quantity IS NOT NULL,'supplier_product_code',c.supplier_product_code,'barcode',c.barcode,'basis',c.basis,
         'vat_rate',c.vat_rate::text,'net_value',c.net_value::text,'vat_value',c.vat_value::text,
         'gross_value',(c.net_value+c.vat_value)::text,'prepared_at',c.prepared_at::text,
         'dispatch', CASE WHEN ev.version=c.version THEN ev.evidence ELSE NULL END,
+        'source_changed',NOT ${reviewedScanSourceCurrent(sql`r.invoice_id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=c.confirmation_id)`)},
         'count_changed',c.confirmation_id IS DISTINCT FROM (SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v
-          WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row)) ELSE NULL END AS draft, ev.evidence AS last_dispatch
+          WHERE v.invoice_id=r.invoice_id AND v.line_row=r.line_row) OR NOT ${reviewedScanSourceCurrent(sql`r.invoice_id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=c.confirmation_id)`)}) ELSE NULL END AS draft, ev.evidence AS last_dispatch
     FROM recent r LEFT JOIN LATERAL (
       SELECT * FROM mrms_invoice.claim_drafts WHERE issue_id=r.id ORDER BY version DESC LIMIT 1
     ) c ON TRUE LEFT JOIN LATERAL (
@@ -65,13 +68,13 @@ export async function saveReceivingIssue(digest:string,invoice:string,input:{
       WITH allowed AS (${scoped(digest,invoice)}) SELECT a.can_write FROM allowed a
       JOIN mrms_invoice.lines l ON l.invoice_id=a.id AND l.source_row=${input.row} WHERE a.can_write FOR UPDATE OF l`);
     if (!line?.can_write) return "forbidden";
-    const [check]=await tx.execute<{over:boolean;duplicate:boolean}>(sql`
-      SELECT l.invoiced_units < COALESCE(sum(r.affected_qty),0) + ${input.quantity}::numeric AS over,
-        COALESCE(bool_or(r.request_sha=${hash}),false) AS duplicate
+    const [check]=await tx.execute<{over:boolean;duplicate:boolean;missing_exists:boolean}>(sql`
+      SELECT l.invoiced_units < COALESCE(sum(COALESCE((SELECT latest.adjusted_quantity FROM mrms_invoice.claim_drafts latest WHERE latest.issue_id=r.id ORDER BY latest.version DESC LIMIT 1),r.affected_qty)),0) + ${input.quantity}::numeric AS over,
+        COALESCE(bool_or(r.request_sha=${hash}),false) AS duplicate, ${input.reason==="missing"} AND ${scanBackedInvoice(sql`l.invoice_id`)} AND COALESCE(bool_or(r.reason='missing'),false) AS missing_exists
       FROM mrms_invoice.lines l LEFT JOIN mrms_invoice.receiving_issues r
         ON r.invoice_id=l.invoice_id AND r.line_row=l.source_row
-      WHERE l.invoice_id=${invoice} AND l.source_row=${input.row} GROUP BY l.invoiced_units`);
-    if (check.duplicate) return "duplicate";
+      WHERE l.invoice_id=${invoice} AND l.source_row=${input.row} GROUP BY l.invoiced_units,l.invoice_id`);
+    if (check.duplicate||check.missing_exists) return "duplicate";
     if (check.over) return "over";
     const [issue]=await tx.execute<{id:string}>(sql`
       WITH allowed AS (${scoped(digest,invoice)}) INSERT INTO mrms_invoice.receiving_issues
@@ -104,6 +107,7 @@ export async function saveReceivingClaimDraft(digest:string, invoice:string, inp
       JOIN mrms_invoice.lines l ON l.invoice_id=a.id AND l.source_row=r.line_row
       WHERE a.can_write FOR UPDATE OF l`);
     if (!source) return "forbidden";
+    {const [adjusted]=await tx.execute<{adjusted:boolean}>(sql`SELECT adjusted_quantity IS NOT NULL AS adjusted FROM mrms_invoice.claim_drafts WHERE issue_id=${input.issue} ORDER BY version DESC LIMIT 1`);if(adjusted?.adjusted)return "duplicate";}
     if ((source.reason !== "missing" && !source.has_photo) ||
         (source.reason === "short_dated" && !source.printed_date)) return "evidence";
     const [receipt]=await tx.execute<{id:string;basis:string;verified:boolean}>(sql`
@@ -114,6 +118,7 @@ export async function saveReceivingClaimDraft(digest:string, invoice:string, inp
         AND (SELECT coalesce(sum(z.affected_qty),0) FROM mrms_invoice.receiving_issues z
           WHERE z.invoice_id=c.invoice_id AND z.line_row=c.line_row AND z.reason<>'missing')
           <= least(l.invoiced_units,c.actual_qty)
+        AND ${reviewedScanSourceCurrent(sql`c.invoice_id`,sql`c.confirmed_at`)}
       ) AS verified
       FROM mrms_invoice.receipt_confirmations c JOIN mrms_invoice.lines l ON l.invoice_id=c.invoice_id AND l.source_row=c.line_row
       WHERE c.invoice_id=${invoice} AND c.line_row=${source.row} ORDER BY c.id DESC LIMIT 1`);
@@ -156,7 +161,7 @@ export async function recordClaimDispatch(digest:string,invoice:string,input:{
     const [draft]=await tx.execute<{version:number;current:boolean}>(sql`
       SELECT version,confirmation_id IS NOT DISTINCT FROM (
         SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v WHERE v.invoice_id=${invoice} AND v.line_row=${line.row}
-      ) AS current FROM mrms_invoice.claim_drafts WHERE issue_id=${input.issue} ORDER BY version DESC LIMIT 1`);
+      ) AND ${reviewedScanSourceCurrent(sql`${invoice}::bigint`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=claim_drafts.confirmation_id)`)} AND COALESCE(adjusted_quantity,1)>0 AS current FROM mrms_invoice.claim_drafts WHERE issue_id=${input.issue} ORDER BY version DESC LIMIT 1`);
     if(!draft||!draft.current||draft.version!==input.version) return "stale";
     const [saved]=await tx.execute<{version:number}>(sql`
       WITH allowed AS (${scoped(digest,invoice)})
@@ -178,17 +183,17 @@ type ClaimTextLine={issue_id:string;item_code:string;reason:IssueReason;quantity
 export function claimTextLines(digest:string,invoice:string) {
   return getDb().execute<ClaimTextLine>(sql`
     WITH allowed AS (${scoped(digest,invoice)})
-    SELECT r.id::text AS issue_id,l.item_code,r.reason,trim_scale(r.affected_qty)::text AS quantity,c.basis,c.supplier_product_code,c.barcode,
+    SELECT r.id::text AS issue_id,l.item_code,r.reason,trim_scale(${draftQuantity(sql`c`,sql`r`)})::text AS quantity,c.basis,c.supplier_product_code,c.barcode,
       trim_scale(l.net_unit_cost)::text AS net_cost,c.net_value::text AS net,c.vat_value::text AS vat,(c.net_value+c.vat_value)::text AS gross,
       COALESCE((SELECT jsonb_agg(p.name ORDER BY p.id) FROM mrms_invoice.receiving_issue_photos p WHERE p.issue_id=r.id),'[]'::jsonb) AS files,
       c.confirmation_id IS DISTINCT FROM (SELECT max(v.id) FROM mrms_invoice.receipt_confirmations v
-        WHERE v.invoice_id=a.id AND v.line_row=r.line_row) AS count_changed
+        WHERE v.invoice_id=a.id AND v.line_row=r.line_row) OR NOT ${reviewedScanSourceCurrent(sql`a.id`,sql`(SELECT confirmed_at FROM mrms_invoice.receipt_confirmations WHERE id=c.confirmation_id)`)} AS count_changed
     FROM allowed a JOIN mrms_invoice.receiving_issues r ON r.invoice_id=a.id
     JOIN LATERAL (
       SELECT * FROM mrms_invoice.claim_drafts WHERE issue_id=r.id ORDER BY version DESC LIMIT 1
     ) c ON TRUE
     JOIN mrms_invoice.lines l ON l.invoice_id=a.id AND l.source_row=r.line_row
-    WHERE a.can_export AND NOT EXISTS(
+    WHERE a.can_export AND ${draftQuantity(sql`c`,sql`r`)}>0 AND NOT EXISTS(
       SELECT 1 FROM mrms_invoice.claim_dispatch_evidence d WHERE d.issue_id=c.issue_id AND d.version=c.version
     ) ORDER BY l.source_row,r.id LIMIT 501`);
 }

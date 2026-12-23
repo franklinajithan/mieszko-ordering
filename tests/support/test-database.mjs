@@ -21,6 +21,7 @@ await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-rev
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-payment-book-handoffs.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-receiving-issues.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-claim-drafts.sql','utf8'));
+const claimRevision=await readFile('migrations/manual/2026-12-23-mrms-reviewed-claim-quantity-revisions.sql','utf8');await db.exec(claimRevision);await db.exec(claimRevision);
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-claim-dispatch-evidence.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-19-mrms-settlement-review.sql','utf8'));
 await db.exec(await readFile('migrations/manual/2026-12-03-mrms-invoice-reviews.sql','utf8'));

@@ -1,6 +1,8 @@
 import "server-only";
 import {sql} from "drizzle-orm";
 import {getDb} from "@/db/client";
+import {reviseUnsentReviewedClaim} from "./reviewed-claim-revision";
+import {reviewedScanSourceCurrent} from "./reviewed-scan-source";
 import {receiptDecision,type ReceiptBasis} from "./receipt-decision";
 
 type Confirmation={id:string;item_code:string;basis:ReceiptBasis;billed:string;actual:string;original_line_net:string;outcome:string;same_invoice_value:boolean;note:string;reviewer:string;confirmed_at:string};
@@ -30,7 +32,7 @@ export async function saveReceiptConfirmation(digest:string,invoice:string,input
     if(!result) return "quantity";
     const [latest]=await tx.execute<{same:boolean}>(sql`
       SELECT basis=${input.basis} AND actual_qty=${input.actual}::numeric
-        AND original_line_net=${input.lineNet}::numeric AND note=${input.note} AS same
+        AND original_line_net=${input.lineNet}::numeric AND note=${input.note} AND ${reviewedScanSourceCurrent(sql`${invoice}::bigint`,sql`confirmed_at`)} AS same
       FROM mrms_invoice.receipt_confirmations WHERE invoice_id=${invoice} AND line_row=${input.row}
       ORDER BY id DESC LIMIT 1`);
     if(latest?.same) return "duplicate";
@@ -41,6 +43,7 @@ export async function saveReceiptConfirmation(digest:string,invoice:string,input
       FROM mrms_invoice.invoices i JOIN mrms_identity.sessions s ON s.token_digest=${digest}
       WHERE i.id=${invoice} AND mrms_identity.store_session_allows(${digest},'invoice','create',i.store_id)
       ON CONFLICT DO NOTHING RETURNING id`);
+    if(inserted)await reviseUnsentReviewedClaim(tx,digest,invoice,input.row,String(inserted.id));
     return inserted ? "saved" : "duplicate";
   });
 }

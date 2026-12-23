@@ -11,9 +11,12 @@ import { deliveryScanDetails, providerReady, scanEnabled, scanReceiptEvidence } 
 import { documentKinds } from "@/lib/invoices/delivery-document-kinds";
 import { receivingIssuesEnabled } from "@/lib/invoices/receiving-issues";
 import { reconcileFinancials } from "@/lib/invoices/financial-reconciliation";
+import {previewReviewedRegistration,reviewedScanRegistrationEnabled} from "@/lib/invoices/reviewed-scan-registration";
 import { matchDraftToReceipt } from "@/lib/invoices/draft-receipt-match";
 
 const errors: Record<string, string> = {
+  registrationHeld: "Registration held. Verify the latest delivery and the complete original invoice, then review again.",
+  registrationDuplicate: "This invoice or original already exists. No duplicate was created.",
   duplicate: "This exact file is already attached to a delivery at this store. No duplicate attachment was created.",
   file: "Choose one PDF, JPG or PNG file under 4 MB.",
   kind: "Choose an available document type.",
@@ -48,6 +51,7 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
   const originalPath = `/api/delivery-imports/${id}/invoice-scan/${row}?original=`;
   const reviewed = scans.find(s => String(s.id) === selected);
   const extracted = reviewed?.extracted;
+  const registration=selected&&extracted&&!reviewed?.existing_invoice&&target.can_upload&&reviewedScanRegistrationEnabled()?await previewReviewedRegistration(digest,id,Number(row),selected):null;
   const compared = extracted ? matchDraftToReceipt(extracted.lines, await scanReceiptEvidence(digest,id,Number(row)), query.basis === "confirmed",query.packs==="confirmed") : null;
   const taxPreview=extracted&&query.tax==="confirmed"&&["line","rate"].includes(query.rounding??"") ? reconcileFinancials({
     basisConfirmed:true,rounding:query.rounding==="line"?"line":"rate",
@@ -101,7 +105,22 @@ export default async function DeliveryInvoiceScanPage({ params, searchParams }: 
       <h2 id="unverified-invoice" className="text-lg font-semibold">Scan review: {reviewed.file_name}</h2>
       <p>{statuses[reviewed.status] ?? reviewed.status}. No invoice has been booked or sent.</p>
       {target.can_export && <a className="underline" href={`/api/delivery-imports/${id}/invoice-scan/${row}?original=${reviewed.id}`}>Download original invoice</a>}
-      {reviewed.existing_invoice && <p role="alert">This invoice number is already in the <Link className="underline" href={"/invoices/" + reviewed.existing_invoice}>invoice register</Link> for the delivery supplier. Verify before entering it again.</p>}
+      {reviewed.existing_invoice && <p role="alert">This invoice number is already in the <Link prefetch={false} className="underline" href={"/invoices/" + reviewed.existing_invoice}>invoice register</Link> for the delivery supplier. Verify before entering it again.</p>}
+      {reviewed.registered_scan&&receivingIssuesEnabled()&&<p className="mt-2"><Link className="rounded bg-emerald-800 px-3 py-2 text-white" href={"/invoices/"+reviewed.registered_scan+"/receiving-issues"}>Review physical count and claims</Link></p>}
+      {reviewedScanRegistrationEnabled()&&extracted&&!reviewed.existing_invoice&&<section id="reviewed-register" className="my-4 space-y-2 rounded border bg-white p-4">
+        <h3 className="font-semibold">Review & register original invoice in MRMS</h3>
+        <p className="text-sm">Nothing is booked, paid or sent. First verify each value against the original supplier PDF/photo. Registration uses only exact unique ItemCodes and one complete invoice on the latest Open delivery.</p>
+        {!registration?<p>Registration is held: use the latest Open delivery, one original invoice and an authorised account.</p>:<>
+          <WorkbookGrid title="Proposed invoice lines" compact scopeLabel="Invoice units and costs, not physical receipt counts" columns={[{key:"code",label:"ItemCode"},{key:"desc",label:"Invoice product"},{key:"qty",label:"Billed qty",kind:"number"},{key:"basis",label:"Unit"},{key:"cost",label:"Net unit cost",kind:"number"},{key:"net",label:"Printed net",kind:"number"},{key:"origin",label:"Exact identifier evidence"}]} rows={registration.result.rows.map(r=>({id:String(r.source_row),cells:{code:{text:r.item_code},desc:{text:r.description??""},qty:{text:r.invoiced_units},basis:{text:r.basis},cost:{text:r.net_unit_cost},net:{text:r.net},origin:{text:r.origin}}}))}/>
+          <p className="text-sm">Reviewed invoice {registration.result.header.reference} · Supplier {registration.result.header.supplier} · {registration.result.header.date} · Net £{registration.result.net}</p>
+          {registration.result.errors.length?<><p role="alert" className="font-medium text-amber-900">Resolve these before registering:</p><ul className="list-disc pl-5 text-sm">{registration.result.errors.map((e,i)=><li key={i}>{e}</li>)}</ul></>:
+            <form method="post" encType="multipart/form-data" action={"/api/delivery-imports/"+id+"/invoice-scan/"+row+"/register"} className="space-y-2">
+              <input type="hidden" name="scan" value={selected!}/><input type="hidden" name="fingerprint" value={registration.fingerprint}/>
+              <label className="block text-sm"><input type="checkbox" name="verified" value="yes" required/> I checked the original invoice, store, delivery, supplier, all ItemCodes, the full invoice, quantities, per-unit net costs, and unit basis.</label>
+              <button className="rounded bg-emerald-800 px-3 py-2 text-white">Register reviewed invoice</button>
+            </form>}
+        </>}
+      </section>}
       {compared && reviewed && <section className="my-5 rounded border p-4">
         <h3 className="font-semibold">Compare draft against selected receipt</h3>
         <p className="my-2 text-sm">Barcode and supplier code checks use this receipt only. No match does not prove a shortage; a match does not confirm the invoice, store count or cost. Nothing is booked.</p>

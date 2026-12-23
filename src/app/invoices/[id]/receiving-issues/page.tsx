@@ -30,7 +30,7 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
   const confirmations=await receiptConfirmations(digest,id);
   const endpoint="/api/invoices/"+id+"/receiving-issues";
   return <main className="mx-auto max-w-5xl px-4 py-8">
-    <Link href={"/invoices/"+id} className="underline">Back to invoice</Link>
+    <Link prefetch={false} href={"/invoices/"+id} className="underline">Back to invoice</Link>
     <h1 className="mt-2 text-2xl font-semibold">Receiving issues and evidence</h1>
     <p className="mt-2">{invoice.store} · Supplier {invoice.supplier_ref} · Invoice {invoice.invoice_ref}</p>
     <p className="mt-2 text-sm">Record verified differences for office review. These entries are not claims, booking changes or proof of a supplier credit.</p>
@@ -47,7 +47,7 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
     {invoice.can_write&&<ReceivingIssueForm endpoint={endpoint} lines={lines} context={{store:invoice.store,invoice:invoice.invoice_ref,supplier:invoice.supplier_ref}}/>}
     <h2 className="mt-5 text-lg font-semibold">Reported issues</h2>
     {claimFollowupsEnabled()&&<Link className="underline" href={"/invoices/"+id+"/claim-followups"}>Supplier responses and follow-ups</Link>}
-    {invoice.can_export&&issues.some(i=>i.draft&&!i.draft.dispatch)&&<a className="underline" href={endpoint+"?download=claim"}>Download unsent supplier claim text</a>}
+    {invoice.can_export&&issues.some(i=>i.draft&&!i.draft.dispatch&&!i.draft.count_changed&&Number(i.draft.quantity)>0)&&<a className="underline" href={endpoint+"?download=claim"}>Download unsent supplier claim text</a>}
 
     {!issues.length?<p>No reported issues on this page.</p>:<ul className="my-2 space-y-3">{issues.slice(0,50).map(issue=><li key={issue.id} className="rounded border p-3">
       <strong>{issue.item_code} · {reasons[issue.reason]} · {issue.affected_qty}</strong>
@@ -56,18 +56,18 @@ export default async function ReceivingIssuesPage({params,searchParams}:{
       <ul>{issue.photos.map(photo=><li key={photo.id}>{invoice.can_export?
         <a className="underline" href={endpoint+"?photo="+photo.id}>{photo.name}</a>:photo.name}</li>)}</ul>
       {issue.draft ? <section aria-label="Supplier claim draft" className="mt-2 rounded bg-amber-50 p-3">
-        <p className="font-medium">{issue.draft.dispatch?"Supplier claim · external send recorded":"Supplier claim draft · not sent by MRMS"}</p>
-        <p className="text-sm">Version {issue.draft.version}</p>
-        <p>Supplier product code {issue.draft.supplier_product_code} · {issue.affected_qty} {issue.draft.basis} · Net £{issue.draft.net_value} · VAT £{issue.draft.vat_value} · Gross £{issue.draft.gross_value}</p>
-        {issue.draft.count_changed&&<p role="alert">The receipt count was revised after this draft. Do not use it without office review.</p>}
+        <p className="font-medium">{issue.draft.dispatch?"Supplier claim · external send recorded":Number(issue.draft.quantity)===0?"Resolved by confirmed count · no claim to send":"Supplier claim draft · not sent by MRMS"}</p>
+        <p className="text-sm">Version {issue.draft.version}{issue.draft.adjusted?" · recalculated from confirmed physical count":""}</p>
+        <p>Supplier product code {issue.draft.supplier_product_code} · {issue.draft.quantity} {issue.draft.basis} · Net £{issue.draft.net_value} · VAT £{issue.draft.vat_value} · Gross £{issue.draft.gross_value}</p>
+        {issue.draft.count_changed&&<p role="alert">{issue.draft.source_changed?"The delivery was refreshed after this draft.":"The receipt count was revised after this draft."} Do not use it without office review.</p>}
         {issue.draft.barcode && <p>Barcode {issue.draft.barcode}</p>}
         {issue.last_dispatch&&<p className="text-sm">External send recorded for version {issue.last_dispatch.version}: sent {issue.last_dispatch.sent_date}, reference {issue.last_dispatch.source_reference}. Recorded by {issue.last_dispatch.reviewer}. MRMS did not send or verify that email.</p>}
         {issue.last_dispatch&&issue.last_dispatch.version!==issue.draft.version&&<p role="alert">An earlier version was recorded as sent. Check before sending any correction separately.</p>}
         {!issue.draft.dispatch&&<p className="text-sm">Check the amounts against the supplier invoice before sending separately.</p>}
-        {!issue.draft.dispatch&&!issue.draft.count_changed&&invoice.can_write&&invoice.can_approve&&
+        {!issue.draft.dispatch&&!issue.draft.count_changed&&Number(issue.draft.quantity)>0&&invoice.can_write&&invoice.can_approve&&
           <ClaimDispatchEvidenceForm key={issue.id+":"+issue.draft.version} endpoint={endpoint} issue={issue.id} version={issue.draft.version}/>}
       </section> : null}
-      {invoice.can_write && <ClaimDraftForm key={issue.id+":"+(issue.draft?.version??0)} endpoint={endpoint} issue={issue.id} revision={Boolean(issue.draft)} />}
+      {invoice.can_write && !issue.draft?.adjusted&&<ClaimDraftForm key={issue.id+":"+(issue.draft?.version??0)} endpoint={endpoint} issue={issue.id} revision={Boolean(issue.draft)} />}
     </li>)}</ul>}
     <nav aria-label="Reported issue pages" className="flex gap-4">
       {page>0&&<Link href={"?page="+(page-1)}>Previous page</Link>}
