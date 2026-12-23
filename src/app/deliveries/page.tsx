@@ -26,21 +26,25 @@ export default async function DeliveryImportsPage({ searchParams }: {
   const { stores, imports } = await deliveryHistory(digest, userId(before ?? null));
   const rows = imports.slice(0, 30);
 
+  const showNebula = account.can_manage_users && nebulaEnabled();
   return (
-    <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
+    <main className="mx-auto max-w-[1536px] space-y-5 px-4 py-5 sm:px-6">
       <Link href="/account" className="text-sm font-medium text-emerald-800 underline">Your account</Link>
       <header className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <h1 className="text-2xl font-semibold tracking-tight">Delivery workbook imports</h1>
         <p className="mt-1 text-sm text-slate-600">Review source workbooks, verify delivery evidence and trace historical imports by store.</p>
       </header>
-      <DeliveryStatusPolicy/>
-      {account.can_manage_users && nebulaEnabled() && <NebulaDownload/>}
+      {showNebula && <NebulaDownload/>}
+      <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}>
+        <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Delivery lifecycle and source status</summary>
+        <div className="px-4 pb-4"><DeliveryStatusPolicy/></div>
+      </details>
       {error && <p role="alert" className="mt-3 rounded bg-amber-50 p-3">{error.slice(0, 300)}</p>}
       {result === "saved" && <p role="status" className="mt-3">Workbook imported.</p>}
       {result === "duplicate" && <p role="status" className="mt-3">This workbook was already imported for the selected store.</p>}
       {counts && <p role="status" className="mt-3">{counts[1]} imported · {counts[2]} already imported · {counts[3]} failed</p>}
-      {stores.length > 0 && <form action="/api/delivery-imports" method="post" encType="multipart/form-data"
-        className="grid max-w-3xl gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+      {stores.length > 0 && <details className="rounded-xl border border-slate-200 bg-white" open={!showNebula}><summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-slate-700">Manual Excel workbook import</summary><form action="/api/delivery-imports" method="post" encType="multipart/form-data"
+        className="grid max-w-3xl gap-4 p-5">
         <div>
           <h2 className="mb-2 font-semibold">Import source workbook</h2>
           <label htmlFor="delivery-store" className="font-medium">Store</label>
@@ -63,7 +67,7 @@ export default async function DeliveryImportsPage({ searchParams }: {
           Map optional <code>status</code> to the exact MSP status column when present. Choose up to four files with the same mapping and store.
         </p>
         <button className="justify-self-start rounded bg-emerald-800 px-4 py-2 font-medium text-white">Import workbook</button>
-      </form>}
+      </form></details>}
       <WorkbookGrid title="Delivery import history" scopeLabel="Current history page"
         columns={[{key:"book",label:"Workbook"},{key:"store",label:"Store"},{key:"rows",label:"Rows",kind:"number"},
           {key:"date",label:"Imported (London)"},{key:"status",label:"Source status"},{key:"original",label:"Original"}]}
