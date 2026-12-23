@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import {WorkbookGrid,type GridColumn,type GridRow} from "../grid/workbook-grid";
+import {localGridHref} from "../grid/workbook-grid-model";
 
 type Choice={key:string;id:number;name:string};
 type Job={id:string;status:string;created:string;start:string;end:string;stores:string[];dryRun:boolean};
@@ -13,8 +14,8 @@ const secondary="inline-flex min-h-9 items-center justify-center rounded-lg bord
 const smallAction="inline-flex items-center rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50";
 const primaryAction="inline-flex items-center rounded bg-emerald-800 px-2 py-1 text-xs font-semibold text-white hover:bg-emerald-900 disabled:opacity-50";
 const deliveryColumns:GridColumn[]=[
-  {key:"delivery",label:"Delivery No."},{key:"store",label:"Store"},{key:"supplier",label:"Supplier"},
-  {key:"date",label:"Date",kind:"date"},{key:"dispatch",label:"Dispatch No."},{key:"status",label:"Status"},
+  {key:"delivery",label:"Delivery No."},{key:"dispatch",label:"Dispatch No."},{key:"store",label:"Store"},
+  {key:"supplier",label:"Supplier"},{key:"date",label:"Date",kind:"date"},{key:"status",label:"Status"},
   {key:"items",label:"Items"},{key:"excel",label:"Excel"},{key:"invoice",label:"Invoice (PDF / photo)"}
 ];
 const formatDate=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)?v.slice(8,10)+"/"+v.slice(5,7)+"/"+v.slice(0,4):v;
@@ -39,10 +40,17 @@ export function NebulaDownload(){
   const [status,setStatus]=useState(""),[rows,setRows]=useState<Result[]>([]),[error,setError]=useState("");
   const [busy,setBusy]=useState(false),[ready,setReady]=useState(false);
   const [selected,setSelected]=useState<Result|null>(null),[preview,setPreview]=useState<Preview|null>(null);
-  const [imported,setImported]=useState<Record<number,{deliveryUrl:string;invoiceUrl:string;outcome:string}>>({});
+  const openingRef=useRef(false);
+  const [opening,setOpening]=useState<number|null>(null);
   const [supplierQuery,setSupplierQuery]=useState("");
   const [filtersOpen,setFiltersOpen]=useState(true);
   const previewRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    // A browser Back navigation can restore the page from its back/forward cache.
+    const restore=(event:PageTransitionEvent)=>{if(event.persisted){openingRef.current=false;setOpening(null);setBusy(false);}};
+    window.addEventListener("pageshow",restore);
+    return()=>window.removeEventListener("pageshow",restore);
+  },[]);
   useEffect(()=>{if(preview)previewRef.current?.scrollIntoView({behavior:"smooth",block:"start"});},[preview]);
   async function refresh(){
     const x=await request<{stores:Choice[];suppliers:string[];jobs:Job[]}>(API);
@@ -68,7 +76,7 @@ export function NebulaDownload(){
     setError("");setBusy(true);
     try{
       const result=await request<{id:string}>(API,{action:"start",stores,suppliers,start,end,deliveryIds:delivery.split(",").map(x=>x.trim()).filter(Boolean),dryRun:dry});
-      setJob(result.id);setRows([]);setStatus("queued");setFiltersOpen(false);setSelected(null);setPreview(null);setImported({});
+      setJob(result.id);setRows([]);setStatus("queued");setFiltersOpen(false);setSelected(null);setPreview(null);
       await refresh();
     }catch(e){setError(e instanceof Error?e.message:"Unable to queue.");}finally{setBusy(false);}
   }
@@ -77,14 +85,22 @@ export function NebulaDownload(){
     try{setPreview(await request<Preview>(API+"?id="+job+"&index="+row.index+"&after="+after));}
     catch(e){setError(e instanceof Error?e.message:"Unable to preview.");}finally{setBusy(false);}
   }
-  async function openInvoice(row:Result){
-    setError("");setBusy(true);
+  async function openDelivery(row:Result,destination:"delivery"|"invoice"="delivery"){
+    if(!row.available||!job||busy||openingRef.current)return;
+    openingRef.current=true;setOpening(row.index);setError("");setBusy(true);
     try{
+      // The existing authorized import endpoint reuses identical verified workbooks.
+      // It does not perform receiving, booking or outbound writes.
       const result=await request<{deliveryUrl:string;invoiceUrl:string;outcome:string}>(API,{action:"import",id:job,index:row.index});
-      setImported(prev=>({...prev,[row.index]:result}));
-      // The existing authenticated MRMS invoice evidence form stores the original
-      // PDF/photo. No AI extraction is enabled by this feature.
-    }catch(e){setError(e instanceof Error?e.message:"Unable to import.");}finally{setBusy(false);}
+      const path=localGridHref(destination==="invoice"?result.invoiceUrl:result.deliveryUrl);
+      if(!path||!/^\/deliveries\/[a-f0-9-]{36}(?:\/invoice-scan\/\d+)?$/i.test(path))throw new Error("Delivery link unavailable.");
+      if(destination==="delivery"&&path.includes("/invoice-scan/"))throw new Error("Unexpected delivery link.");
+      if(destination==="invoice"&&!path.includes("/invoice-scan/"))throw new Error("Unexpected invoice link.");
+      window.location.assign(path);
+    }catch(e){
+      setError(e instanceof Error?e.message:"Unable to open delivery.");
+      openingRef.current=false;setOpening(null);setBusy(false);
+    }
   }
   const running=status==="running"||status==="queued";
   const workbooks=rows.filter(r=>["DOWNLOADED","SKIPPED"].includes(r.status)).length;
@@ -95,7 +111,7 @@ export function NebulaDownload(){
     delivery:{text:r.delivery},store:{text:choices.find(s=>s.key===r.store)?.name||r.store},
     supplier:{text:r.supplier||""},date:{text:r.date},dispatch:{text:r.dispatch||""},
     status:{text:labelStatus(r.status)},items:{text:r.available?"View items":""},
-    excel:{text:r.available?"Download":""},invoice:{text:r.available?(imported[r.index]?"Upload PDF / photo":"Prepare upload"):""}
+    excel:{text:r.available?"Download":""},invoice:{text:r.available?"Upload PDF / photo":""}
   }}));
   const previewColumns:GridColumn[]=preview?.headers.map((h,i)=>({
     key:String(i),label:h||"Column "+(i+1),
@@ -109,7 +125,6 @@ export function NebulaDownload(){
           <p className="mt-1 text-sm text-slate-500">Download delivery workbooks, review items and attach invoices.</p></div>
         <button type="button" className={secondary} onClick={()=>setFiltersOpen(v=>!v)} aria-expanded={filtersOpen}>{filtersOpen?"Hide filters":"Download filters"}</button>
       </div>
-      {error&&<p role="alert" className="mx-5 mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{error}</p>}
       {filtersOpen&&<div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-4">
         <div className="min-w-0 space-y-2">
           <label className="text-sm font-semibold text-slate-700">Stores</label>
@@ -139,17 +154,19 @@ export function NebulaDownload(){
     </div>
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div><h3 className="text-lg font-semibold text-slate-900">Downloaded deliveries</h3><p className="mt-0.5 text-sm text-slate-500">Review the selected run and prepare invoice evidence.</p></div>
+        <div><h3 className="text-lg font-semibold text-slate-900">Downloaded deliveries</h3><p className="mt-0.5 text-sm text-slate-500">Click a row to open its delivery workspace, or upload invoice evidence directly.</p></div>
         <button type="button" className={secondary} onClick={()=>refresh().catch(e=>setError(e.message))}>Refresh history</button>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2 text-sm">
-        <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2"><span className="font-medium text-slate-700">Run history</span><select className={field+" min-w-0 flex-1"} value={job} disabled={busy} onChange={e=>{setJob(e.target.value);setRows([]);setStatus("");setSelected(null);setPreview(null);setImported({});}}>
+        <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2"><span className="font-medium text-slate-700">Run history</span><select className={field+" min-w-0 flex-1"} value={job} disabled={busy} onChange={e=>{setJob(e.target.value);setRows([]);setStatus("");setSelected(null);setPreview(null);}}>
           <option value="">Select a run</option>{jobs.map(j=><option key={j.id} value={j.id}>{formatDate(j.start)} – {formatDate(j.end)} · {j.stores.join(", ")} · {labelStatus(j.id===job&&status?status:j.status)}</option>)}
         </select></label>
         <span role="status" className={"rounded px-2 py-1 text-xs font-semibold "+statusClass(status)}>{job?labelStatus(status||"loading"):"No run"}</span>
         <span className="font-medium text-slate-700">{workbooks} workbooks</span>
         <span className={failures.length?"font-medium text-amber-800":"text-slate-600"}>{failures.length} errors</span>
       </div>
+      {opening!==null&&<p role="status" className="mb-2 text-sm font-medium text-emerald-800">Opening delivery…</p>}
+      {error&&<p role="alert" className="mb-2 rounded bg-amber-50 p-2 text-sm text-amber-900">{error}</p>}
       {failures.filter(r=>!r.delivery).length>0&&<div role="alert" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{failures.filter(r=>!r.delivery).map(r=><div key={r.index}>{r.store}: {labelStatus(r.status)}</div>)}</div>}
       {selected&&preview&&<div ref={previewRef} className="mt-4 scroll-mt-24 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-semibold">Delivery {selected.delivery} · {selected.supplier}</h3><p className="text-xs text-slate-600">{preview.total} item rows · Margin below 20% highlighted</p></div><button type="button" className={secondary} onClick={()=>{setSelected(null);setPreview(null);}}>Close items</button></div>
@@ -163,16 +180,20 @@ export function NebulaDownload(){
         <div className="mt-3 flex items-center gap-2"><button type="button" className={secondary} disabled={busy||preview.rows[0]?.row===2} onClick={()=>view(selected,Math.max(0,(preview.rows[0]?.row??2)-51))}>Previous items</button><button type="button" className={secondary} disabled={busy||!preview.rows.length||(preview.rows.at(-1)?.row??0)>=preview.total+1} onClick={()=>view(selected,preview.rows.at(-1)?.row)}>Next items</button></div>
       </div>}
       <div className="mt-3 min-w-0">
-        <WorkbookGrid key={job} title="Delivery results" columns={deliveryColumns} rows={gridRows} compact canExport scopeLabel="Selected download run"
+        <WorkbookGrid key={job} title="Delivery results" columns={deliveryColumns} rows={gridRows} compact canExport scopeLabel="Selected download run" requiredColumns={["dispatch","delivery"]}
+          canOpenRow={row=>!busy&&Boolean(resultById.get(row.id)?.available)}
+          onRowOpen={row=>{const r=resultById.get(row.id);if(r)void openDelivery(r);}}
           renderCell={(row,column)=>{
             const r=resultById.get(row.id);
             if(!r)return undefined;
+            if(column.key==="dispatch")return r.dispatch?.trim()?<span className="font-medium tabular-nums">{r.dispatch}</span>:<span className="text-xs text-amber-800">Not supplied</span>;
+            if(column.key==="delivery"&&r.available)return <button type="button" disabled={busy} className="font-semibold text-emerald-800 underline underline-offset-2 disabled:opacity-50" onClick={()=>openDelivery(r)}>{r.delivery}</button>;
             if(column.key==="date")return formatDate(r.date);
             if(column.key==="status")return <span className={"rounded px-1.5 py-0.5 text-xs font-medium "+statusClass(r.status)}>{labelStatus(r.status)}</span>;
             if(!r.available)return undefined;
             if(column.key==="items")return <button type="button" className={smallAction} disabled={busy} onClick={()=>view(r)}>View items</button>;
             if(column.key==="excel")return <a className={smallAction} href={API+"?id="+job+"&index="+r.index+"&download=1"}>Download</a>;
-            if(column.key==="invoice")return imported[r.index]?<div className="flex items-center gap-1"><a className={smallAction} href={imported[r.index].deliveryUrl}>Open</a><a className={primaryAction} href={imported[r.index].invoiceUrl}>Upload PDF / photo</a></div>:<button type="button" className={primaryAction} disabled={busy} onClick={()=>openInvoice(r)}>Prepare upload</button>;
+            if(column.key==="invoice")return <button type="button" disabled={busy} className={primaryAction} onClick={()=>openDelivery(r,"invoice")}>Upload PDF / photo</button>;
             return undefined;
           }}/>
       </div>

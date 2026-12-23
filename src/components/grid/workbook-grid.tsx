@@ -19,8 +19,8 @@ function contents(cell:GridCell|undefined){
   });
 }
 
-export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell}:{
-  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;
+export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell,onRowOpen,canOpenRow,requiredColumns=[]}:{
+  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;onRowOpen?:(row:GridRow)=>void;canOpenRow?:(row:GridRow)=>boolean;requiredColumns?:string[];
 }){
   const id=useId(), router=useRouter();
   const [search,setSearch]=useState(""),[filters,setFilters]=useState<Record<string,string>>({});
@@ -30,6 +30,7 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
   const cellRefs=useRef(new Map<string,HTMLTableCellElement>());
   const visibleColumns=useMemo(()=>columns.filter(c=>!hidden.includes(c.key)),[columns,hidden]);
   const visibleRows=useMemo(()=>filterGrid(rows,visibleColumns,search,filters,sort),[rows,visibleColumns,search,filters,sort]);
+  const rowOpens=(row:GridRow)=>Boolean(onRowOpen&&(!canOpenRow||canOpenRow(row)));
   const active=range?.focus??{row:0,col:0};
   const bounds=range&&gridBounds(range);
   const reset=()=>{setSearch("");setFilters({});setSort(null);setHidden([]);setRange(null);setNotice("");};
@@ -77,7 +78,11 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
       const href=localGridHref(cell?.href);
       if(href?.startsWith("/api/"))event.currentTarget.querySelector("a")?.click();
       else if(href)router.push(href);
-      else event.currentTarget.querySelector<HTMLElement>("a,button")?.focus();
+      else {
+        const control=event.currentTarget.querySelector<HTMLElement>("a,button");
+        if(control)control.focus();
+        else if(rowOpens(visibleRows[r])){event.preventDefault();onRowOpen?.(visibleRows[r]);}
+      }
     }else if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="c"&&canExport&&range&&!window.getSelection()?.toString()){
       event.preventDefault();void copy();
     }
@@ -98,7 +103,7 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
           <fieldset className="absolute right-0 z-30 mt-1 grid min-w-48 gap-2 rounded-md border bg-white p-3 shadow-lg">
             <legend className="sr-only">Visible columns</legend>
             {columns.map(c=><label className="whitespace-nowrap" key={c.key}>
-              <input type="checkbox" aria-label={"Show "+c.label+" column"} checked={!hidden.includes(c.key)} disabled={visibleColumns.length===1&&!hidden.includes(c.key)}
+              <input type="checkbox" aria-label={"Show "+c.label+" column"} checked={!hidden.includes(c.key)} disabled={requiredColumns.includes(c.key)||(visibleColumns.length===1&&!hidden.includes(c.key))}
                 onChange={e=>{setHidden(e.target.checked?hidden.filter(k=>k!==c.key):[...hidden,c.key]);setFilters({...filters,[c.key]:""});if(sort?.key===c.key)setSort(null);setRange(null);}}/> {c.label}
             </label>)}
           </fieldset>
@@ -109,7 +114,7 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
           <button type="button" disabled={!visibleRows.length||busy} onClick={()=>void exportXlsx()} className="rounded-md bg-emerald-800 px-3 py-2 text-white disabled:opacity-45">{busy?"Preparing…":"Export Excel"}</button>
         </>}
       </div>
-      <p className="mt-2 text-xs text-slate-600">Arrow keys move between cells. Shift + arrow or Shift + click selects a range. Changes here do not edit records.</p>
+      <p className="mt-2 text-xs text-slate-600">{onRowOpen?"Click a delivery row or press Enter to open it. Ctrl + click selects a cell; Shift + click or Shift + arrow selects a range.":"Arrow keys move between cells. Shift + arrow or Shift + click selects a range. Changes here do not edit records."}</p>
       {notice&&<p role="status" className="mt-1 text-sm">{notice}</p>}
     </div>
     <div className="max-h-[60vh] overflow-auto overscroll-contain">
@@ -127,14 +132,19 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
           </td>)}</tr>}
         </thead>
         <tbody>
-          {visibleRows.map((row,r)=><tr key={row.id} className="align-top">
+          {visibleRows.map((row,r)=><tr key={row.id} className={rowOpens(row)?"group align-top cursor-pointer":"align-top"}>
             {visibleColumns.map((c,n)=>{
               const cell=row.cells[c.key], selected=Boolean(bounds&&r>=bounds.top&&r<=bounds.bottom&&n>=bounds.left&&n<=bounds.right);
               return <td key={c.key} role="gridcell" aria-selected={selected} tabIndex={active.row===r&&active.col===n?0:-1}
                 ref={el=>{const key=r+":"+n;if(el)cellRefs.current.set(key,el);else cellRefs.current.delete(key);}}
-                onClick={e=>{if(!(e.target instanceof Element)||!e.target.closest("a,button,input,select,textarea"))select({row:r,col:n},e.shiftKey,true);}}
+                onClick={e=>{
+                  if(e.target instanceof Element&&e.target.closest("a,button,input,select,textarea"))return;
+                  if(window.getSelection()?.toString())return;
+                  if(rowOpens(row)&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&!e.altKey){onRowOpen?.(row);return;}
+                  select({row:r,col:n},e.shiftKey,true);
+                }}
                 onKeyDown={e=>onKey(e,r,n,cell)}
-                className={`${compact?"whitespace-nowrap px-2 py-1.5 align-middle":"max-w-md whitespace-pre-wrap break-words px-3 py-2"} border-b border-r border-slate-200 outline-offset-[-2px] focus:outline-2 focus:outline-emerald-800 ${c.kind==="number"?"text-right tabular-nums":""} ${selected?"bg-emerald-100":r%2?"bg-slate-50":"bg-white"} ${n===0?"sticky left-0 z-[1] font-medium":""}`}>
+                className={`${compact?"whitespace-nowrap px-2 py-1.5 align-middle":"max-w-md whitespace-pre-wrap break-words px-3 py-2"} border-b border-r border-slate-200 outline-offset-[-2px] focus:outline-2 focus:outline-emerald-800 ${c.kind==="number"?"text-right tabular-nums":""} ${selected?"bg-emerald-100":r%2?"bg-slate-50":"bg-white"} ${n===0?"sticky left-0 z-[1] font-medium":""} ${rowOpens(row)&&!selected?"group-hover:bg-emerald-50":""}`}>
                 {renderCell?.(row,c)??contents(cell)}
               </td>;
             })}
@@ -145,4 +155,3 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
     </div>
   </section>;
 }
-
