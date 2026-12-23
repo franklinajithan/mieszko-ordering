@@ -1,4 +1,10 @@
 import Link from "next/link";
+import Decimal from "decimal.js";
+import {nebulaWorkspace,nebulaReceiptRows,nebulaVersions,nebulaDocumentHistory} from "@/lib/deliveries/nebula-workspace";
+import {RecheckDelivery} from "@/components/deliveries/recheck-delivery";
+import {NebulaReceiptGrid} from "@/components/deliveries/nebula-receipt-grid";
+import {providerReady,deliveryScanDetails,scanReceiptEvidence} from "@/lib/invoices/delivery-scans";
+import {matchDraftToReceipt} from "@/lib/invoices/draft-receipt-match";
 import {cookies} from "next/headers";
 import {notFound,redirect} from "next/navigation";
 import {LinkedInvoiceSummary} from "@/components/deliveries/linked-invoice-summary";
@@ -35,7 +41,7 @@ const receiptColumns=[{key:"row",label:"Source row",kind:"number" as const},{key
   {key:"code",label:"ItemCode"},{key:"barcode",label:"Barcode"},{key:"qty",label:"Reported receipt",kind:"number" as const},{key:"sourceStatus",label:"Reported source status"}];
 
 export default async function DeliveryImportPage({params,searchParams}:{
-  params:Promise<{id:string}>;searchParams:Promise<{tab?:string;after?:string;docAfter?:string;invoice?:string;itemAfter?:string;basis?:string}>;
+  params:Promise<{id:string}>;searchParams:Promise<{tab?:string;after?:string;docAfter?:string;invoice?:string;itemAfter?:string;basis?:string; refreshed?:string; scan?:string; packs?:string}>;
 }){
   const config=browserAuthConfig(),id=userId((await params).id);
   if(!config||!id||!deliveryImportsEnabled())notFound();
@@ -44,12 +50,29 @@ export default async function DeliveryImportPage({params,searchParams}:{
   if(!digest)redirect("/login");
   const account=await readSession(token);
   if(!account||account.must_change_password)redirect("/account");
-  const q=await searchParams,tab=tabs.find(t=>t.key===q.tab)?.key??"overview";
+  const q=await searchParams;
+  const tab=q.tab==="scanned"||q.tab==="weights"?q.tab:tabs.find(t=>t.key===q.tab)?.key??"overview";
   const rowCursor=tab==="overview"?cursor(q.after):0;
   const detail=await deliveryImportDetails(digest,id,rowCursor);
   if(!detail)notFound();
+  const nebula=await nebulaWorkspace(digest,id);
+  const simple=!!nebula, activeTab=simple&&!q.tab?"scanned":tab;
+  const rawRows=simple&&(activeTab==="scanned"||activeTab==="weights")?await nebulaReceiptRows(digest,id,cursor(q.after)):[];
+  const versions=simple&&activeTab==="documents"?await nebulaVersions(digest,id):[];
   const invoiceAccess=invoicesEnabled()&&detail.can_view_invoices;
   const attachmentAccess=invoiceAccess&&scanEnabled();
+  const docs=simple&&attachmentAccess?await nebulaDocumentHistory(digest,id):[];
+  const uploadTarget=simple&&attachmentAccess&&nebula?.first_row?await deliveryScanDetails(digest,id,nebula.first_row,null):null;
+  const invoices=docs.filter(d=>d.kind==="invoice"),refs=invoices.map(d=>d.reference);
+  const draftNet=invoices.length&&invoices.length<=200&&invoices.every(d=>d.status==="review"&&d.reference&&d.currency==="GBP"&&d.net!==null&&/^-?\d+(\.\d+)?$/.test(d.net))&&new Set(refs).size===refs.length?invoices.reduce((a,d)=>a.plus(d.net!),new Decimal(0)):null;
+  const cash=(value:string|null|Decimal)=>value===null?"Not available":"£"+new Decimal(value).toFixed(2);
+  const selectedScan=invoices.find(d=>d.id===q.scan)??(!q.scan&&invoices.length===1?invoices[0]:null);
+  const draftDetails=selectedScan&&nebula?.first_row?await deliveryScanDetails(digest,id,nebula.first_row,selectedScan.id):null;
+  const draft=draftDetails?.scans.find(d=>String(d.id)===selectedScan?.id)?.extracted;
+  // Multiple invoices may share one receipt: never compare each one against the whole receipt as if exclusive.
+  const draftComparison=draft&&invoices.length===1&&nebula?.first_row?matchDraftToReceipt(draft.lines,await scanReceiptEvidence(digest,id,nebula.first_row),q.basis==="confirmed",q.packs==="confirmed"):null;
+  const missingCandidates=draftComparison?.rows.filter(r=>r.state==="not_found"||(r.netEffects&&new Decimal(r.netEffects.quantityEffect).gt(0))).length;
+
   const [summary,exact,groups,invoiceOverview]=await Promise.all([
     deliveryWorkspaceSummary(digest,id),
     invoiceAccess?deliveryWorkspaceInvoices(digest,id):[],
@@ -77,18 +100,23 @@ export default async function DeliveryImportPage({params,searchParams}:{
     ?await receiptFollowups(digest,selected.id,id):[];
   const openFollowups=followups.filter(f=>f.confirmed_qty===null).length;
   const invoicePath=selected?`/invoices/${selected.id}`:"";
-  const tabHref=(key:string)=>"?" + new URLSearchParams({tab:key,...(selected?{invoice:selected.id}:{})});
+  const tabHref=(key:string)=>"?" + new URLSearchParams({tab:key,...(selected?{invoice:selected.id}:{}),...(selectedScan?{scan:selectedScan.id}:{})});
   const receiptRows=detail.rows.slice(0,30), comparisonRows=comparison?.rows.slice(0,50)??[];
   const comparisonQuery=(itemAfter?:string)=>"?"+new URLSearchParams({tab,invoice:selected!.id,
     ...(itemAfter?{itemAfter}:{}),...(verified?{basis:"confirmed"}:{})});
-  return <main className="mx-auto max-w-7xl space-y-5 px-4 py-6">
-    <header className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+  return <main className={simple?"mx-auto max-w-[1600px] space-y-3":"mx-auto max-w-7xl space-y-5 px-4 py-6"}>
+    {simple&&nebula?<header className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm"><div className="flex flex-wrap justify-between gap-3"><div><Link href="/bookkeeping" className="text-sm text-emerald-800 underline">Back to bookkeeping</Link><h1 className="text-xl font-semibold">{nebula.supplier} · {nebula.delivery}</h1><p className="text-sm text-slate-600">{detail.store} · {nebula.day} · Dispatch {nebula.dispatch||"—"} · {nebula.lifecycle}</p></div><div className="flex flex-wrap items-start gap-2">{detail.can_export&&<a href={`/api/delivery-imports/${id}`} className="rounded border px-3 py-2 text-sm">Delivery Excel</a>}{account.can_manage_users&&nebula.refreshStore&&nebula.latest_id===id&&<RecheckDelivery store={nebula.refreshStore} delivery={nebula.delivery} day={nebula.day}/>}</div></div>
+      {nebula.latest_id!==id&&<p className="mt-2 rounded bg-amber-50 p-2 text-sm"><Link className="underline" href={'/deliveries/'+nebula.latest_id}>Open latest copy</Link> · viewing previous evidence</p>}
+      {q.refreshed==="1"&&<p role="status" className="mt-2 text-sm text-emerald-800">Latest downloaded copy saved. Review discrepancies and claims again.</p>}
+      <dl className="mt-3 grid grid-cols-2 gap-2 rounded border bg-slate-50 p-3 md:grid-cols-4">{[["AI invoice net (draft)",cash(draftNet)],["Delivery net",cash(nebula.net)],["Draft net difference",draftNet!==null&&nebula.net!==null?cash(draftNet.minus(nebula.net)):"Not available"],["Missing candidates",missingCandidates===undefined?"Review required":String(missingCandidates)]].map(([label,value])=><div key={label}><dt className="text-xs text-slate-600">{label}</dt><dd className="text-lg font-semibold tabular-nums">{value}</dd></div>)}</dl>
+      {uploadTarget?.target.can_upload&&nebula.first_row&&<form method="post" encType="multipart/form-data" action={`/api/delivery-imports/${id}/invoice-scan/${nebula.first_row}`} className="mt-3 flex flex-wrap items-end gap-2 border-t pt-3"><input type="hidden" name="documentKind" value="invoice"/><label className="grid gap-1 text-sm font-medium">Upload invoice PDF / photo<input name="invoice" type="file" required accept=".pdf,.jpg,.jpeg,.png" className="max-w-full text-sm"/></label><button className="rounded bg-emerald-800 px-4 py-2 text-sm text-white">Submit invoice</button><Link href={`/deliveries/${id}/invoice-scan/${nebula.first_row}`} className="px-2 py-2 text-sm text-emerald-800 underline">Invoice documents & comparison</Link><span className="text-xs text-slate-500">{providerReady()?"Invoice extraction enabled":"Original saved; extraction not enabled"}</span></form>}
+    </header>:<header className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
       <Link href="/deliveries" className="text-sm font-medium text-emerald-800 underline">Delivery imports</Link>
       <h1 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Delivery workspace</h1>
       <p className="mt-1 break-all text-slate-600">{detail.store} · {detail.name}</p>
       <div className="mt-3 flex flex-wrap items-center gap-3"><p className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 ring-1 ring-amber-200">{detail.status_summary?"Reported MSP status: "+detail.status_summary+(detail.status_missing?" · Some not supplied":""):"MSP delivery status not supplied"}</p>
       {detail.can_export&&<a href={`/api/delivery-imports/${id}`} className="inline-block text-sm font-medium text-emerald-800 underline">Download original workbook</a>}</div>
-    </header>
+    </header>}
     {invoiceAccess&&<section aria-label="Invoice context" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
       <div className="min-w-0">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Active invoice</p>
@@ -103,7 +131,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
       </form>}
       <p className="text-xs text-slate-500">{exact.length>50?"50+ ":exact.length+" "}exact references · changing the invoice clears comparison basis</p>
     </section>}
-    <nav aria-label="Delivery workspace sections" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm xl:grid-cols-3">
+    {simple?<nav aria-label="Delivery workspace sections" className="flex overflow-x-auto gap-1 rounded-t-xl border border-slate-200 bg-white px-2 pt-2">{[{key:"scanned",label:"Scanned Delivery"},{key:"discrepancies",label:"Discrepancies"},{key:"prices",label:"Price Issues"},{key:"description-corrections",label:"Description Issues"},{key:"supplier-corrections",label:"Supplier Code Issues"},{key:"weights",label:"Weight Issues"},{key:"claims",label:"Claims"},{key:"documents",label:"Documents"}].map(t=><Link key={t.key} aria-current={activeTab===t.key?"page":undefined} className={"whitespace-nowrap border-b-[3px] px-3 py-3 text-sm font-semibold "+(activeTab===t.key?"border-emerald-700 bg-emerald-50 text-emerald-900":"border-transparent text-slate-700 hover:bg-slate-50")} href={tabHref(t.key)}>{t.label}</Link>)}</nav>:<nav aria-label="Delivery workspace sections" className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm xl:grid-cols-3">
       {tabGroups.map(group=><section key={group.label} aria-label={group.label} className="min-w-0 space-y-2 rounded-lg bg-slate-50 p-2.5">
         <h2 className="px-1 text-xs font-semibold uppercase tracking-wide text-slate-600">{group.label}</h2>
         <div className="flex flex-wrap gap-1.5">
@@ -111,13 +139,21 @@ export default async function DeliveryImportPage({params,searchParams}:{
             className={"rounded-md px-3 py-2 text-sm font-medium ring-1 ring-inset "+(tab===t.key?"bg-emerald-800 text-white ring-emerald-800":"bg-white text-slate-800 ring-slate-200 hover:bg-slate-100")}>{t.label}</Link>)}
         </div>
       </section>)}
-    </nav>
-    <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+    </nav>}
+    {!simple&&<dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
       {[["Source rows",detail.count],["Receipt groups",summary?.groups??0],["Rows without ItemCode",summary?.missing_item_codes??0],
         ["Rows without invoice ref",summary?.missing_invoice_refs??0]].map(([label,value])=><div key={label} className="rounded-lg border border-slate-200 bg-white px-3 py-2">
           <dt className="text-slate-600">{label}</dt><dd className="text-lg font-semibold tabular-nums">{value}</dd></div>)}
-    </dl>
-    {tab==="overview"&&<section aria-label="Overview" className="space-y-3">
+    </dl>}
+    {simple&&<details className="rounded border border-slate-200 bg-white p-2 text-sm"><summary className="cursor-pointer font-medium">Other delivery actions</summary><div className="mt-2 flex flex-wrap gap-3">{tabs.filter(t=>["overview","missing","new-products","evidence","credits","booking","history"].includes(t.key)&&(t.key!=="history"||invoiceAccess)).map(t=><Link key={t.key} href={tabHref(t.key)} className="text-emerald-800 underline">{t.label}</Link>)}</div></details>}
+    {simple&&(activeTab==="scanned"||activeTab==="weights")&&<section className="space-y-2">{activeTab==="weights"&&<p className="rounded bg-amber-50 p-3 text-sm">Weight comparison needs verified kg units and invoice evidence. Do not infer kg from decimal quantities.</p>}<NebulaReceiptGrid weight={activeTab==="weights"} rows={rawRows.slice(0,200)} count={detail.count} canExport={detail.can_export}/>{rawRows.length>200&&<Link className="underline" href={`?tab=${activeTab}&after=${rawRows[199].row}`}>Next rows</Link>}{cursor(q.after)>0&&<Link className="ml-3 underline" href={`?tab=${activeTab}`}>First rows</Link>}</section>}
+    {simple&&activeTab==="documents"&&<section className="space-y-3"><WorkbookGrid title="Original delivery copies" compact scopeLabel="First successful copy and later download observations" columns={[{key:"copy",label:"Copy"},{key:"at",label:"Downloaded"},{key:"state",label:"Status"},{key:"file",label:"Excel"}]} rows={versions.map(v=>({id:v.job_id+":"+v.manifest_index,cells:{copy:cell(v.first?"1st Copy":v.id===id?"Current workbook":"Refresh copy"),at:cell(v.observed_at),state:cell(v.lifecycle),file:v.can_export?cell(v.name,`/api/delivery-imports/${v.id}`):cell("Not permitted")}}))}/><WorkbookGrid title="Attached invoice PDFs and images" compact columns={[{key:"name",label:"Original document"},{key:"kind",label:"Type"},{key:"status",label:"Status"},{key:"review",label:"Review"}]} rows={docs.map(d=>({id:d.id,cells:{name:d.can_export?cell(d.name,`/api/delivery-imports/${d.import_id}/invoice-scan/${d.row}?original=${d.id}`):cell(d.name),kind:cell(d.kind),status:cell(d.status),review:cell("Review draft",`/deliveries/${id}/invoice-scan/${nebula!.first_row}?scan=${d.id}`)}}))}/></section>}
+    {simple&&["discrepancies","prices","weights","claims"].includes(activeTab)&&docs.length>0&&<section className="rounded-lg border bg-white p-3"><h2 className="font-semibold">Invoice draft comparison</h2><div className="mt-2 flex flex-wrap gap-2">{docs.filter(d=>d.kind==="invoice").map(d=><Link key={d.id} className="rounded border px-2 py-1 text-sm text-emerald-800" href={`/deliveries/${id}/invoice-scan/${nebula!.first_row}?scan=${d.id}`}>{d.reference??d.name} · {d.status}</Link>)}</div></section>}
+    {simple&&draftComparison&&["discrepancies","prices","weights","claims"].includes(activeTab)&&<section className="space-y-2 rounded border border-slate-200 bg-white p-3"><h2 className="font-semibold">AI invoice vs latest delivery (draft)</h2>{q.basis!=="confirmed"&&<form method="get" className="flex flex-wrap items-center gap-2 text-sm"><input type="hidden" name="tab" value={activeTab}/><input type="hidden" name="scan" value={selectedScan!.id}/><label><input type="checkbox" name="basis" value="confirmed" required/> Verified units, currency and net price basis</label><label><input type="checkbox" name="packs" value="confirmed"/> Verified pack sizes</label><button className="rounded border px-2 py-1">Compare numeric values</button></form>}
+      <WorkbookGrid title={activeTab==="prices"?"Invoice cost checks":activeTab==="weights"?"Weight comparisons":activeTab==="claims"?"Shortage candidates – review only":"Invoice quantity and identity checks"} compact scopeLabel="Unverified extraction, latest scanned receipt; not physical confirmation" canExport={detail.can_export&&!!draftDetails?.target.can_export} canSaveImage={activeTab==="discrepancies"} columns={[{key:"code",label:"ItemCode"},{key:"supplier",label:"Supplier code"},{key:"product",label:"Invoice product"},{key:"invoice",label:"Invoice qty",kind:"number"},{key:"received",label:"Scanned qty",kind:"number"},{key:"unit",label:"Invoice / scan unit"},{key:"invoiceCost",label:"Invoice cost",kind:"number"},{key:"receiptCost",label:"Scan cost",kind:"number"},{key:"check",label:"Review"}]} rows={draftComparison.rows.filter(r=>activeTab==="weights"?["kg","g","kilogram","kilograms","gram","grams"].includes(r.line.unit?.toLowerCase()??""):activeTab==="claims"?r.state==="not_found"||(r.netEffects&&new Decimal(r.netEffects.quantityEffect).gt(0)):activeTab==="prices"&&q.basis==="confirmed"?r.costCheck!=="Reported costs agree":true).map(r=>({id:String(r.invoiceRow),cells:{code:cell(r.receipt?.item_code),supplier:cell(r.line.supplierProductCode),product:cell(r.line.description),invoice:cell(r.line.quantity),received:cell(r.receipt?.quantity),unit:cell((r.line.unit??"?")+" / "+(r.receipt?.unit??"?")),invoiceCost:cell(r.line.netUnitCost),receiptCost:cell(r.receipt?.unit_cost),check:cell([r.label,r.quantityCheck,r.costCheck].filter(Boolean).join(" · "))}}))}/>
+      {activeTab==="claims"&&<p className="text-sm text-amber-900">Confirm physical shortages and registered invoice evidence before preparing a supplier claim. A scan mismatch is not a claim. Existing sent evidence is unchanged.</p>}</section>}
+    {simple&&invoices.length>1&&["discrepancies","prices","weights","claims"].includes(activeTab)&&<p role="status" className="rounded bg-amber-50 p-3 text-sm">Several invoice drafts share this delivery. Review allocation before treating missing lines or totals as a claim.</p>}
+    {tab==="overview"&&(!simple||activeTab==="overview")&&<section aria-label="Overview" className="space-y-3">
       <p className="text-sm text-slate-700">A workbook can contain several deliveries. Reported receipt is not a physical count; a reference does not confirm booking or payment.</p>
       {invoiceAccess&&<section aria-label="Invoice and settlement overview" className="space-y-2">
         <h2 className="text-lg font-semibold">Invoice and settlement overview</h2>

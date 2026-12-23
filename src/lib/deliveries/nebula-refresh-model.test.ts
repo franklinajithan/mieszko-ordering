@@ -1,0 +1,4 @@
+import {describe,it,expect} from 'vitest';
+import {refreshResult,type RefreshRow} from './nebula-refresh-model';
+const open:RefreshRow={index:0,store:'HAY',delivery:'001',lifecycle:'Open',status:'DOWNLOADED',available:true,observedAt:'2026-12-23T16:00:00Z'};
+describe('exact delivery refresh',()=>{it('uses fresh exact row and separates stores',()=>expect(refreshResult([open,{...open,store:'WAT'}],'HAY','001')).toEqual(open));it('allows verified final transition',()=>expect(refreshResult([{...open,lifecycle:'Closed'}],'HAY','001')?.lifecycle).toBe('Closed'));it('rejects missing, ambiguous, cached, failed, held, and unverified',()=>{for(const rows of [[],[open,{...open,index:1,lifecycle:'Closed'}],[{...open,status:'SKIPPED'}],[{...open,available:false}],[{...open,lifecycle:'Suspended'}],[{...open,observedAt:null}]])expect(refreshResult(rows,'HAY','001')).toBeNull()})});

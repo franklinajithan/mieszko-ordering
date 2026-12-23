@@ -42,7 +42,7 @@ export function NebulaDownload(){
   const [selected,setSelected]=useState<Result|null>(null),[preview,setPreview]=useState<Preview|null>(null);
   const openingRef=useRef(false);
   const [opening,setOpening]=useState<number|null>(null);
-  const [lifecycleFilter,setLifecycleFilter]=useState("active");
+  const [lifecycleFilter,setLifecycleFilter]=useState("Open");
   const [archive,setArchive]=useState({saved:0,failed:0,total:0,running:false});
   const archived=useRef(new Set<string>());
   const archiveInFlight=useRef(false);
@@ -81,7 +81,7 @@ export function NebulaDownload(){
     setError("");setBusy(true);
     try{
       const result=await request<{id:string}>(API,{action:"start",stores,suppliers,start,end,deliveryIds:delivery.split(",").map(x=>x.trim()).filter(Boolean),dryRun:dry});
-      setJob(result.id);setRows([]);setStatus("queued");setLifecycleFilter("active");setArchive({saved:0,failed:0,total:0,running:false});setFiltersOpen(false);setSelected(null);setPreview(null);
+      setJob(result.id);setRows([]);setStatus("queued");setLifecycleFilter("Open");setArchive({saved:0,failed:0,total:0,running:false});setFiltersOpen(false);setSelected(null);setPreview(null);
       await refresh();
     }catch(e){setError(e instanceof Error?e.message:"Unable to queue.");}finally{setBusy(false);}
   }
@@ -203,7 +203,7 @@ export function NebulaDownload(){
         <button type="button" className={secondary} onClick={()=>refresh().catch(e=>setError(e.message))}>Refresh history</button>
       </div>
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2 text-sm">
-        <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2"><span className="font-medium text-slate-700">Run history</span><select className={field+" min-w-0 flex-1"} value={job} disabled={busy||archive.running} onChange={e=>{setJob(e.target.value);setRows([]);setStatus("");setLifecycleFilter("active");setArchive({saved:0,failed:0,total:0,running:false});setSelected(null);setPreview(null);}}>
+        <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2"><span className="font-medium text-slate-700">Run history</span><select className={field+" min-w-0 flex-1"} value={job} disabled={busy||archive.running} onChange={e=>{setJob(e.target.value);setRows([]);setStatus("");setLifecycleFilter("Open");setArchive({saved:0,failed:0,total:0,running:false});setSelected(null);setPreview(null);}}>
           <option value="">Select a run</option>{jobs.map(j=><option key={j.id} value={j.id}>{formatDate(j.start)} – {formatDate(j.end)} · {j.stores.join(", ")} · {labelStatus(j.id===job&&status?status:j.status)}</option>)}
         </select></label>
         <span role="status" className={"rounded px-2 py-1 text-xs font-semibold "+statusClass(status)}>{job?labelStatus(status||"loading"):"No run"}</span>

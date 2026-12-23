@@ -144,12 +144,15 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
   }
 
   return (
-    <nav aria-label="Main navigation" tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain px-2 py-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-400">
+    <nav aria-label="Main navigation" className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {!compact && (
+        <div className="shrink-0 border-b border-sidebar-border px-3 py-3">
         <input type="search" aria-label="Search navigation" placeholder="Search menu…" value={query}
           onChange={event => setQuery(event.target.value)}
-          className="mb-3 w-full rounded-lg border border-sidebar-border bg-sidebar px-3 py-2 text-sm text-white placeholder:text-sidebar-muted" />
+          className="w-full rounded-lg border border-sidebar-border bg-sidebar px-3 py-2 text-sm text-white placeholder:text-sidebar-muted" />
+        </div>
       )}
+      <div role="region" aria-label="Scrollable navigation links" tabIndex={0} className="sidebar-menu-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-400">
       {!compact && !search && shortcuts.map(({ label, paths }) => {
         const items = paths.flatMap(path => allItems.get(path) ?? []);
         if (!items.length) return null;
@@ -190,6 +193,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
       })}
       {navigation?.failed && <p role="status" className="px-3 text-sm text-sidebar-muted">Could not save your navigation preferences.</p>}
       {search && !visibleGroups.length && <p role="status" className="px-3 text-sm text-sidebar-muted">No matching pages</p>}
+      </div>
     </nav>
   );
 }
@@ -197,7 +201,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
 export function SidebarBrand({ compact = false }: { compact?: boolean }) {
   return (
     <Link href="/" aria-label="Mieszko Retail Management System" className={cn("flex items-center gap-3 py-1", !compact && "px-3")}>
-      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sidebar-accent shadow-lg shadow-emerald-900/30">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sidebar-accent shadow-lg shadow-emerald-900/30">
         <LayoutDashboard className="h-5 w-5 text-white" />
       </div>
       {!compact && <div>

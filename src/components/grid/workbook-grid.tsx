@@ -19,8 +19,8 @@ function contents(cell:GridCell|undefined){
   });
 }
 
-export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell,onRowOpen,canOpenRow,requiredColumns=[],rowTone}:{
-  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;onRowOpen?:(row:GridRow)=>void;canOpenRow?:(row:GridRow)=>boolean;requiredColumns?:string[];rowTone?:(row:GridRow)=>"green"|undefined;
+export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell,onRowOpen,canOpenRow,requiredColumns=[],rowTone,canSaveImage=false}:{
+  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;onRowOpen?:(row:GridRow)=>void;canOpenRow?:(row:GridRow)=>boolean;requiredColumns?:string[];rowTone?:(row:GridRow)=>"green"|undefined;canSaveImage?:boolean;
 }){
   const id=useId(), router=useRouter();
   const [search,setSearch]=useState(""),[filters,setFilters]=useState<Record<string,string>>({});
@@ -65,6 +65,30 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
       setNotice("Excel file prepared from the visible rows and columns.");
     }catch{setNotice("Could not create the Excel file. No data was changed.");}
     finally{setBusy(false);}
+  }
+  function saveImage(){
+    if(!canExport||!canSaveImage||!visibleRows.length||visibleRows.length>50)return;
+    try{
+      const canvas=document.createElement("canvas"), ctx=canvas.getContext("2d");
+      if(!ctx)throw new Error("Image export unavailable");
+      const widths=visibleColumns.map(c=>c.key==="product"||c.key==="check"?340:160);
+      const wrap=(value:string,width:number)=>{
+        const lines:string[]=[]; let line="";
+        for(const ch of value){if(ch==="\n"||ctx.measureText(line+ch).width>width-16){lines.push(line);line="";}if(ch!=="\n")line+=ch;}
+        lines.push(line);return lines;
+      };
+      ctx.font="14px sans-serif";
+      const table=[visibleColumns.map(c=>c.label),...visibleRows.map(r=>visibleColumns.map(c=>r.cells[c.key]?.text??""))].map(row=>row.map((v,i)=>wrap(v,widths[i])));
+      const heights=table.map(row=>Math.max(...row.map(v=>v.length))*19+16);
+      canvas.width=widths.reduce((a,b)=>a+b,0)+24;canvas.height=100+heights.reduce((a,b)=>a+b,0);
+      if(canvas.height>12000)throw new Error("Image too large");
+      ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="#14532d";ctx.font="bold 20px sans-serif";ctx.fillText(title,12,28);
+      ctx.fillStyle="#334155";ctx.font="14px sans-serif";ctx.fillText(scopeLabel,12,50);ctx.fillText(visibleRows.length+" visible rows · Not a confirmed supplier claim",12,72);
+      let y=84;
+      table.forEach((row,r)=>{let x=12;row.forEach((lines,c)=>{ctx.fillStyle=r===0?"#e2e8f0":r%2?"#fff":"#f8fafc";ctx.fillRect(x,y,widths[c],heights[r]);ctx.strokeStyle="#cbd5e1";ctx.strokeRect(x,y,widths[c],heights[r]);ctx.fillStyle="#0f172a";lines.forEach((line,n)=>ctx.fillText(line,x+8,y+20+n*19));x+=widths[c];});y+=heights[r];});
+      canvas.toBlob(blob=>{if(!blob){setNotice("Could not save image.");return;}const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="MRMS-review.png";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);setNotice("Image saved from the visible rows; not a confirmed claim.");},"image/png");
+    }catch{setNotice("Could not save image. Filter to fewer rows and try again.");}
   }
   function onKey(event:KeyboardEvent<HTMLTableCellElement>,r:number,c:number,cell:GridCell|undefined){
     if(event.target!==event.currentTarget)return;
@@ -111,6 +135,7 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
         <button type="button" onClick={reset} className="rounded-md border bg-white px-3 py-2">Reset view</button>
         {canExport&&<>
           <button type="button" disabled={!range} onClick={()=>void copy()} className="rounded-md border bg-white px-3 py-2 disabled:opacity-45">Copy cells</button>
+          {canSaveImage&&<button type="button" disabled={!visibleRows.length||visibleRows.length>50} title="Filter to 50 rows or fewer" onClick={saveImage} className="rounded-md border bg-white px-3 py-2 disabled:opacity-45">Save image</button>}
           <button type="button" disabled={!visibleRows.length||busy} onClick={()=>void exportXlsx()} className="rounded-md bg-emerald-800 px-3 py-2 text-white disabled:opacity-45">{busy?"Preparing…":"Export Excel"}</button>
         </>}
       </div>

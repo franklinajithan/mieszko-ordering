@@ -1,5 +1,6 @@
 import { nebulaEnabled } from "@/lib/deliveries/nebula-jobs";
 import Link from "next/link";
+import {NebulaBookkeeping} from "@/components/deliveries/nebula-bookkeeping";
 import { WorkbookGrid } from "@/components/grid/workbook-grid";
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
@@ -27,7 +28,7 @@ const descriptions: Record<QueueState, string> = {
 const lifecycleLabels:Record<LifecycleFilter,string>={review:"Open + unknown / mixed · review",open:"Open · temporary checking",closed:"Closed · history",suspended:"Suspended · hold",deleted:"Deleted · audit",unknown:"Unknown / mixed · review",all:"All reported statuses"};
 const rowLifecycle:Record<DeliveryLifecycle,string>={open:"Open · temporary",closed:"Closed · reported",suspended:"Suspended · hold",deleted:"Deleted · audit",unknown:"Unknown / mixed"};
 export default async function BookkeepingPage({ searchParams }: {
-  searchParams: Promise<{ day?: string; days?: string; store?: string; state?: string; page?: string; lifecycle?:string }>;
+  searchParams: Promise<{ day?: string; days?: string; store?: string; state?: string; page?: string; lifecycle?:string; mode?:string }>;
 }) {
   const config = browserAuthConfig();
   if (!config || !bookkeepingQueueEnabled()) notFound();
@@ -46,6 +47,7 @@ export default async function BookkeepingPage({ searchParams }: {
   const days = query.days === "14" ? 14 : query.days === "7" ? 7 : query.days === "1" || query.day ? 1 : 7;
   const start = addDaysIso(day,1-days);
   const from = start.startsWith("0000") ? "0001-01-01" : start;
+  if(nebulaEnabled()&&query.mode!=="advanced"&&!query.state&&!query.lifecycle)return <NebulaBookkeeping digest={digest} stores={stores} store={selected?.id??null} day={day} from={from} days={days}/>;
   const state = query.state === "all" ? null : queueState(query.state) ?? (query.day ? null : "attention");
   const page = typeof query.page === "string" && /^\d{1,3}$/.test(query.page) ? Number(query.page) : 0;
   const lifecycle=lifecycleFilter(query.lifecycle);

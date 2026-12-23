@@ -41,7 +41,50 @@ test("office sales dashboard separates store periods from automation",async({pag
   expect((await groups.allTextContents()).slice(0,4)).toEqual(["Dashboard & Sales","Bookkeeping","Deliveries","Orders & Stock"]);
   await page.getByRole("button",{name:"Reports & Automation"}).click();
   await expect(nav.getByRole("link",{name:"Office Operations"})).toBeVisible();
-  await page.screenshot({path:info.outputPath("MRMS-Store-Sales-Dashboard.png"),animations:"disabled",fullPage:true});
+  await page.screenshot({path:info.outputPath("MRMS-Store-Sales-Dashboard.png"),animations:"disabled"});
+  // The same real dashboard at a short desktop viewport must scroll independently
+  // of the desktop column. Capture viewport screenshots, never full-page images
+  // which visually misrepresent fixed-position elements.
+  await page.setViewportSize({width:1440,height:650});
+  const sidebar=page.getByRole("complementary",{name:"Desktop sidebar"});
+  const scrollMenu=nav.getByRole("region",{name:"Scrollable navigation links"});
+  const search=nav.getByRole("searchbox",{name:"Search navigation"});
+  const brand=sidebar.getByRole("link",{name:"Mieszko Retail Management System"});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await expect(sidebar).toBeVisible();
+  await expect(search).toBeInViewport();
+  const sidebarStart=await sidebar.boundingBox();
+  expect(sidebarStart).toMatchObject({x:0,y:0,height:650});
+  expect(await page.evaluate(()=>document.documentElement.scrollHeight)).toBeGreaterThan(650);
+  await page.screenshot({path:info.outputPath("MRMS-Sidebar-Top.png"),animations:"disabled"});
+  await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(100);
+  const mainScroll=await page.evaluate(()=>window.scrollY);
+  expect(await sidebar.boundingBox()).toEqual(sidebarStart);
+  await expect(brand).toBeInViewport();
+  await expect(search).toBeInViewport();
+  await page.screenshot({path:info.outputPath("MRMS-Sidebar-Page-Scrolled.png"),animations:"disabled"});
+  await search.fill("a");
+  await expect.poll(()=>scrollMenu.evaluate(element=>element.scrollHeight-element.clientHeight)).toBeGreaterThan(100);
+  await scrollMenu.evaluate(element=>{element.scrollTop=element.scrollHeight});
+  await expect.poll(()=>scrollMenu.evaluate(element=>element.scrollTop)).toBeGreaterThan(100);
+  expect(await page.evaluate(()=>window.scrollY)).toBe(mainScroll);
+  await expect(brand).toBeInViewport();
+  await expect(search).toBeInViewport();
+  expect(await sidebar.boundingBox()).toEqual(sidebarStart);
+  await page.screenshot({path:info.outputPath("MRMS-Sidebar-Menu-Scrolled.png"),animations:"disabled"});
+  await search.clear();
+  // Stress the shell beyond the dashboard's natural content length too.
+  const main=page.locator("main");
+  await main.evaluate(element=>{element.style.minHeight="3400px"});
+  await page.evaluate(()=>window.scrollTo(0,2800));
+  await expect.poll(()=>page.evaluate(()=>window.scrollY)).toBeGreaterThan(2500);
+  expect(await sidebar.boundingBox()).toEqual(sidebarStart);
+  await expect(search).toBeInViewport();
+  await main.evaluate(element=>{element.style.minHeight=""});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await page.setViewportSize({width:1440,height:1040});
+
   await page.getByLabel("Store",{exact:true}).selectOption("4");
   await page.getByRole("button",{name:"Apply",exact:true}).click();
   await page.getByRole("navigation",{name:"Sales periods"}).getByRole("link",{name:"Daily sales",exact:true}).click();

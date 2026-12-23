@@ -1,0 +1,9 @@
+import Link from 'next/link';
+import {openNebulaDeliveries} from '@/lib/deliveries/nebula-workspace';
+import {OpenDeliveryGrid} from './open-delivery-grid';
+export async function NebulaBookkeeping({digest,stores,store,day,from,days}:{digest:string;stores:{id:number;name:string}[];store:number|null;day:string;from:string;days:number}){
+ const rows=store===null?[]:await openNebulaDeliveries(digest,store,from,day);
+ return <main className="mx-auto max-w-[1600px] space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><h1 className="text-2xl font-semibold">Bookkeeping</h1><div className="flex gap-3 text-sm"><Link href="/deliveries" className="text-emerald-800 underline">Download deliveries</Link><Link href="/bookkeeping?mode=advanced" className="text-slate-600 underline">Other records</Link></div></div>
+ <form action="/bookkeeping" className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4"><label className="grid gap-1 text-sm">Choose store<select name="store" required defaultValue={store??''} className="rounded border p-2"><option value="">Select store</option>{stores.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label className="grid gap-1 text-sm">Ending on<input name="day" type="date" required defaultValue={day} className="rounded border p-2"/></label><label className="grid gap-1 text-sm">Look back<select name="days" defaultValue={days} className="rounded border p-2"><option value="1">Selected day</option><option value="7">7 days</option><option value="14">14 days</option></select></label><button className="rounded bg-emerald-800 px-4 py-2 text-white">Show deliveries</button></form>
+ {store===null?<p className="rounded border bg-white p-5 text-sm">Choose a store to see Open deliveries.</p>:<OpenDeliveryGrid rows={rows.slice(0,500)}/>} {rows.length>500&&<p className="text-sm">First 500 deliveries. Narrow date range to review additional rows.</p>}</main>
+}

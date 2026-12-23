@@ -24,10 +24,10 @@ export function MobileSidebar() {
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm" />
-        <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col bg-sidebar shadow-2xl">
+        <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex h-dvh w-72 max-w-[85vw] flex-col overflow-hidden bg-sidebar shadow-2xl">
           <Dialog.Title className="sr-only">Mieszko navigation</Dialog.Title>
           <Dialog.Description className="sr-only">Find and open an application page.</Dialog.Description>
-          <div className="flex items-center justify-between border-b border-sidebar-border p-4">
+          <div className="flex shrink-0 items-center justify-between border-b border-sidebar-border p-4">
             <SidebarBrand />
             <Dialog.Close asChild>
               <button type="button" aria-label="Close menu"
@@ -47,10 +47,14 @@ export function DesktopSidebar() {
   const { compact } = useNavigationPreferences();
   const navigation = useNavigationProfile();
   const Icon = compact ? PanelLeftOpen : PanelLeftClose;
+  // Reserve the column in the document layout, but anchor the actual navigation
+  // to the viewport. Its position no longer depends on sticky ancestors, table
+  // widths, or the height of the current route.
+  const width = compact ? "w-16" : "w-[17rem]";
   return (
-    <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex",
-      compact ? "w-16" : "w-64")}>
-      <div className={cn("flex items-center justify-between gap-2 border-b border-sidebar-border p-3",
+    <div className={cn("hidden shrink-0 lg:block", width)}>
+    <aside aria-label="Desktop sidebar" className={cn("fixed inset-y-0 left-0 z-20 flex h-dvh flex-col overflow-hidden border-r border-sidebar-border bg-sidebar", width)}>
+      <div className={cn("flex shrink-0 items-center justify-between gap-2 border-b border-sidebar-border p-3",
         compact && "flex-col")}>
         <SidebarBrand compact={compact} />
         <button type="button" onClick={() => navigation ? navigation.update({ preference: "compact", enabled: !compact }) : toggleCompactNavigation()}
@@ -61,6 +65,8 @@ export function DesktopSidebar() {
         </button>
       </div>
       <SidebarNav compact={compact} />
+      {!compact && <div className="shrink-0 border-t border-sidebar-border px-4 py-3 text-xs text-sidebar-muted">MRMS 2.0 <span aria-hidden="true">·</span> Office workspace</div>}
     </aside>
+    </div>
   );
 }
