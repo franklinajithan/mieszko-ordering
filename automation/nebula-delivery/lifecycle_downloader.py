@@ -2,6 +2,7 @@
 import csv
 import importlib.util
 import json
+import os
 import re
 import sys
 from datetime import datetime, timezone
@@ -49,6 +50,45 @@ def main():
     output = Path(sys.argv[sys.argv.index("--output")+1]).resolve()
     request = json.loads((output.parent / "request.json").read_text(encoding="utf-8"))
     closed = request.get("closedByStore", {})
+    store_ids = request.get("storeIds", {})
+    dry_run = bool(request.get("dryRun"))
+    def hold_path(store, delivery):
+        # The worker already runs under its private job directory and lock.
+        # Match exact numeric delivery number and the server-assigned store ID.
+        store_id = store_ids.get(store)
+        if not isinstance(store_id, int) or isinstance(store_id, bool) or store_id < 1 or not re.fullmatch(r"[0-9]{1,20}", delivery):
+            raise RuntimeError("Cannot verify source observation identity.")
+        return output.parent.parent.parent / "lifecycle-holds" / str(store_id) / (delivery + ".json")
+
+    def observed_time(value):
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    def current_archive(reuse, hold):
+        if not reuse or not reuse.get("verifiedAt"):
+            return False
+        try:
+            data = json.loads(hold.read_text())
+            observed, verified = observed_time(data["observed_at"]), observed_time(reuse["verifiedAt"])
+            return observed < verified or (observed == verified and data.get("lifecycle") == "Closed"
+                                           and bool(data.get("job_id")) and data.get("job_id") == reuse.get("verifiedJob"))
+        except FileNotFoundError:
+            return True
+        except (ValueError, OSError, KeyError, TypeError):
+            return False
+
+    def persist_hold(hold, observed, lifecycle):
+        hold.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = hold.with_suffix(".tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            json.dump({"observed_at": observed, "lifecycle": lifecycle, "job_id": output.parent.name}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        tmp.replace(hold)
+        # Ensure the atomic rename survives an interrupted detail download.
+        fd = os.open(hold.parent, os.O_RDONLY)
+        try: os.fsync(fd)
+        finally: os.close(fd)
+
     seen = {}
     phases = {}
     phase = "Open"
@@ -117,7 +157,14 @@ def main():
         lifecycle = phase if direct in ("Unknown",phase) and (not earlier or earlier == phase) else "Unknown"
         phases[key] = phase
         reuse = closed.get(store, {}).get(delivery_id) if lifecycle == "Closed" and not earlier else None
-        seen[key] = (lifecycle, datetime.now(timezone.utc).isoformat(), reuse)
+        observed = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        if not dry_run:
+            hold = hold_path(store, delivery_id)
+            if reuse and not current_archive(reuse, hold):
+                reuse = None
+            if not reuse:
+                persist_hold(hold, observed, lifecycle)
+        seen[key] = (lifecycle, observed, reuse)
         if reuse:
             module.progress(store, "Delivery "+delivery_id+": already archived Closed; no detail or Excel download.")
             return

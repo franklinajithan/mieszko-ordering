@@ -13,7 +13,7 @@ const root = () => {
 const readJson = async (file: string) => JSON.parse(await readFile(file, "utf8")) as unknown;
 const storeConfig = z.record(z.string(), z.object({name:z.string(),url:z.string()}));
 const suppliersSchema = z.array(z.object({name:z.string()}));
-const closedRecord = z.object({id:z.string().regex(/^[1-9][0-9]{0,18}$/),supplier:z.string(),date:z.string(),dispatch:z.string()});
+const closedRecord = z.object({id:z.string().regex(/^[1-9][0-9]{0,18}$/),supplier:z.string(),date:z.string(),dispatch:z.string(),verifiedAt:z.string().optional(),verifiedJob:z.string().optional()});
 export type ClosedRecord=z.infer<typeof closedRecord>;
 const jobSchema = z.object({
   owner:z.string(), stores:z.array(z.string()), storeIds:z.record(z.string(),z.number().int().positive()),
@@ -117,4 +117,83 @@ export async function jobHistory(owner:string,stores:Shop[]) {
   try{entries=await readdir(jobs);}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return [];throw e;}
   const list=await Promise.all(entries.filter(s=>/^[a-f0-9]{32}$/.test(s)).map(id=>jobFor(id,owner,stores).catch(()=>null)));
   return list.filter(x=>x!==null).sort((a,b)=>b.job.created.localeCompare(a.job.created)).slice(0,25).map(x=>({id:x.id,status:x.status,created:x.job.created,start:x.job.start,end:x.job.end,stores:x.job.stores,dryRun:x.job.dryRun}));
+}
+
+
+// A verified source observation is a fence, not an imported workbook or a
+// claim. Reuse requires the DB lifecycle event to cover the latest fence.
+// Old manifests survive when users leave the page (even failed downloads);
+// the worker's atomic hold records cover interrupted detail downloads.
+export type LifecycleFence={store_id:number;delivery:string;observed_at:string;job_id:string|null;lifecycle:string};
+export type LifecycleFences={available:boolean;rows:LifecycleFence[]};
+const MAX_FENCE_BYTES=64*1024*1024;
+export async function observedLifecycleFences():Promise<LifecycleFences>{
+  const configured=process.env.MRMS_NEBULA_DELIVERY_DIR;
+  // With no source storage, withhold Nebula-derived history, not ordinary
+  // manual imports. An old Nebula import cannot establish current lifecycle.
+  if(!configured)return {available:false,rows:[]};
+  const latest=new Map<string,LifecycleFence>();let bytes=0;
+  const add=(store_id:number,delivery:string,raw:string,job_id:string|null,lifecycle:string)=>{
+    if(!Number.isSafeInteger(store_id)||store_id<1||!/^\d{1,20}$/.test(delivery))throw Error("Invalid observed identity");
+    const timestamp=Date.parse(raw);if(!Number.isFinite(timestamp))throw Error("Invalid observation time");
+    const observed_at=new Date(timestamp).toISOString(), key=store_id+":"+delivery, old=latest.get(key);
+    if(!old||old.observed_at<observed_at)latest.set(key,{store_id,delivery,observed_at,job_id,lifecycle});
+    else if(old.observed_at===observed_at&&(old.job_id!==job_id||old.lifecycle!==lifecycle))
+      latest.set(key,{store_id,delivery,observed_at,job_id:null,lifecycle:"Unknown"});
+  };
+  const entries=async(dir:string)=>{
+    try{return await readdir(dir,{withFileTypes:true});}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")return [];throw e;}
+  };
+  const read=async(file:string,max=8*1024*1024)=>{
+    const info=await stat(file);bytes+=info.size;
+    if(!info.isFile()||info.size>max||bytes>MAX_FENCE_BYTES)throw Error("Lifecycle evidence exceeds readable limit");
+    return await readFile(file,"utf8");
+  };
+  try{
+    const base=root();
+    // If storage itself is unavailable, fail closed for Nebula history.
+    if(!(await stat(base)).isDirectory())throw Error("No lifecycle storage");
+    const jobs=await entries(path.join(base,"jobs"));
+    if(jobs.length>5000)throw Error("Too many lifecycle jobs");
+    const expected=["store","supplier","delivery_date","delivery_no","dispatch_no","status","file","message"];
+    for(const entry of jobs){
+      if(!entry.isDirectory()||!/^[a-f0-9]{32}$/.test(entry.name))continue;
+      const dir=path.join(base,"jobs",entry.name);
+      let raw:string;
+      try{raw=await read(path.join(dir,"Deliveries","delivery_manifest.csv"));}catch(e){if((e as NodeJS.ErrnoException).code==="ENOENT")continue;throw e;}
+      const job=jobSchema.parse(JSON.parse(await read(path.join(dir,"request.json"))));
+      if(job.dryRun)continue;
+      const rows=parseManifest(raw),header=rows.shift();
+      // Legacy manifests never carried independently observed lifecycle.
+      if(JSON.stringify(header)===JSON.stringify(expected))continue;
+      if(JSON.stringify(header)!==JSON.stringify([...expected,"lifecycle","observed_at"]))throw Error("Invalid lifecycle manifest");
+      for(const r of rows){
+        if(r.length!==10)throw Error("Malformed lifecycle row");
+        if(!r[9])continue; // no source observation, e.g. not found
+        if(!job.stores.includes(r[0])||!job.storeIds[r[0]])throw Error("Unscoped lifecycle row");
+        if(r[5]==="ARCHIVED_CLOSED"&&r[8]==="Closed"&&job.closedByStore?.[r[0]]?.[r[3]])continue;
+        add(job.storeIds[r[0]],r[3],r[9],entry.name,r[8]);
+      }
+    }
+    // Read independent worker holds LAST: a worker may still be writing a
+    // workbook or its manifest while a history request runs.
+    const holds=path.join(base,"lifecycle-holds");
+    for(const shop of await entries(holds)){
+      if(!shop.isDirectory()||!/^\d+$/.test(shop.name))continue;
+      for(const row of await entries(path.join(holds,shop.name))){
+        if(!row.isFile()||!/^\d{1,20}\.json$/.test(row.name))continue;
+        const obj=JSON.parse(await read(path.join(holds,shop.name,row.name),1024)) as {observed_at?:unknown;job_id?:unknown;lifecycle?:unknown};
+        if(typeof obj.observed_at!=="string")throw Error("Invalid lifecycle hold");
+        add(Number(shop.name),row.name.slice(0,-5),obj.observed_at,
+          typeof obj.job_id==="string"&&/^[a-f0-9]{32}$/.test(obj.job_id)?obj.job_id:null,
+          typeof obj.lifecycle==="string"?obj.lifecycle:"Unknown");
+      }
+    }
+    return {available:true,rows:[...latest.values()]};
+  }catch{return {available:false,rows:[]};}
+}
+export function lifecycleFenceAllows(fences:LifecycleFences,store_id:number,delivery:string,verifiedAt:string,verifiedJob?:string){
+  return fences.available&&fences.rows.every(r=>r.store_id!==store_id||r.delivery!==delivery
+    ||Date.parse(r.observed_at)<Date.parse(verifiedAt)
+    ||(Date.parse(r.observed_at)===Date.parse(verifiedAt)&&r.lifecycle==="Closed"&&r.job_id===verifiedJob));
 }

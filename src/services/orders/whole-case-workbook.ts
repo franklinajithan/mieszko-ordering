@@ -3,6 +3,7 @@ import ExcelJS from "exceljs";
 import {sql} from "drizzle-orm";
 import {db} from "@/db";
 import {mrmsAuthEnforced} from "@/lib/auth/access";
+import {observedLifecycleFences} from "@/lib/deliveries/nebula-jobs";
 import {closedHistoryPredicate} from "@/lib/deliveries/closed-history";
 import {deliveryImportsEnabled} from "@/lib/deliveries/imports";
 import {orderRepository} from "@/repositories";
@@ -18,6 +19,7 @@ export async function wholeCaseWorkbook(orderId:number){
   if(!order)throw new InputError("Order not found.");
   const today=todayIso();
   if(!isIsoDateString(order.deliveryDate)||order.deliveryDate<today) throw new InputError("Select a current or future delivery date before estimating whole cases.");
+  const fences=await observedLifecycleFences();
   const items=await db.execute<PlanInput>(sql`
     SELECT s.name AS store,s.id AS "storeId",sp.store_product_code AS "itemCode",p.name AS description,
       i.final_order_qty::text AS quantity,b.barcode,b.day AS "barcodeDay",
@@ -29,7 +31,7 @@ export async function wholeCaseWorkbook(orderId:number){
       FROM mrms_delivery.observations o JOIN mrms_delivery.imports d ON d.id=o.import_id
       WHERE d.store_id=s.id AND o.normalised_values->>'itemCode'=sp.store_product_code
         AND o.delivered_quantity>0 AND NULLIF(btrim(o.normalised_values->>'barcode'),'') IS NOT NULL
-        ${closedHistoryPredicate("d")}
+        ${closedHistoryPredicate("d",fences)}
       ORDER BY o.business_date DESC,d.id DESC,o.source_row DESC LIMIT 1
     ) b ON TRUE
     LEFT JOIN LATERAL (

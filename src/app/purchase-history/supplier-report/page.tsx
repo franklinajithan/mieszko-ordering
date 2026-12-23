@@ -51,7 +51,7 @@ export default async function SupplierReportPage({ searchParams }: {
     <Link href="/purchase-history" className="text-sm font-medium underline">Product purchase history</Link>
     <h1 className="mt-2 text-2xl font-semibold">ItemCode supplier and delivery cost report</h1>
     <p className="mt-2 max-w-4xl text-sm text-slate-600">
-      The latest recorded barcode comes from the most recent positive, latest reported-closed delivery with a barcode in the selected stores. Open, Suspended, Deleted, mixed and unmapped status groups are excluded.
+      The latest recorded barcode comes from the most recent positive, latest reported-closed delivery with a barcode in the selected stores. Open, Suspended, Deleted, mixed and unmapped status groups are excluded. Newer unimported source observations and unavailable source evidence also hold Nebula history.
       On the same date, later imported rows take priority. Only suppliers observed with that ItemCode and barcode are shown.
       Costs are from each supplier code’s latest matching delivery. A dash means the source did not provide that value.
       Amounts are shown without currency conversion. Treat them as GBP only if confirmed in the source. Compare costs only when currency, cost basis and VAT treatment match.
