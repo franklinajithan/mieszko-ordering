@@ -71,7 +71,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
   const draft=draftDetails?.scans.find(d=>String(d.id)===selectedScan?.id)?.extracted;
   // Multiple invoices may share one receipt: never compare each one against the whole receipt as if exclusive.
   const draftComparison=draft&&invoices.length===1&&nebula?.first_row?matchDraftToReceipt(draft.lines,await scanReceiptEvidence(digest,id,nebula.first_row),q.basis==="confirmed",q.packs==="confirmed"):null;
-  const missingCandidates=draftComparison?.rows.filter(r=>r.state==="not_found"||(r.netEffects&&new Decimal(r.netEffects.quantityEffect).gt(0))).length;
+  const missingCandidates=q.basis!=="confirmed"?undefined:draftComparison?.rows.filter(r=>r.state==="not_found"||(r.netEffects&&new Decimal(r.netEffects.quantityEffect).gt(0))).length;
 
   const [summary,exact,groups,invoiceOverview]=await Promise.all([
     deliveryWorkspaceSummary(digest,id),
@@ -117,7 +117,7 @@ export default async function DeliveryImportPage({params,searchParams}:{
       <div className="mt-3 flex flex-wrap items-center gap-3"><p className="inline-flex rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900 ring-1 ring-amber-200">{detail.status_summary?"Reported MSP status: "+detail.status_summary+(detail.status_missing?" · Some not supplied":""):"MSP delivery status not supplied"}</p>
       {detail.can_export&&<a href={`/api/delivery-imports/${id}`} className="inline-block text-sm font-medium text-emerald-800 underline">Download original workbook</a>}</div>
     </header>}
-    {invoiceAccess&&<section aria-label="Invoice context" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
+    {invoiceAccess&&(!simple||activeTab==="overview"||exact.length>0)&&<section aria-label="Invoice context" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4">
       <div className="min-w-0">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">Active invoice</p>
         {selected?<Link href={invoicePath+"?delivery="+id} className="mt-1 block break-all font-semibold text-emerald-800 underline">{selected.reference} · Supplier {selected.supplier}</Link>:

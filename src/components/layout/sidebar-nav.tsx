@@ -81,6 +81,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
   const id = useId();
   const [selection, setSelection] = useState<{ pathname: string; group: string | null }>();
   const [query, setQuery] = useState("");
+  const [expandAll, setExpandAll] = useState(false);
 
   useEffect(() => {
     if (activeHref && (!allowedLinks || allowedLinks.includes(activeHref))) {
@@ -150,6 +151,7 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
         <input type="search" aria-label="Search navigation" placeholder="Search menu…" value={query}
           onChange={event => setQuery(event.target.value)}
           className="w-full rounded-lg border border-sidebar-border bg-sidebar px-3 py-2 text-sm text-white placeholder:text-sidebar-muted" />
+        <button type="button" onClick={()=>{setQuery("");setExpandAll(value=>!value);setSelection(undefined);}} className="mt-2 text-xs font-medium text-sidebar-foreground/80 underline underline-offset-2 hover:text-white">{expandAll?"Show active group only":"Show all menu links"}</button>
         </div>
       )}
       <div role="region" aria-label="Scrollable navigation links" tabIndex={0} className="sidebar-menu-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-emerald-400">
@@ -170,14 +172,14 @@ export function SidebarNav({ onNavigate, compact = false }: { onNavigate?: () =>
         );
       })}
       {visibleGroups.map((group, index) => {
-        const expanded = Boolean(search) || opened === group.title;
+        const expanded = Boolean(search) || (!compact && expandAll) || opened === group.title;
         const Icon = group.items[0].icon;
         const panel = `${id}-${index}`;
         return (
           <div key={group.title}>
             <button type="button" aria-label={compact ? group.title : undefined} title={compact ? group.title : undefined}
               aria-expanded={expanded} aria-controls={panel}
-              onClick={() => { setQuery(""); setSelection({ pathname, group: expanded ? null : group.title }); }}
+              onClick={() => { setQuery(""); setExpandAll(false); setSelection({ pathname, group: expanded ? null : group.title }); }}
               className={cn("flex w-full items-center gap-2 rounded-lg px-2 py-2.5 text-left text-sm font-semibold hover:bg-sidebar-hover",
                 compact && "justify-center",
                 activeGroup === group.title ? "bg-sidebar-hover text-white" : "text-sidebar-foreground/80")}>
