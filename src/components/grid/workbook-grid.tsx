@@ -1,6 +1,6 @@
 "use client";
 
-import {useId,useMemo,useRef,useState,type KeyboardEvent} from "react";
+import {useId,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from "react";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {exportGridValue,filterGrid,gridBounds,localGridHref,rangeTsv,
@@ -19,8 +19,8 @@ function contents(cell:GridCell|undefined){
   });
 }
 
-export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only"}:{
-  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;
+export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loaded rows only",compact=false,renderCell}:{
+  title:string;columns:GridColumn[];rows:GridRow[];canExport?:boolean;scopeLabel?:string;compact?:boolean;renderCell?:(row:GridRow,column:GridColumn)=>ReactNode;
 }){
   const id=useId(), router=useRouter();
   const [search,setSearch]=useState(""),[filters,setFilters]=useState<Record<string,string>>({});
@@ -77,7 +77,7 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
       const href=localGridHref(cell?.href);
       if(href?.startsWith("/api/"))event.currentTarget.querySelector("a")?.click();
       else if(href)router.push(href);
-      else event.currentTarget.querySelector("a")?.focus();
+      else event.currentTarget.querySelector<HTMLElement>("a,button")?.focus();
     }else if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==="c"&&canExport&&range&&!window.getSelection()?.toString()){
       event.preventDefault();void copy();
     }
@@ -115,13 +115,13 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
     <div className="max-h-[60vh] overflow-auto overscroll-contain">
       <table role="grid" aria-label={title} aria-multiselectable="true" className="w-full min-w-max border-separate border-spacing-0 text-left text-sm">
         <thead className="sticky top-0 z-10 bg-slate-100">
-          <tr>{visibleColumns.map(c=><th key={c.key} scope="col" aria-sort={sort?.key===c.key?(sort.direction==="asc"?"ascending":"descending"):"none"}
-            className="whitespace-nowrap border-b border-r border-slate-200 text-slate-700">
-            <button type="button" className="w-full px-3 py-2 text-left font-semibold" onClick={()=>{setSort(sort?.key===c.key?{key:c.key,direction:sort.direction==="asc"?"desc":"asc"}:{key:c.key,direction:"asc"});setRange(null);}}>
+          <tr>{visibleColumns.map((c,n)=><th key={c.key} scope="col" aria-sort={sort?.key===c.key?(sort.direction==="asc"?"ascending":"descending"):"none"}
+            className={"whitespace-nowrap border-b border-r border-slate-200 text-slate-700 "+(compact&&n===0?"sticky left-0 z-20 bg-slate-100":"")}>
+            <button type="button" className={`w-full text-left font-semibold ${compact?"px-2 py-1.5":"px-3 py-2"}`} onClick={()=>{setSort(sort?.key===c.key?{key:c.key,direction:sort.direction==="asc"?"desc":"asc"}:{key:c.key,direction:"asc"});setRange(null);}}>
               {c.label}<span aria-hidden="true" className="ml-2 text-slate-600">{sort?.key===c.key?(sort.direction==="asc"?"▲":"▼"):"↕"}</span>
             </button>
           </th>)}</tr>
-          {showFilters&&<tr>{visibleColumns.map(c=><td key={c.key} className="border-b border-r border-slate-200 p-1">
+          {showFilters&&<tr>{visibleColumns.map((c,n)=><td key={c.key} className={"border-b border-r border-slate-200 p-1 "+(compact&&n===0?"sticky left-0 z-20 bg-slate-100":"")}>
             <input aria-label={"Filter "+c.label} value={filters[c.key]??""} placeholder="Contains…" className="w-28 min-w-full rounded border bg-white px-2 py-1"
               onChange={e=>{setFilters({...filters,[c.key]:e.target.value});setRange(null);}}/>
           </td>)}</tr>}
@@ -132,10 +132,10 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
               const cell=row.cells[c.key], selected=Boolean(bounds&&r>=bounds.top&&r<=bounds.bottom&&n>=bounds.left&&n<=bounds.right);
               return <td key={c.key} role="gridcell" aria-selected={selected} tabIndex={active.row===r&&active.col===n?0:-1}
                 ref={el=>{const key=r+":"+n;if(el)cellRefs.current.set(key,el);else cellRefs.current.delete(key);}}
-                onClick={e=>{if(!(e.target instanceof Element)||!e.target.closest("a"))select({row:r,col:n},e.shiftKey,true);}}
+                onClick={e=>{if(!(e.target instanceof Element)||!e.target.closest("a,button,input,select,textarea"))select({row:r,col:n},e.shiftKey,true);}}
                 onKeyDown={e=>onKey(e,r,n,cell)}
-                className={`max-w-md whitespace-pre-wrap break-words border-b border-r border-slate-200 px-3 py-2 outline-offset-[-2px] focus:outline-2 focus:outline-emerald-800 ${c.kind==="number"?"text-right tabular-nums":""} ${selected?"bg-emerald-100":r%2?"bg-slate-50":"bg-white"} ${n===0?"sticky left-0 z-[1] font-medium":""}`}>
-                {contents(cell)}
+                className={`${compact?"whitespace-nowrap px-2 py-1.5 align-middle":"max-w-md whitespace-pre-wrap break-words px-3 py-2"} border-b border-r border-slate-200 outline-offset-[-2px] focus:outline-2 focus:outline-emerald-800 ${c.kind==="number"?"text-right tabular-nums":""} ${selected?"bg-emerald-100":r%2?"bg-slate-50":"bg-white"} ${n===0?"sticky left-0 z-[1] font-medium":""}`}>
+                {renderCell?.(row,c)??contents(cell)}
               </td>;
             })}
           </tr>)}
@@ -145,3 +145,4 @@ export function WorkbookGrid({title,columns,rows,canExport=false,scopeLabel="Loa
     </div>
   </section>;
 }
+
